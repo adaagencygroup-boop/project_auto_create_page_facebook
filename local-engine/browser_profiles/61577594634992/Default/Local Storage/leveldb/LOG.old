@@ -1,8 +1,0 @@
-2026/09/23-09:41:58.622 6794 Reusing MANIFEST D:\create_page_facebook\local-engine\browser_profiles\61577594634992\Default\Local Storage\leveldb/MANIFEST-000001
-2026/09/23-09:41:58.623 6794 Recovering log #4
-2026/09/23-09:41:58.624 6794 Level-0 table #7: started
-2026/09/23-09:41:58.632 6794 Level-0 table #7: 21773 bytes OK
-2026/09/23-09:41:58.632 6794 Recovering log #7
-2026/09/23-09:41:58.635 6794 Reusing old log D:\create_page_facebook\local-engine\browser_profiles\61577594634992\Default\Local Storage\leveldb/000007.log 
-2026/09/23-09:41:58.638 6794 Delete type=0 #4
-2026/09/23-09:41:58.638 6794 Delete type=2 #8
