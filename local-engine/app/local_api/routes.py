@@ -1,0 +1,786 @@
+"""
+routes.py
+Local API routes chạy tại http://127.0.0.1:28129
+Nhận lệnh từ Desktop UI và điều phối các tác vụ automation.
+"""
+import asyncio
+import csv
+import io
+import logging
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.database.local_db import get_db, AccountRepo, PageRepo, SettingRepo, init_db
+from app.database.encryption import encrypt, decrypt
+from app.utils.hwid_collector import get_hwid
+from app.local_api.sse_broadcaster import broadcast, event_stream
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+executor = ThreadPoolExecutor(max_workers=10)
+
+HWID = get_hwid()
+
+
+# ─────────────────────── SCHEMAS ────────────────────────────
+
+class AccountImportItem(BaseModel):
+    uid: str
+    password: str = ""
+    two_fa: Optional[str] = None
+    twofa_secret: Optional[str] = None
+    cookie: Optional[str] = None
+    token: Optional[str] = None
+    email: Optional[str] = None
+    pass_mail: Optional[str] = None
+    passmail: Optional[str] = None
+    mail_recovery: Optional[str] = None
+    mailkhoiphuc: Optional[str] = None
+    token_hotmail: Optional[str] = None
+    tokenhotmail: Optional[str] = None
+    client_id: Optional[str] = None
+    clientId: Optional[str] = None
+    proxy: Optional[str] = None
+
+
+class ImportRequest(BaseModel):
+    accounts: List[AccountImportItem]
+
+
+class LoginRequest(BaseModel):
+    uids: List[str]
+    threads: int = 3
+
+
+class CreatePageItem(BaseModel):
+    uid: str             # Nick sẽ dùng để tạo Page
+    page_name: str
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+
+
+class CreatePageRequest(BaseModel):
+    pages: List[CreatePageItem]
+    target_admin_uid: str
+    threads: int = 2
+    delay_min: int = 5
+    delay_max: int = 15
+    repeat_count: int = 1
+    country_code: str = "+84"
+
+
+class SettingItem(BaseModel):
+    key: str
+    value: str
+
+
+# ─────────────────────── ENDPOINTS ────────────────────────────
+
+@router.get("/stream")
+async def sse_stream():
+    """SSE endpoint — Desktop UI subscribe để nhận log realtime."""
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        }
+    )
+
+
+@router.get("/health")
+async def health():
+    """Health check — Desktop UI gọi sau khi khởi động để xác nhận engine sẵn sàng."""
+    return {"status": "ok", "hwid": HWID[:16] + "..."}
+
+
+@router.get("/hwid")
+async def get_hwid_endpoint():
+    """Trả về HWID của máy hiện tại."""
+    return {"hwid": HWID}
+
+
+# ── Import tài khoản ──
+
+@router.post("/accounts/import")
+async def import_accounts(req: ImportRequest, db: Session = Depends(get_db)):
+    """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa)."""
+    imported = 0
+    errors = []
+
+    for item in req.accounts:
+        try:
+            profile_path = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
+                "browser_profiles",
+                item.uid
+            )
+            os.makedirs(profile_path, exist_ok=True)
+
+            two_fa_val = item.two_fa or item.twofa_secret
+            pass_mail_val = item.pass_mail or item.passmail
+            mail_rec_val = item.mail_recovery or item.mailkhoiphuc
+            token_hot_val = item.token_hotmail or item.tokenhotmail
+            client_id_val = item.client_id or item.clientId
+
+            data = {
+                "uid": item.uid,
+                "password": encrypt(item.password, HWID) if item.password else "",
+                "two_fa": encrypt(two_fa_val, HWID) if two_fa_val else None,
+                "cookie": item.cookie,
+                "token": item.token,
+                "email": item.email,
+                "pass_mail": encrypt(pass_mail_val, HWID) if pass_mail_val else None,
+                "mail_recovery": mail_rec_val,
+                "token_hotmail": token_hot_val,
+                "client_id": client_id_val,
+                "proxy": item.proxy,
+                "profile_path": profile_path,
+                "login_status": "not_logged_in",
+            }
+            AccountRepo.upsert(db, data)
+            imported += 1
+
+        except Exception as e:
+            logger.error(f"Import failed for UID {item.uid}: {e}")
+            errors.append({"uid": item.uid, "error": str(e)})
+
+    broadcast("success", f"✅ Đã import {imported} tài khoản đầy đủ trường vào database")
+    return {"imported": imported, "errors": errors}
+
+
+@router.get("/accounts")
+async def list_accounts(db: Session = Depends(get_db)):
+    """Lấy danh sách tất cả tài khoản với đầy đủ dữ liệu giải mã."""
+    accounts = AccountRepo.get_all(db)
+    result = []
+    for a in accounts:
+        password_plain = ""
+        two_fa_plain = ""
+        pass_mail_plain = ""
+
+        if a.password:
+            try:
+                password_plain = decrypt(a.password, HWID)
+            except Exception:
+                password_plain = ""
+        if a.two_fa:
+            try:
+                two_fa_plain = decrypt(a.two_fa, HWID)
+            except Exception:
+                two_fa_plain = ""
+        if a.pass_mail:
+            try:
+                pass_mail_plain = decrypt(a.pass_mail, HWID)
+            except Exception:
+                pass_mail_plain = ""
+
+        result.append({
+            "id": a.id,
+            "uid": a.uid,
+            "password": password_plain,
+            "twofa_secret": two_fa_plain,
+            "profile_name": a.profile_name,
+            "email": a.email,
+            "pass_mail": pass_mail_plain,
+            "cookie": a.cookie,
+            "token": a.token,
+            "mail_recovery": a.mail_recovery,
+            "token_hotmail": a.token_hotmail,
+            "client_id": a.client_id,
+            "proxy": a.proxy or "",
+            "login_status": a.login_status,
+            "last_login_at": a.last_login_at.isoformat() if a.last_login_at else None,
+        })
+    return result
+
+
+# ── Single Account & Auto-login Schemas ──
+
+class SingleAccountItem(BaseModel):
+    uid: str
+    password: str = ""
+    two_fa: Optional[str] = None
+    cookie: Optional[str] = None
+    token: Optional[str] = None
+    email: Optional[str] = None
+    pass_mail: Optional[str] = None
+    mail_recovery: Optional[str] = None
+    token_hotmail: Optional[str] = None
+    client_id: Optional[str] = None
+    proxy: Optional[str] = None
+
+
+class BulkDeleteRequest(BaseModel):
+    uids: List[str]
+
+
+class OpenBrowserRequest(BaseModel):
+    uid: str
+
+
+@router.post("/accounts/single")
+async def add_or_update_single_account(item: SingleAccountItem, db: Session = Depends(get_db)):
+    """Thêm mới hoặc cập nhật 1 tài khoản thủ công với đầy đủ 10 trường."""
+    profile_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
+        "browser_profiles",
+        item.uid
+    )
+    os.makedirs(profile_path, exist_ok=True)
+
+    data = {
+        "uid": item.uid,
+        "password": encrypt(item.password, HWID) if item.password else "",
+        "two_fa": encrypt(item.two_fa, HWID) if item.two_fa else None,
+        "cookie": item.cookie,
+        "token": item.token,
+        "email": item.email,
+        "pass_mail": encrypt(item.pass_mail, HWID) if item.pass_mail else None,
+        "mail_recovery": item.mail_recovery,
+        "token_hotmail": item.token_hotmail,
+        "client_id": item.client_id,
+        "proxy": item.proxy,
+        "profile_path": profile_path,
+        "login_status": "not_logged_in",
+    }
+    account = AccountRepo.upsert(db, data)
+    broadcast("success", f"💾 Đã lưu thông tin tài khoản UID: {item.uid}")
+    return {"success": True, "uid": account.uid}
+
+
+@router.get("/accounts/{uid}")
+async def get_account_detail(uid: str, db: Session = Depends(get_db)):
+    """Lấy chi tiết 1 tài khoản đầy đủ 10 trường (có giải mã pass/2fa/passmail)."""
+    account = AccountRepo.get_by_uid(db, uid)
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+
+    password_plain = ""
+    two_fa_plain = ""
+    pass_mail_plain = ""
+
+    if account.password:
+        try:
+            password_plain = decrypt(account.password, HWID)
+        except Exception:
+            password_plain = ""
+    if account.two_fa:
+        try:
+            two_fa_plain = decrypt(account.two_fa, HWID)
+        except Exception:
+            two_fa_plain = ""
+    if account.pass_mail:
+        try:
+            pass_mail_plain = decrypt(account.pass_mail, HWID)
+        except Exception:
+            pass_mail_plain = ""
+
+    return {
+        "uid": account.uid,
+        "password": password_plain,
+        "two_fa": two_fa_plain,
+        "cookie": account.cookie or "",
+        "token": account.token or "",
+        "email": account.email or "",
+        "pass_mail": pass_mail_plain,
+        "mail_recovery": account.mail_recovery or "",
+        "token_hotmail": account.token_hotmail or "",
+        "client_id": account.client_id or "",
+        "proxy": account.proxy or "",
+        "profile_name": account.profile_name or "",
+        "login_status": account.login_status or "not_logged_in",
+    }
+
+
+
+@router.post("/accounts/bulk-delete")
+async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get_db)):
+    """Xóa nhiều tài khoản đã chọn."""
+    deleted_count = 0
+    for uid in req.uids:
+        if AccountRepo.delete(db, uid):
+            deleted_count += 1
+    broadcast("info", f"🗑️ Đã xóa {deleted_count} tài khoản khỏi danh sách")
+    return {"deleted": deleted_count}
+
+
+@router.delete("/accounts/{uid}")
+async def delete_account(uid: str, db: Session = Depends(get_db)):
+    """Xóa tài khoản khỏi local DB."""
+    deleted = AccountRepo.delete(db, uid)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Account not found")
+    broadcast("info", f"🗑️ Đã xóa tài khoản UID: {uid}")
+    return {"deleted": True}
+
+
+# ── Nút Auto-Login (Mở Live Chrome Browser) ──
+
+def _open_live_browser_worker(uid: str):
+    """Mở Chrome với profile của nick, tự động login và giữ trình duyệt chạy trên màn hình."""
+    from app.automation.browser_manager import create_driver, human_sleep, load_cookies
+    from app.automation.login_flow import run_login
+    from app.database.local_db import SessionLocal, AccountRepo
+
+    db = SessionLocal()
+    try:
+        account = AccountRepo.get_by_uid(db, uid)
+        if not account:
+            broadcast("error", f"❌ Không tìm thấy thông tin tài khoản UID: {uid}")
+            return
+
+        broadcast("info", f"🌐 Đang mở trình duyệt Chrome cho nick: {uid}...")
+
+        password_plain = decrypt(account.password, HWID) if account.password else ""
+        two_fa_plain = decrypt(account.two_fa, HWID) if account.two_fa else None
+
+        # Gọi run_login hoặc tạo driver và đăng nhập với detach=True để giữ trình duyệt mở trên màn hình
+        driver = create_driver(uid, detach=True, proxy=account.proxy if account else None)
+        driver.get("https://www.facebook.com")
+        human_sleep(2.0, 3.0)
+
+        # Nếu chưa login, thực hiện login
+        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa
+        from app.automation.locators import LOGIN
+        from app.automation.browser_manager import wait_and_find, human_type
+
+        if not _check_logged_in(driver):
+            if account.cookie:
+                _try_cookie_login(driver, account.cookie)
+
+            if not _check_logged_in(driver) and password_plain:
+                try:
+                    email_el = wait_and_find(driver, LOGIN["email_input"], timeout=5)
+                    human_type(email_el, uid)
+                    pass_el = wait_and_find(driver, LOGIN["password_input"], timeout=5)
+                    human_type(pass_el, password_plain)
+                    human_sleep(0.5, 1.0)
+
+                    clicked = False
+                    try:
+                        login_btn = wait_and_find(driver, LOGIN["login_button"], timeout=5)
+                        try:
+                            login_btn.click()
+                            clicked = True
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", login_btn)
+                            clicked = True
+                    except Exception as err:
+                        logger.info(f"[{uid}] Live browser login button click note: {err}")
+
+                    if not clicked:
+                        from selenium.webdriver.common.keys import Keys
+                        pass_el.send_keys(Keys.ENTER)
+
+                    human_sleep(4.0, 6.0)
+
+                    if _is_2fa_required(driver) and two_fa_plain:
+                        _handle_2fa(driver, two_fa_plain)
+                except Exception as e:
+                    logger.warning(f"Auto-login form attempt note: {e}")
+
+        broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng trên màn hình!")
+
+    except Exception as e:
+        logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")
+        broadcast("error", f"❌ Không thể mở trình duyệt cho {uid}: {e}")
+    finally:
+        db.close()
+
+
+@router.post("/tasks/open-browser")
+async def open_live_browser(req: OpenBrowserRequest, background_tasks: BackgroundTasks):
+    """API kích hoạt nút Auto-Login mở Chrome live cho nick."""
+    background_tasks.add_task(executor.submit, _open_live_browser_worker, req.uid)
+    return {"started": True, "uid": req.uid}
+
+
+
+# ── Đăng nhập ──
+
+def _login_worker(uid: str, db_session):
+    """Worker đăng nhập chạy trong thread pool."""
+    from app.automation.login_flow import run_login
+    from app.database.local_db import SessionLocal, AccountRepo
+    from app.database.encryption import decrypt
+
+    db = SessionLocal()
+    try:
+        account = AccountRepo.get_by_uid(db, uid)
+        if not account:
+            broadcast("error", f"❌ Không tìm thấy tài khoản UID: {uid}", uid=uid)
+            return
+
+        broadcast("info", f"🔐 Đang đăng nhập UID: {uid}...", uid=uid)
+
+        password = decrypt(account.password, HWID)
+        two_fa = decrypt(account.two_fa, HWID) if account.two_fa else None
+
+        result = run_login(
+            uid=uid,
+            password=password,
+            two_fa=two_fa,
+            cookie=account.cookie,
+            proxy=account.proxy,
+        )
+
+        if result["success"]:
+            AccountRepo.update_login_status(
+                db, uid, "logged_in", result.get("profile_name", "")
+            )
+            broadcast("success", f"✅ Đăng nhập thành công: {uid} — {result['profile_name']}", uid=uid)
+        else:
+            AccountRepo.update_login_status(db, uid, "failed")
+            broadcast("error", f"❌ Đăng nhập thất bại: {uid} — {result['error']}", uid=uid)
+
+    finally:
+        db.close()
+
+
+@router.post("/tasks/login")
+async def login_accounts(req: LoginRequest, background_tasks: BackgroundTasks):
+    """Bắt đầu login hàng loạt trong background thread pool."""
+    broadcast("info", f"🚀 Bắt đầu đăng nhập {len(req.uids)} tài khoản ({req.threads} luồng)...")
+
+    async def run():
+        loop = asyncio.get_event_loop()
+        tasks = []
+        semaphore = asyncio.Semaphore(req.threads)
+
+        async def login_with_semaphore(uid):
+            async with semaphore:
+                await loop.run_in_executor(executor, _login_worker, uid, None)
+
+        await asyncio.gather(*[login_with_semaphore(uid) for uid in req.uids])
+        broadcast("success", f"🏁 Hoàn tất đăng nhập tất cả tài khoản!")
+
+    background_tasks.add_task(run)
+    return {"started": True, "count": len(req.uids)}
+
+
+# ── Bù biến cờ dừng tác vụ toàn cục & Quản lý Webdriver ──
+stop_task_requested = False
+active_drivers = []
+active_drivers_lock = threading.Lock()
+
+
+def register_active_driver(driver):
+    with active_drivers_lock:
+        active_drivers.append(driver)
+
+
+def unregister_active_driver(driver):
+    with active_drivers_lock:
+        if driver in active_drivers:
+            active_drivers.remove(driver)
+
+
+# ── Tạo Page ──
+
+def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "+84"):
+    """Worker tạo Page chạy trong thread pool."""
+    from app.automation.browser_manager import create_driver, human_sleep
+    from app.automation.page_flow import run_page_creation, finalize_page
+    from app.automation.share_admin_flow import run_share_admin
+    from app.integrations.gemini_client import GeminiClient
+    from app.integrations.media_downloader import generate_ai_page_media, create_placeholder_image, validate_image
+    from app.database.local_db import SessionLocal, AccountRepo, PageRepo, SettingRepo
+    from app.database.encryption import decrypt
+
+    if stop_task_requested:
+        return
+
+    uid = item["uid"]
+    page_name = item["page_name"]
+    broadcast("info", f"🤖 [{uid}] Bắt đầu xử lý page: '{page_name}' (Mã QG: {country_code})", uid=uid)
+
+    db = SessionLocal()
+    driver = None
+    try:
+        account = AccountRepo.get_by_uid(db, uid)
+        if not account:
+            broadcast("error", f"❌ [{uid}] Không tìm thấy tài khoản", uid=uid)
+            return
+
+        password = decrypt(account.password, HWID)
+
+        # Log thông tin đầu vào bóc tách được
+        input_phone = item.get("phone", "")
+        input_email = item.get("email", "")
+        input_address = item.get("address", "")
+        broadcast("info", f"📋 [{uid}] Dữ liệu bóc tách: Page='{page_name}' | SĐT='{input_phone}' | Mail='{input_email}' | Địa chỉ='{input_address}' | Mã QG='{country_code}'", uid=uid)
+
+        # ── Bước AI: Gọi Gemini ──
+        gemini_key = SettingRepo.get(db, "gemini_api_key")
+        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-1.5-flash"
+        ai_data = {}
+        if gemini_key and not stop_task_requested:
+            try:
+                broadcast("info", f"🧠 [{uid}] Đang gọi Gemini AI (Model: {gemini_model}) cho Page '{page_name}'...", uid=uid)
+                client = GeminiClient(gemini_key)
+                ai_data = client.generate_page_content(page_name, preferred_model=gemini_model)
+                used_model = ai_data.get("_used_model", gemini_model)
+                broadcast("success", f"✨ [{uid}] Gemini AI ({used_model}) đã sinh thành công các trường:", uid=uid)
+                broadcast("info", f"   ├── 📌 Hạng mục (Category): {ai_data.get('category')}", uid=uid)
+                broadcast("info", f"   ├── 📝 Tiểu sử (Bio): {ai_data.get('bio')}", uid=uid)
+                broadcast("info", f"   ├── 📰 Nội dung bài viết: {ai_data.get('post_content')[:90]}...", uid=uid)
+                broadcast("info", f"   ├── 🖼️ Avatar Prompt: {ai_data.get('avatar_prompt')}", uid=uid)
+                broadcast("info", f"   ├── 🏙️ Cover Prompt: {ai_data.get('cover_prompt')}", uid=uid)
+                broadcast("info", f"   └── 🖼️ Post Image Prompt: {ai_data.get('post_image_prompt')}", uid=uid)
+            except Exception as e:
+                logger.warning(f"[{uid}] Gemini AI error: {e}")
+                broadcast("warning", f"⚠️ [{uid}] Gọi Gemini AI thất bại ({e}). Chuyển sang dữ liệu mặc định.", uid=uid)
+        else:
+            broadcast("info", f"ℹ️ [{uid}] Chưa cấu hình Gemini API Key. Sử dụng nội dung mặc định.", uid=uid)
+
+        if stop_task_requested:
+            broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng khẩn cấp trước khi mở trình duyệt.", uid=uid)
+            return
+
+        category = ai_data.get("category", "Dịch vụ kinh doanh")
+        bio = ai_data.get("bio", f"Chào mừng bạn đến với {page_name}!")
+        post_content = ai_data.get("post_content", f"Chào mừng đến với {page_name}! 🎉")
+        post_image_prompt = ai_data.get("post_image_prompt", f"High quality promotional poster illustration for {page_name} matching {category} concept")
+
+        # ── Sinh/Tải ảnh AI chuyên nghiệp chuẩn tỉ lệ FB (Avatar 800x800, Cover Banner 1640x624, Post Banner 1080x1080) ──
+        broadcast("info", f"🎨 [{uid}] Đang khởi tạo bộ nhận diện thương hiệu AI (Avatar Emblem Logo 800x800, Cover Banner 1640x624 & Post Image 1080x1080)...", uid=uid)
+        avatar_path = generate_ai_page_media(
+            uid=uid,
+            kind="avatar",
+            page_name=page_name,
+            prompt=ai_data.get("avatar_prompt", "")
+        )
+        cover_path = generate_ai_page_media(
+            uid=uid,
+            kind="cover",
+            page_name=page_name,
+            prompt=ai_data.get("cover_prompt", "")
+        )
+        post_img_path = generate_ai_page_media(
+            uid=uid,
+            kind="post",
+            page_name=page_name,
+            prompt=post_image_prompt
+        )
+
+        if not validate_image(avatar_path):
+            avatar_path = create_placeholder_image(uid, "avatar", page_name)
+        if not validate_image(cover_path):
+            cover_path = create_placeholder_image(uid, "cover", page_name)
+
+        # ── Mở Chrome & Tạo Page ──
+        driver = create_driver(uid, proxy=account.proxy if account else None)
+        register_active_driver(driver)
+
+        if stop_task_requested:
+            broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng khẩn cấp sau khi mở trình duyệt.", uid=uid)
+            return
+
+        page_result = run_page_creation(
+            driver=driver,
+            page_name=page_name,
+            category=category,
+            bio=bio,
+            phone=item.get("phone", ""),
+            email=item.get("email", ""),
+            address=item.get("address", ""),
+            avatar_path=avatar_path,
+            cover_path=cover_path,
+            country_code=country_code,
+        )
+
+        if stop_task_requested:
+            broadcast("warning", f"⏹️ [{uid}] Tiến trình bị ngắt bởi lệnh dừng khẩn cấp.", uid=uid)
+            return
+
+        if not page_result["success"]:
+            broadcast("error", f"❌ [{uid}] Tạo page thất bại: {page_result['error']}", uid=uid)
+            PageRepo.create(db, {
+                "creator_fb_uid": uid,
+                "shared_admin_uid": target_admin_uid,
+                "page_name": page_name,
+                "status": "FAILED",
+                "log_detail": page_result["error"],
+            })
+            return
+
+        # Hoàn tất (Skip WhatsApp, Done)
+        finalize_page(driver)
+        broadcast("info", f"📄 [{uid}] Page tạo xong. Tiến hành cấp quyền Admin...", uid=uid)
+
+        if stop_task_requested:
+            broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng trước khi cấp quyền admin.", uid=uid)
+            return
+
+        # ── Phân quyền Admin & Đăng bài viết chào mừng (nội dung + ảnh AI) ──
+        admin_result = run_share_admin(
+            driver=driver,
+            target_admin_uid=target_admin_uid,
+            creator_password=password,
+            post_content=post_content,
+            image_path=post_img_path or avatar_path or cover_path,
+        )
+
+        status = "SUCCESS" if admin_result["success"] else "PARTIAL"
+        log = None if admin_result["success"] else admin_result["error"]
+
+        # ── Lưu kết quả vào DB ──
+        PageRepo.create(db, {
+            "creator_fb_uid": uid,
+            "shared_admin_uid": target_admin_uid,
+            "page_name": page_name,
+            "page_category": category,
+            "page_url": page_result["page_url"],
+            "status": status,
+            "log_detail": log,
+        })
+
+        broadcast("success", f"🎉 [{uid}] Hoàn tất! Page '{page_name}' - Status: {status}", uid=uid)
+
+    except Exception as e:
+        if stop_task_requested:
+            broadcast("warning", f"⏹️ [{uid}] Đã đóng trình duyệt theo lệnh dừng khẩn cấp.", uid=uid)
+        else:
+            logger.exception(f"[{uid}] Create page worker crashed: {e}")
+            broadcast("error", f"💥 [{uid}] Lỗi nghiêm trọng: {e}", uid=uid)
+            try:
+                PageRepo.create(db, {
+                    "creator_fb_uid": uid,
+                    "shared_admin_uid": target_admin_uid,
+                    "page_name": page_name,
+                    "status": "FAILED",
+                    "log_detail": str(e),
+                })
+            except Exception:
+                pass
+
+    finally:
+        if driver:
+            unregister_active_driver(driver)
+            try:
+                driver.quit()
+            except Exception:
+                pass
+        db.close()
+
+
+@router.post("/tasks/stop")
+async def stop_tasks():
+    """API dừng khẩn cấp tất cả tác vụ tạo Page đang chạy."""
+    global stop_task_requested
+    stop_task_requested = True
+    broadcast("warning", "🛑 ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP! Đang đóng toàn bộ trình duyệt & dừng tất cả tiến trình...")
+
+    # Đóng tất cả trình duyệt Selenium đang active ngay lập tức
+    with active_drivers_lock:
+        for drv in list(active_drivers):
+            try:
+                drv.quit()
+            except Exception as e:
+                logger.warning(f"Lỗi khi force quit browser: {e}")
+        active_drivers.clear()
+
+    return {"stopped": True}
+
+
+@router.post("/tasks/start")
+async def start_create_pages(req: CreatePageRequest, background_tasks: BackgroundTasks):
+    """Bắt đầu tạo Page hàng loạt trong background với hỗ trợ dừng, delay ngẫu nhiên & số lần lặp."""
+    global stop_task_requested
+    stop_task_requested = False
+
+    total_pages_per_run = len(req.pages)
+    broadcast("info", f"🚀 Bắt đầu tạo {total_pages_per_run} Page x {req.repeat_count} lần lặp ({req.threads} luồng, Delay random: {req.delay_min}-{req.delay_max}s)...")
+
+    async def run():
+        import random, time
+        loop = asyncio.get_event_loop()
+        semaphore = asyncio.Semaphore(req.threads)
+
+        async def process_page(page_item):
+            if stop_task_requested:
+                return
+            async with semaphore:
+                if stop_task_requested:
+                    return
+                await loop.run_in_executor(
+                    executor,
+                    _create_page_worker,
+                    page_item.dict(),
+                    req.target_admin_uid,
+                    req.country_code,
+                )
+
+        for rep in range(req.repeat_count):
+            if stop_task_requested:
+                broadcast("warning", f"⏹️ Tiến trình đã dừng hoàn toàn ở vòng lặp {rep + 1}/{req.repeat_count}.")
+                break
+
+            if req.repeat_count > 1:
+                broadcast("info", f"🔄 ─── Bắt đầu Vòng Lặp {rep + 1} / {req.repeat_count} ───")
+
+            for idx, p in enumerate(req.pages):
+                if stop_task_requested:
+                    break
+
+                await process_page(p)
+
+                # Delay ngẫu nhiên giữa các lần tạo Page
+                if (idx < total_pages_per_run - 1 or rep < req.repeat_count - 1) and not stop_task_requested:
+                    delay_sec = round(random.uniform(req.delay_min, req.delay_max), 1)
+                    broadcast("info", f"⏳ Dừng nghỉ ngẫu nhiên {delay_sec}s trước khi xử lý tiếp...")
+                    await asyncio.sleep(delay_sec)
+
+        if stop_task_requested:
+            broadcast("warning", "🛑 TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN.")
+        else:
+            broadcast("success", "🏁 Hoàn tất tất cả tác vụ tạo Page!")
+
+    background_tasks.add_task(run)
+    return {"started": True, "count": total_pages_per_run, "repeat_count": req.repeat_count}
+
+
+# ── Lịch sử Page ──
+
+@router.get("/pages/history")
+async def page_history(db: Session = Depends(get_db)):
+    """Lấy toàn bộ lịch sử Page đã tạo."""
+    pages = PageRepo.get_all(db)
+    return [
+        {
+            "id": p.id,
+            "creator_fb_uid": p.creator_fb_uid,
+            "shared_admin_uid": p.shared_admin_uid,
+            "page_name": p.page_name,
+            "page_category": p.page_category,
+            "page_url": p.page_url,
+            "status": p.status,
+            "log_detail": p.log_detail,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        }
+        for p in pages
+    ]
+
+
+# ── Cài đặt ──
+
+@router.get("/settings")
+async def get_settings(db: Session = Depends(get_db)):
+    return SettingRepo.get_all(db)
+
+
+@router.post("/settings")
+async def save_setting(item: SettingItem, db: Session = Depends(get_db)):
+    SettingRepo.set(db, item.key, item.value)
+    return {"saved": True}

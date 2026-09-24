@@ -1,0 +1,61 @@
+"""
+admin_schema.py — Pydantic schemas cho admin endpoints.
+"""
+from datetime import datetime
+from typing import Optional, List
+from pydantic import BaseModel
+
+
+class UserApprovePayload(BaseModel):
+    days: int = 30  # Số ngày cấp: 30, 90, 365 hoặc tùy chỉnh
+
+
+class ExtendDaysPayload(BaseModel):
+    days: int
+
+
+class ResetHwidPayload(BaseModel):
+    reason: Optional[str] = None
+
+
+class UserCreatePayload(BaseModel):
+    username: str
+    password: str
+    contact_info: str
+    days: int = 30
+    status: str = "approved"
+
+
+class UserEditPayload(BaseModel):
+    contact_info: Optional[str] = None
+    days: Optional[int] = None
+    password: Optional[str] = None
+    status: Optional[str] = None
+
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    contact_info: str
+    hwid: Optional[str]
+    role: str
+    status: str
+    expired_at: Optional[datetime]
+    created_at: datetime
+    days_remaining: Optional[int]
+
+    class Config:
+        from_attributes = True
+
+
+class NotificationResponse(BaseModel):
+    id: int
+    user_id: Optional[int]
+    type: str
+    message: str
+    is_read: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

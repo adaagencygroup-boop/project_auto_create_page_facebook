@@ -1,0 +1,101 @@
+function getVpsBase(): string {
+  if (process.env.NEXT_PUBLIC_VPS_API_URL) return process.env.NEXT_PUBLIC_VPS_API_URL;
+  if (typeof window !== "undefined" && window.location.hostname) {
+    return `http://${window.location.hostname}:8000`;
+  }
+  return "http://localhost:8000";
+}
+
+export interface User {
+  id: number;
+  username: string;
+  contact_info: string;
+  hwid: string | null;
+  role: string;
+  status: string;
+  expired_at: string | null;
+  created_at: string;
+  days_remaining: number | null;
+}
+
+export interface Notification {
+  id: number;
+  user_id: number | null;
+  type: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface Stats {
+  total_users: number;
+  pending: number;
+  approved: number;
+  banned: number;
+  expiring_soon: number;
+  unread_notifications: number;
+}
+
+async function fetchApi(path: string, options?: RequestInit) {
+  const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+  const res = await fetch(`${getVpsBase()}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options?.headers,
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || "API Error");
+  }
+  return res.json();
+}
+
+export const api = {
+  adminLogin: (username: string, password: string) =>
+    fetchApi(`/api/v1/admin/login?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`, { method: "POST" }),
+
+  getStats: (): Promise<Stats> => fetchApi("/api/v1/admin/stats"),
+
+  getUsers: (status?: string): Promise<User[]> =>
+    fetchApi(`/api/v1/admin/users${status ? `?status_filter=${status}` : ""}`),
+
+  approveUser: (id: number, days: number) =>
+    fetchApi(`/api/v1/admin/users/${id}/approve`, { method: "PUT", body: JSON.stringify({ days }) }),
+
+  extendUser: (id: number, days: number) =>
+    fetchApi(`/api/v1/admin/users/${id}/extend`, { method: "PUT", body: JSON.stringify({ days }) }),
+
+  banUser: (id: number) =>
+    fetchApi(`/api/v1/admin/users/${id}/ban`, { method: "PUT" }),
+
+  createUser: (payload: { username: string; password: string; contact_info: string; days: number; status: string }) =>
+    fetchApi("/api/v1/admin/users", { method: "POST", body: JSON.stringify(payload) }),
+
+  editUser: (id: number, payload: { contact_info?: string; days?: number; password?: string; status?: string }) =>
+    fetchApi(`/api/v1/admin/users/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
+
+  unbanUser: (id: number) =>
+    fetchApi(`/api/v1/admin/users/${id}/unban`, { method: "PUT" }),
+
+  deleteUser: (id: number) =>
+    fetchApi(`/api/v1/admin/users/${id}`, { method: "DELETE" }),
+
+  rejectUser: (id: number) =>
+    fetchApi(`/api/v1/admin/users/${id}/reject`, { method: "PUT" }),
+
+  resetHwid: (id: number) =>
+    fetchApi(`/api/v1/admin/users/${id}/hwid`, { method: "DELETE", body: JSON.stringify({ reason: "User request" }) }),
+
+  getNotifications: (unreadOnly = false): Promise<Notification[]> =>
+    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}`),
+
+  markRead: (id: number) =>
+    fetchApi(`/api/v1/admin/notifications/${id}/read`, { method: "PUT" }),
+
+  markAllRead: () =>
+    fetchApi("/api/v1/admin/notifications/read-all", { method: "PUT" }),
+};
+

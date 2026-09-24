@@ -1,0 +1,36 @@
+[20024:7428:0924/135317.153:INFO:components\enterprise\browser\controller\chrome_browser_cloud_management_controller.cc:241] No machine level policy manager exists.
+[16764:9148:0924/135317.274:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[1372:18764:0924/135317.322:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[11548:23708:0924/135317.327:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[17584:24604:0924/135317.648:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[2196:13780:0924/135317.699:VERBOSE1:components\viz\service\main\viz_main_impl.cc:87] VizNullHypothesis is disabled (not a warning)
+[2196:17516:0924/135317.699:VERBOSE1:base\allocator\scheduler_loop_quarantine_config.cc:198] No entry found for gpu-process/viz-compositor.
+[24852:18768:0924/135317.793:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[20024:7428:0924/135318.535:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[20024:7428:0924/135318.536:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[20024:7428:0924/135318.536:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[17716:24360:0924/135318.557:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[20024:7428:0924/135318.558:ERROR:mojo\public\cpp\bindings\lib\interface_endpoint_client.cc:748] Message 0 rejected by interface blink.mojom.WidgetHost
+[8944:12400:0924/135319.546:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[20024:7428:0924/135319.846:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[20024:7428:0924/135319.846:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[20024:7428:0924/135319.846:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[25280:640:0924/135319.878:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[20024:7428:0924/135320.329:INFO:CONSOLE:333] "Permissions policy violation: unload is not allowed in this document.", source: https://static.xx.fbcdn.net/rsrc.php/v4/yP/r/l1zo54M7tRA.js (333)
+[11468:10452:0924/135321.804:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[20024:7428:0924/135321.809:INFO:CONSOLE:1044] "
+%cStop! font-family:helvetica; font-size:20px; font-size:50px; font-weight:bold; color:red; -webkit-text-stroke:1px black;", source: https://static.xx.fbcdn.net/rsrc.php/v4ihwg4/yg/l/en_US-j/IFn-bEG3uVrpDt1nGSnfTN8Hyi1ddtW62EyldW4NBrsl8RnazJ5v_Odmy-jUv3hMDrD5RKt0erMnxKSTz1J0IrsWTuwtglYWDFb99iASUQ4WnmyFM3yvfKE4DdJoraP3KLd038T0bInedX9KjIGjnpuK-q.js?_nc_eui2=AeF3BO650eq6o17iMcXYF2wLsXFP3a3_B4GxcU_drf8HgaGzrQ6ZnX9Hcs_hxiBLqsRJQoKv_LaCFqibiL8HJ1uy (1044)
+[20024:7428:0924/135321.810:INFO:CONSOLE:1044] "
+%cThis is a browser feature intended for developers. If someone told you to copy-paste something here to enable a Facebook feature or "hack" someone's account, it's a scam and will give them access to your Facebook account. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4ihwg4/yg/l/en_US-j/IFn-bEG3uVrpDt1nGSnfTN8Hyi1ddtW62EyldW4NBrsl8RnazJ5v_Odmy-jUv3hMDrD5RKt0erMnxKSTz1J0IrsWTuwtglYWDFb99iASUQ4WnmyFM3yvfKE4DdJoraP3KLd038T0bInedX9KjIGjnpuK-q.js?_nc_eui2=AeF3BO650eq6o17iMcXYF2wLsXFP3a3_B4GxcU_drf8HgaGzrQ6ZnX9Hcs_hxiBLqsRJQoKv_LaCFqibiL8HJ1uy (1044)
+[20024:7428:0924/135321.810:INFO:CONSOLE:1044] "
+%cSee https://www.facebook.com/selfxss for more information. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4ihwg4/yg/l/en_US-j/IFn-bEG3uVrpDt1nGSnfTN8Hyi1ddtW62EyldW4NBrsl8RnazJ5v_Odmy-jUv3hMDrD5RKt0erMnxKSTz1J0IrsWTuwtglYWDFb99iASUQ4WnmyFM3yvfKE4DdJoraP3KLd038T0bInedX9KjIGjnpuK-q.js?_nc_eui2=AeF3BO650eq6o17iMcXYF2wLsXFP3a3_B4GxcU_drf8HgaGzrQ6ZnX9Hcs_hxiBLqsRJQoKv_LaCFqibiL8HJ1uy (1044)
+[20024:7428:0924/135321.810:INFO:CONSOLE:1044] "
+%c ", source: https://static.xx.fbcdn.net/rsrc.php/v4ihwg4/yg/l/en_US-j/IFn-bEG3uVrpDt1nGSnfTN8Hyi1ddtW62EyldW4NBrsl8RnazJ5v_Odmy-jUv3hMDrD5RKt0erMnxKSTz1J0IrsWTuwtglYWDFb99iASUQ4WnmyFM3yvfKE4DdJoraP3KLd038T0bInedX9KjIGjnpuK-q.js?_nc_eui2=AeF3BO650eq6o17iMcXYF2wLsXFP3a3_B4GxcU_drf8HgaGzrQ6ZnX9Hcs_hxiBLqsRJQoKv_LaCFqibiL8HJ1uy (1044)
+[20024:7428:0924/135322.291:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[20024:7428:0924/135322.291:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[20024:7428:0924/135322.291:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[20024:7428:0924/135322.462:INFO:CONSOLE:23] "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently", source: https://static.xx.fbcdn.net/rsrc.php/v4iJH54/yE/l/en_US-j/GUif9JSQVBI.js?_nc_eui2=AeFb3ZqDeYsZU1ppHM6bIDssrZJe8eNMMpKtkl7x40wykqzF_8aAgKaTDofJHNlIPG1h_vBr3Yr5-_UO2A_n_QK7 (23)
+[20024:7428:0924/135323.377:INFO:CONSOLE:23] "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently", source: https://static.xx.fbcdn.net/rsrc.php/v4iJH54/yE/l/en_US-j/GUif9JSQVBI.js?_nc_eui2=AeFb3ZqDeYsZU1ppHM6bIDssrZJe8eNMMpKtkl7x40wykqzF_8aAgKaTDofJHNlIPG1h_vBr3Yr5-_UO2A_n_QK7 (23)
+[20024:3516:0924/135326.031:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: QUOTA_EXCEEDED
+[21808:3268:0924/135328.834:WARNING:net\extras\sqlite\sqlite_persistent_store_backend_base.cc:181] Failed to post task from FlushAndNotifyInBackground@net\extras\sqlite\sqlite_persistent_store_backend_base.cc:231 to client_task_runner_.
+[21808:3268:0924/135328.834:WARNING:net\extras\sqlite\sqlite_persistent_store_backend_base.cc:181] Failed to post task from FlushAndNotifyInBackground@net\extras\sqlite\sqlite_persistent_store_backend_base.cc:231 to client_task_runner_.

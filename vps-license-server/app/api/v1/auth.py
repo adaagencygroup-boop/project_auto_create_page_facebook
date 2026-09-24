@@ -1,0 +1,208 @@
+"""
+auth.py — Endpoints xác thực bản quyền và HWID.
+"""
+import logging
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.security import hash_password, verify_password, create_access_token
+from app.core.config import settings
+from app.models.user import User
+from app.models.notification import SystemNotification
+from app.schemas.auth_schema import (
+    RegisterRequest, LicenseVerifyRequest, TokenResponse, SupportInfoResponse
+)
+
+router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
+logger = logging.getLogger(__name__)
+
+
+@router.post("/register", status_code=201)
+async def register(req: RegisterRequest, db: Session = Depends(get_db)):
+    """Đăng ký tài khoản mới. Status mặc định là 'pending'."""
+    existing = db.query(User).filter(User.username == req.username).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already exists"
+        )
+
+    user = User(
+        username=req.username,
+        password_hash=hash_password(req.password),
+        contact_info=req.contact_info,
+        hwid=req.hwid,
+        status="pending",
+        role="user",
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    # Tạo thông báo cho Admin
+    notification = SystemNotification(
+        user_id=user.id,
+        type="NEW_REGISTRATION",
+        message=f"Người dùng mới đăng ký: {req.username} | Liên hệ: {req.contact_info}"
+    )
+    db.add(notification)
+    db.commit()
+    db.refresh(notification)
+
+    # Bắn thông báo Realtime SSE cho Web Admin
+    try:
+        from app.api.v1.admin import _notification_queues
+        notif_data = {
+            "type": "NEW_REGISTRATION",
+            "id": notification.id,
+            "user_id": user.id,
+            "username": user.username,
+            "message": f"Người dùng mới đăng ký: {user.username} | Liên hệ: {req.contact_info}",
+            "created_at": notification.created_at.isoformat() if notification.created_at else datetime.utcnow().isoformat()
+        }
+        for q in list(_notification_queues):
+            try:
+                q.put_nowait(notif_data)
+            except Exception:
+                pass
+    except Exception as e:
+        logger.warning(f"Failed to broadcast registration SSE: {e}")
+
+    logger.info(f"New registration: {req.username}")
+    return {"message": "Registration successful. Please wait for admin approval.", "user_id": user.id, "status": "pending"}
+
+
+@router.post("/verify-license", response_model=TokenResponse)
+async def verify_license(req: LicenseVerifyRequest, db: Session = Depends(get_db)):
+    """
+    Xác thực bản quyền và HWID. Trả về JWT nếu hợp lệ.
+    """
+    user = db.query(User).filter(User.username == req.username).first()
+
+    # Kiểm tra tài khoản tồn tại + mật khẩu
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials"
+        )
+
+    # Kiểm tra trạng thái
+    if user.status == "pending":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ACCOUNT_PENDING"
+        )
+    if user.status in ("rejected", "banned"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"ACCOUNT_{user.status.upper()}"
+        )
+
+    # Kiểm tra hạn bản quyền
+    if user.expired_at and datetime.utcnow() > user.expired_at:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="LICENSE_EXPIRED"
+        )
+
+    # Kiểm tra HWID
+    if user.hwid and user.hwid != req.hwid:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ERR_HWID_MISMATCH"
+        )
+
+    # Lần đầu đăng nhập — gán HWID
+    if not user.hwid:
+        user.hwid = req.hwid
+        db.commit()
+
+    # Tính số ngày còn lại
+    days_remaining = 0
+    if user.expired_at:
+        delta = user.expired_at - datetime.utcnow()
+        days_remaining = max(0, delta.days)
+
+    token = create_access_token(
+        data={"sub": user.username, "role": user.role, "uid": user.id}
+    )
+
+    logger.info(f"License verified for: {user.username}, days_remaining={days_remaining}")
+    return TokenResponse(
+        access_token=token,
+        days_remaining=days_remaining,
+        expired_at=user.expired_at,
+        username=user.username,
+    )
+
+
+@router.post("/heartbeat")
+async def heartbeat(req: LicenseVerifyRequest, db: Session = Depends(get_db)):
+    """Kiểm tra bản quyền định kỳ (gọi mỗi 30 phút từ Desktop App)."""
+    user = db.query(User).filter(User.username == req.username).first()
+    if not user or user.status != "approved":
+        raise HTTPException(status_code=403, detail="License invalid")
+
+    if user.expired_at and datetime.utcnow() > user.expired_at:
+        raise HTTPException(status_code=403, detail="LICENSE_EXPIRED")
+
+    if user.hwid and user.hwid != req.hwid:
+        raise HTTPException(status_code=403, detail="ERR_HWID_MISMATCH")
+
+    return {"valid": True}
+
+
+@router.get("/support-info", response_model=SupportInfoResponse)
+async def support_info():
+    """Trả về thông tin liên hệ support để hiển thị trên màn hình pending."""
+    return SupportInfoResponse(
+        telegram=settings.SUPPORT_TELEGRAM,
+        zalo=settings.SUPPORT_ZALO,
+    )
+
+
+@router.get("/events")
+async def client_events_sse(username: str):
+    """
+    SSE stream kết nối trực tiếp từ Desktop UI tới VPS.
+    Khi Admin thao tác Duyệt, Khóa, Mở khóa, Gia hạn hoặc Xóa user,
+    sự kiện sẽ được truyền ngay lập tức Realtime tới Desktop Client!
+    """
+    import asyncio
+    import json
+    from fastapi.responses import StreamingResponse
+    from app.api.v1.admin import _client_event_queues
+
+    queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+    if username not in _client_event_queues:
+        _client_event_queues[username] = []
+    _client_event_queues[username].append(queue)
+
+    async def event_generator():
+        try:
+            yield f"data: {json.dumps({'action': 'connected', 'message': 'Đã kết nối Realtime VPS Event Stream'})}\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f"data: {json.dumps(event)}\n\n"
+                except asyncio.TimeoutError:
+                    yield f"data: {json.dumps({'action': 'ping'})}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            if username in _client_event_queues and queue in _client_event_queues[username]:
+                _client_event_queues[username].remove(queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive"
+        }
+    )
+

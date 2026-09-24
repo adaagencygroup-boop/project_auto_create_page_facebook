@@ -1,0 +1,149 @@
+[19824:30292:0922/132624.089:INFO:components\enterprise\browser\controller\chrome_browser_cloud_management_controller.cc:241] No machine level policy manager exists.
+[37504:37692:0922/132624.211:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[13668:30952:0922/132624.263:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[2088:9328:0922/132624.274:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[37284:31388:0922/132624.574:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[34124:28152:0922/132624.637:VERBOSE1:components\viz\service\main\viz_main_impl.cc:87] VizNullHypothesis is disabled (not a warning)
+[34124:26768:0922/132624.637:VERBOSE1:base\allocator\scheduler_loop_quarantine_config.cc:198] No entry found for gpu-process/viz-compositor.
+[30824:29452:0922/132624.734:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[19824:30292:0922/132625.093:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[19824:30292:0922/132625.093:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[19824:30292:0922/132625.093:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[12752:19220:0922/132625.109:WARNING:net\spdy\spdy_session.cc:3188] Received HEADERS for invalid stream 1
+[24872:1280:0922/132625.114:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[12752:19220:0922/132625.114:WARNING:net\spdy\spdy_session.cc:3188] Received HEADERS for invalid stream 3
+[12752:19220:0922/132625.115:WARNING:net\spdy\spdy_session.cc:3188] Received HEADERS for invalid stream 5
+[19824:30292:0922/132625.418:INFO:CONSOLE:0] "[DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o", source: https://web.facebook.com/?_rdc=1&_rdr# (0)
+[19824:30292:0922/132626.174:INFO:CONSOLE:60] "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently", source: https://static.xx.fbcdn.net/rsrc.php/v4/yd/r/QpQ4ZveDLN4.js (60)
+[19824:30292:0922/132626.257:INFO:CONSOLE:252] "
+%cDừng lại! font-family:helvetica; font-size:20px; font-size:50px; font-weight:bold; color:red; -webkit-text-stroke:1px black;", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132626.257:INFO:CONSOLE:252] "
+%cĐây là một tính năng của trình duyệt dành cho các nhà phát triển. Nếu ai đó bảo bạn sao chép rồi dán nội dung nào đó vào đây để bật một tính năng của Facebook hoặc "hack" tài khoản của người khác, đó là hành vi lừa đảo và sẽ khiến họ có thể truy cập vào tài khoản Facebook của bạn. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132626.257:INFO:CONSOLE:252] "
+%cXem https://www.facebook.com/selfxss để biết thêm thông tin. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132626.257:INFO:CONSOLE:252] "
+%c ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:26472:0922/132629.369:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: PHONE_REGISTRATION_ERROR
+[19824:26472:0922/132629.369:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: PHONE_REGISTRATION_ERROR
+[19824:26472:0922/132629.369:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: PHONE_REGISTRATION_ERROR
+[19824:26472:0922/132629.648:ERROR:google_apis\gcm\engine\mcs_client.cc:702]   Error code: 401  Error message: Authentication Failed: wrong_secret
+[19824:26472:0922/132629.648:ERROR:google_apis\gcm\engine\mcs_client.cc:704] Failed to log in to GCM, resetting connection.
+[36032:21224:0922/132637.399:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[19824:30292:0922/132637.896:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[19824:30292:0922/132637.897:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[19824:30292:0922/132637.897:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[19824:30292:0922/132638.001:INFO:CONSOLE:0] "[DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o", source: https://web.facebook.com/?_rdc=1&_rdr# (0)
+[19824:30292:0922/132638.108:INFO:CONSOLE:252] "
+%cDừng lại! font-family:helvetica; font-size:20px; font-size:50px; font-weight:bold; color:red; -webkit-text-stroke:1px black;", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132638.109:INFO:CONSOLE:252] "
+%cĐây là một tính năng của trình duyệt dành cho các nhà phát triển. Nếu ai đó bảo bạn sao chép rồi dán nội dung nào đó vào đây để bật một tính năng của Facebook hoặc "hack" tài khoản của người khác, đó là hành vi lừa đảo và sẽ khiến họ có thể truy cập vào tài khoản Facebook của bạn. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132638.109:INFO:CONSOLE:252] "
+%cXem https://www.facebook.com/selfxss để biết thêm thông tin. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132638.109:INFO:CONSOLE:252] "
+%c ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132638.204:INFO:CONSOLE:60] "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently", source: https://static.xx.fbcdn.net/rsrc.php/v4/yd/r/QpQ4ZveDLN4.js (60)
+[19824:30292:0922/132639.497:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[19824:30292:0922/132639.497:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[19824:30292:0922/132639.497:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[19824:30292:0922/132639.620:INFO:CONSOLE:0] "[DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o", source: https://web.facebook.com/?_rdc=1&_rdr# (0)
+[19824:30292:0922/132639.674:INFO:CONSOLE:252] "
+%cDừng lại! font-family:helvetica; font-size:20px; font-size:50px; font-weight:bold; color:red; -webkit-text-stroke:1px black;", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132639.674:INFO:CONSOLE:252] "
+%cĐây là một tính năng của trình duyệt dành cho các nhà phát triển. Nếu ai đó bảo bạn sao chép rồi dán nội dung nào đó vào đây để bật một tính năng của Facebook hoặc "hack" tài khoản của người khác, đó là hành vi lừa đảo và sẽ khiến họ có thể truy cập vào tài khoản Facebook của bạn. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132639.674:INFO:CONSOLE:252] "
+%cXem https://www.facebook.com/selfxss để biết thêm thông tin. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132639.674:INFO:CONSOLE:252] "
+%c ", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js (252)
+[19824:30292:0922/132639.754:INFO:CONSOLE:60] "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently", source: https://static.xx.fbcdn.net/rsrc.php/v4/yd/r/QpQ4ZveDLN4.js (60)
+[19824:31996:0922/132643.142:ERROR:chrome\updater\ipc\update_service_dialer_win.cc:75] Failed to open named pipe server process 9180: Access is denied. (0x5)
+[19824:10464:0922/132645.206:ERROR:chrome\updater\ipc\update_service_dialer_win.cc:75] Failed to open named pipe server process 30912: Access is denied. (0x5)
+[19824:31996:0922/132647.269:ERROR:chrome\updater\ipc\update_service_dialer_win.cc:75] Failed to open named pipe server process 25172: Access is denied. (0x5)
+[19824:10464:0922/132649.330:ERROR:chrome\updater\ipc\update_service_dialer_win.cc:75] Failed to open named pipe server process 2196: Access is denied. (0x5)
+[19824:31996:0922/132651.393:ERROR:chrome\updater\ipc\update_service_dialer_win.cc:75] Failed to open named pipe server process 4036: Access is denied. (0x5)
+[19824:10464:0922/132653.454:ERROR:chrome\updater\ipc\update_service_dialer_win.cc:75] Failed to open named pipe server process 15944: Access is denied. (0x5)
+[19824:26472:0922/132656.257:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: DEPRECATED_ENDPOINT
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 559079338
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 733108593
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1104477328
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1235441726
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1398109417
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1400656876
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1745445570
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2629264519
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2928374096
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3162947791
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189309105
+[34124:28152:0922/132701.588:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189316647
+[19824:30292:0922/132705.541:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'.", source:  (0)
+[19824:30292:0922/132705.541:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage'.", source:  (0)
+[19824:30292:0922/132705.541:INFO:CONSOLE:0] "Error with Permissions-Policy header: Unrecognized feature: 'shared-storage-select-url'.", source:  (0)
+[19824:30292:0922/132705.553:ERROR:mojo\public\cpp\bindings\lib\interface_endpoint_client.cc:748] Message 5 rejected by interface blink.mojom.WidgetHost
+[19824:30292:0922/132706.871:INFO:CONSOLE:203] "
+%cStop! font-family:helvetica; font-size:20px; font-size:50px; font-weight:bold; color:red; -webkit-text-stroke:1px black;", source: https://static.xx.fbcdn.net/rsrc.php/v4i4TM4/yV/l/en_US-j/4t8F3AxFuWl8RnazJ5v_Odmy-jUv3hMDr_HYbKcK5rtxKSTz1J0IrsWZ4tN32nDJ_f99iASUQ4WnmdJoraP3KLd038T0bInedX9KjIGjnpuK-qVTtep-pVz5FUheE8wAsi6zOtM7KFpMPPH.js?_nc_eui2=AeGk0xvTcZeyknO0vjFvSKHvrbZNkEH2sDuttk2QQfawO0yOZ2XCIca4uAIBETBapzb9AuekfJrRbU2cQPBohOxr (203)
+[19824:30292:0922/132706.871:INFO:CONSOLE:203] "
+%cThis is a browser feature intended for developers. If someone told you to copy-paste something here to enable a Facebook feature or "hack" someone's account, it's a scam and will give them access to your Facebook account. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4i4TM4/yV/l/en_US-j/4t8F3AxFuWl8RnazJ5v_Odmy-jUv3hMDr_HYbKcK5rtxKSTz1J0IrsWZ4tN32nDJ_f99iASUQ4WnmdJoraP3KLd038T0bInedX9KjIGjnpuK-qVTtep-pVz5FUheE8wAsi6zOtM7KFpMPPH.js?_nc_eui2=AeGk0xvTcZeyknO0vjFvSKHvrbZNkEH2sDuttk2QQfawO0yOZ2XCIca4uAIBETBapzb9AuekfJrRbU2cQPBohOxr (203)
+[19824:30292:0922/132706.872:INFO:CONSOLE:203] "
+%cSee https://www.facebook.com/selfxss for more information. font-family:helvetica; font-size:20px; ", source: https://static.xx.fbcdn.net/rsrc.php/v4i4TM4/yV/l/en_US-j/4t8F3AxFuWl8RnazJ5v_Odmy-jUv3hMDr_HYbKcK5rtxKSTz1J0IrsWZ4tN32nDJ_f99iASUQ4WnmdJoraP3KLd038T0bInedX9KjIGjnpuK-qVTtep-pVz5FUheE8wAsi6zOtM7KFpMPPH.js?_nc_eui2=AeGk0xvTcZeyknO0vjFvSKHvrbZNkEH2sDuttk2QQfawO0yOZ2XCIca4uAIBETBapzb9AuekfJrRbU2cQPBohOxr (203)
+[19824:30292:0922/132706.872:INFO:CONSOLE:203] "
+%c ", source: https://static.xx.fbcdn.net/rsrc.php/v4i4TM4/yV/l/en_US-j/4t8F3AxFuWl8RnazJ5v_Odmy-jUv3hMDr_HYbKcK5rtxKSTz1J0IrsWZ4tN32nDJ_f99iASUQ4WnmdJoraP3KLd038T0bInedX9KjIGjnpuK-qVTtep-pVz5FUheE8wAsi6zOtM7KFpMPPH.js?_nc_eui2=AeGk0xvTcZeyknO0vjFvSKHvrbZNkEH2sDuttk2QQfawO0yOZ2XCIca4uAIBETBapzb9AuekfJrRbU2cQPBohOxr (203)
+[19824:30292:0922/132706.903:INFO:CONSOLE:85] "ErrorUtils caught an error:
+
+Non-error thrown: [object Object], keys: []
+
+Subsequent non-fatal errors won't be logged; see https://fburl.com/debugjs. [object Object]", source: https://static.xx.fbcdn.net/rsrc.php/v4/ye/r/zw4WGn_hhRq.js?_nc_eui2=AeHKRlLLbUWifovKGDq3MktZbQ3VKGAxs7xtDdUoYDGzvJVF1W-_Usglph2M_5-UaS09O1fbZIBvmy0cKbBGwQr2 (85)
+[37768:11028:0922/132707.894:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[19824:30292:0922/132708.251:INFO:CONSOLE:1] "Refused to display 'https://www.facebook.com/' in a frame because it set 'X-Frame-Options' to 'deny'.", source: chrome-error://chromewebdata/ (1)
+[26468:30952:0922/132708.263:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 12
+[19824:26472:0922/132739.805:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: DEPRECATED_ENDPOINT
+[19824:30292:0922/132741.492:WARNING:chrome\browser\media\prefs\capture_device_ranking.h:256] Can't initialize the value of media.audio_input.user_preference_ranking because media.default_audio_capture_device isn't registered or is empty
+[19824:30292:0922/132741.492:WARNING:chrome\browser\media\prefs\capture_device_ranking.h:256] Can't initialize the value of media.video_input.user_preference_ranking because media.default_video_capture_Device isn't registered or is empty
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 559079338
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 733108593
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1104477328
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1235441726
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1398109417
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1400656876
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1745445570
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2629264519
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2928374096
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3162947791
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189309105
+[34124:28152:0922/132758.612:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189316647
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 559079338
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 733108593
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1104477328
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1235441726
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1398109417
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1400656876
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1745445570
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2629264519
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2928374096
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3162947791
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189309105
+[34124:28152:0922/132758.897:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189316647
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 559079338
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 733108593
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1104477328
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1235441726
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1398109417
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1400656876
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1745445570
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2629264519
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2928374096
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3162947791
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189309105
+[34124:28152:0922/132758.963:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189316647
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 559079338
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 733108593
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1104477328
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1235441726
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1398109417
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1400656876
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 1745445570
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2629264519
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 2928374096
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3162947791
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189309105
+[34124:28152:0922/132759.134:WARNING:cc\paint\skottie_wrapper_impl.cc:133] Encountered unknown property node with hash: 3189316647
+[12752:10396:0922/132800.268:WARNING:net\extras\sqlite\sqlite_persistent_store_backend_base.cc:181] Failed to post task from FlushAndNotifyInBackground@net\extras\sqlite\sqlite_persistent_store_backend_base.cc:231 to client_task_runner_.
+[12752:10396:0922/132800.268:WARNING:net\extras\sqlite\sqlite_persistent_store_backend_base.cc:181] Failed to post task from FlushAndNotifyInBackground@net\extras\sqlite\sqlite_persistent_store_backend_base.cc:231 to client_task_runner_.

@@ -1,0 +1,63 @@
+"""
+main.py — FastAPI app chính cho VPS License Server.
+"""
+import logging
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import settings
+from app.core.database import engine
+from app.models import user, notification  # noqa: trigger model registration
+from app.api.v1 import auth, admin
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Tạo tất cả bảng DB khi startup
+    from app.core.database import Base
+    from app.models.user import User
+    from app.models.notification import SystemNotification
+    Base.metadata.create_all(bind=engine)
+    logger.info("✅ VPS License Server started. Database initialized.")
+    yield
+    logger.info("VPS License Server shutting down.")
+
+
+app = FastAPI(
+    title="Facebook Page Automator — VPS License Server",
+    description="DRM & License management server for desktop client authentication",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+# CORS — Web Admin Dashboard + Desktop Client (tất cả IP / Origins)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=".*",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(admin.router)
+
+
+@app.get("/")
+async def root():
+    return {"service": "VPS License Server", "status": "running", "version": "1.0.0"}
+
+
+if __name__ == "__main__":
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

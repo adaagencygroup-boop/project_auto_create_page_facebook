@@ -1,0 +1,17 @@
+[package]
+name = "fb-page-automator"
+version = "3.0.0"
+description = "FB Page Automator Desktop Client"
+authors = ["Architecture & Business Analysis"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "1.5", features = [] }
+
+[dependencies]
+tauri = { version = "1.6", features = [ "shell-open", "api-all"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
