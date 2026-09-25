@@ -14,8 +14,8 @@ export default function NotificationBell() {
       const data = await api.getNotifications();
       setNotifications(data);
       setUnreadCount(data.filter((n) => !n.is_read).length);
-    } catch (e) {
-      console.error(e);
+    } catch {
+      // VPS offline / Failed to fetch — giữ UI, thu lai sau interval
     }
   };
 

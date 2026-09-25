@@ -1,9 +1,10 @@
 function getVpsBase(): string {
-  if (process.env.NEXT_PUBLIC_VPS_API_URL) return process.env.NEXT_PUBLIC_VPS_API_URL;
+  const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
+  if (fromEnv) return fromEnv;
   if (typeof window !== "undefined" && window.location.hostname) {
     return `http://${window.location.hostname}:8000`;
   }
-  return "http://localhost:8000";
+  return "http://127.0.0.1:8000";
 }
 
 export interface User {
