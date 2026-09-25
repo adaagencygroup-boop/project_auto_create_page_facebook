@@ -1,14 +1,35 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { Lock, User, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, X } from "lucide-react";
+import "./login.css";
+
+const REMEMBER_KEY = "admin_remember_username";
+
+const ICONS = {
+  brandShield: "/icons/admin-brand-shield.svg",
+  loginShield: "/icons/admin-login-shield.svg",
+  sslShield: "/icons/admin-ssl-shield.svg",
+  hwLock: "/icons/admin-hw-lock.svg",
+  hwid: "/icons/admin-hwid.svg",
+  user: "/icons/admin-input-user.svg",
+  lock: "/icons/admin-input-lock.svg",
+} as const;
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("Admin@123456");
+  const [username, setUsername] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return localStorage.getItem(REMEMBER_KEY) || "";
+  });
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return Boolean(localStorage.getItem(REMEMBER_KEY));
+  });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -20,72 +41,220 @@ export default function LoginPage() {
     try {
       const data = await api.adminLogin(username, password);
       localStorage.setItem("admin_token", data.access_token);
+      if (remember) localStorage.setItem(REMEMBER_KEY, username);
+      else localStorage.removeItem(REMEMBER_KEY);
       router.push("/dashboard");
     } catch (err: any) {
-      setError(err.message || "Tên đăng nhập hoặc mật khẩu Admin không đúng");
+      setError(err.message || "Tài khoản hoặc mật khẩu không chính xác");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-900/30 via-gray-950 to-gray-950">
-      <div className="w-full max-w-md bg-gray-900/80 border border-gray-800 rounded-3xl p-8 backdrop-blur-xl shadow-2xl relative overflow-hidden">
-        <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="text-center mb-8">
-          <div className="inline-flex p-3 rounded-2xl bg-blue-600/10 text-blue-400 border border-blue-500/20 mb-3 shadow-lg shadow-blue-500/10">
-            <ShieldCheck className="w-8 h-8" />
-          </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">VPS License Admin</h1>
-          <p className="text-xs text-gray-400 mt-1">Đăng nhập cổng quản trị bản quyền hệ thống</p>
+    <div className="admin-login-page fixed inset-0 z-0 flex min-h-[100dvh] w-full items-center justify-center overflow-auto bg-[#f8f9ff] p-4 sm:p-6">
+      <div className="admin-login-main relative z-[1] w-full max-w-[1024px] shrink-0">
+        <div className="admin-login-bloom admin-login-bloom--tl" aria-hidden />
+        <div className="admin-login-bloom admin-login-bloom--br" aria-hidden />
+
+        <div className="admin-login-shell">
+          <aside className="admin-login-left">
+            <div className="admin-login-left-bloom admin-login-left-bloom--tr" aria-hidden />
+            <div className="admin-login-left-bloom admin-login-left-bloom--bl" aria-hidden />
+
+            <div className="admin-login-brand">
+              <div className="admin-login-brand-icon">
+                <img
+                  src={ICONS.brandShield}
+                  alt=""
+                  width={17}
+                  height={22}
+                  className="admin-login-brand-icon-svg"
+                />
+              </div>
+              <div className="admin-login-brand-text">
+                <p className="admin-login-brand-title">FB Page Tool</p>
+                <p className="admin-login-brand-sub">ADMIN MANAGEMENT CONSOLE</p>
+              </div>
+            </div>
+
+            <div className="admin-login-narrative">
+              <div className="admin-login-status-pill">
+                <span className="admin-login-status-dot" />
+                <span>Hệ thống v2.6.4 ổn định</span>
+              </div>
+              <h2 className="admin-login-headline">Bảo mật &amp; Quản trị tập trung</h2>
+              <p className="admin-login-desc">
+                Nền tảng kiểm soát phân quyền tài khoản, cấp phát license tự động, đồng bộ HWID và
+                theo dõi telemetry chuyên sâu cho nhà phát triển.
+              </p>
+              <div className="admin-login-metrics">
+                <div className="admin-login-metric">
+                  <p className="admin-login-metric-value admin-login-metric-value--blue">256-bit</p>
+                  <p className="admin-login-metric-label">Mã hoá chuẩn quân sự</p>
+                </div>
+                <div className="admin-login-metric">
+                  <p className="admin-login-metric-value admin-login-metric-value--sky">99.9%</p>
+                  <p className="admin-login-metric-label">Uptime máy chủ cấp phép</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="admin-login-left-footer">
+              <div className="admin-login-hw-lock">
+                <img
+                  src={ICONS.hwLock}
+                  alt=""
+                  width={13}
+                  height={13}
+                  className="admin-login-hw-lock-icon"
+                />
+                <span>Bảo vệ bởi Hardware Lock</span>
+              </div>
+              <span className="admin-login-version">v2.6.4-prod</span>
+            </div>
+          </aside>
+
+          <section className="admin-login-right">
+            <div className="admin-login-ssl-row">
+              <div className="admin-login-ssl-pill">
+                <img src={ICONS.sslShield} alt="" width={12} height={15} className="admin-login-ssl-icon" />
+                <span>Phiên bản bảo mật SSL/TLS</span>
+              </div>
+            </div>
+
+            <div className="admin-login-center">
+              <div className="admin-login-card">
+                <div className="admin-login-header">
+                  <div className="admin-login-shield-box">
+                    <img
+                      src={ICONS.loginShield}
+                      alt=""
+                      width={23}
+                      height={28}
+                      className="admin-login-shield-svg"
+                    />
+                  </div>
+                  <h1 className="admin-login-h1">Đăng nhập Admin</h1>
+                  <p className="admin-login-subtitle">
+                    Vui lòng đăng nhập để tiếp tục vào hệ thống quản trị
+                  </p>
+                </div>
+
+                <form className="admin-login-form" onSubmit={handleSubmit}>
+                  <div className="admin-login-field">
+                    <div className="admin-login-label-row">
+                      <label htmlFor="admin-user">Tài khoản Quản trị</label>
+                      <span>ADMIN ID</span>
+                    </div>
+                    <div className="admin-login-input-wrap">
+                      <span className="admin-login-input-icon" aria-hidden>
+                        <img src={ICONS.user} alt="" width={14} height={14} />
+                      </span>
+                      <input
+                        id="admin-user"
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="admin_fbtools"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="admin-login-field">
+                    <div className="admin-login-label-row">
+                      <label htmlFor="admin-pass">Mật khẩu</label>
+                      <button
+                        type="button"
+                        className="admin-login-forgot"
+                        onClick={() =>
+                          alert(
+                            "Liên hệ chủ hệ thống để reset mật khẩu admin trong file .env trên VPS."
+                          )
+                        }
+                      >
+                        Quên mật khẩu?
+                      </button>
+                    </div>
+                    <div className="admin-login-input-wrap">
+                      <span className="admin-login-input-icon admin-login-input-icon--lock" aria-hidden>
+                        <img src={ICONS.lock} alt="" width={13} height={18} />
+                      </span>
+                      <input
+                        id="admin-pass"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        className="admin-login-input--password"
+                      />
+                      <button
+                        type="button"
+                        className="admin-login-eye"
+                        aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        onClick={() => setShowPassword((v) => !v)}
+                      >
+                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="admin-login-stay">
+                    <label className="admin-login-remember">
+                      <input
+                        type="checkbox"
+                        checked={remember}
+                        onChange={(e) => setRemember(e.target.checked)}
+                      />
+                      <span>Ghi nhớ thiết bị này (30 ngày)</span>
+                    </label>
+                    <div className="admin-login-hwid">
+                      <img src={ICONS.hwid} alt="" width={9} height={12} />
+                      <span>HWID Khớp</span>
+                    </div>
+                  </div>
+
+                  <div className="admin-login-cta-wrap">
+                    <button type="submit" className="admin-login-cta" disabled={loading}>
+                      <span>{loading ? "Đang xác thực..." : "Đăng nhập"}</span>
+                      {!loading && <ArrowRight size={13} />}
+                    </button>
+                  </div>
+
+                  {error && (
+                    <div className="admin-login-error-wrap">
+                      <div className="admin-login-error" role="alert">
+                        <div className="admin-login-error-icon">
+                          <X size={15} strokeWidth={3} />
+                        </div>
+                        <div className="admin-login-error-text">
+                          <p className="admin-login-error-title">Đăng nhập không thành công</p>
+                          <p className="admin-login-error-msg">{error}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="admin-login-error-close"
+                          aria-label="Đóng"
+                          onClick={() => setError("")}
+                        >
+                          <X size={9} strokeWidth={3} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              </div>
+            </div>
+
+            <div className="admin-login-copy">
+              <p>© 2026 FB Page Tool. All rights reserved.</p>
+            </div>
+          </section>
         </div>
-
-        {error && (
-          <div className="mb-6 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Tên Tài Khoản</label>
-            <div className="relative">
-              <User className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full bg-gray-950/80 border border-gray-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors"
-                placeholder="Nhập username admin..."
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Mật Khẩu Admin</label>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-gray-950/80 border border-gray-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors"
-                placeholder="••••••••"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/25 disabled:opacity-50"
-          >
-            {loading ? "Đang xác thực..." : "Đăng Nhập Dashboard"}
-          </button>
-        </form>
       </div>
     </div>
   );
