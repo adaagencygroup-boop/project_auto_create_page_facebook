@@ -48,7 +48,7 @@ export default function PendingPage() {
             "KÍCH HOẠT THÀNH CÔNG"
           );
           setTimeout(() => {
-            router.push("/accounts");
+            router.push("/dashboard");
           }, 1000);
         }
       } catch (e) {

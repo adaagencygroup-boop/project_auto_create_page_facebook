@@ -1,3 +1,5 @@
+import { getAuthToken, getAuthUser } from "./auth";
+
 function getVpsBase(): string {
   if (process.env.NEXT_PUBLIC_VPS_API_URL) return process.env.NEXT_PUBLIC_VPS_API_URL;
   if (typeof window !== "undefined" && window.location.hostname) {
@@ -47,6 +49,27 @@ export interface CreatePageRequest {
   country_code?: string;
 }
 
+export interface UserProfile {
+  id: number;
+  username: string;
+  contact_info: string;
+  hwid?: string | null;
+  role: string;
+  status: string;
+  expired_at?: string | null;
+  created_at?: string | null;
+  days_remaining: number;
+  total_days: number;
+  used_days: number;
+  used_percent: number;
+}
+
+export interface SupportInfo {
+  telegram: string;
+  zalo: string;
+  hotline?: string;
+}
+
 function formatApiError(data: any): string {
   if (!data) return "Lỗi không xác định";
   let detail = data.detail ?? data.message ?? data;
@@ -91,6 +114,53 @@ export const vpsApi = {
       }
       return data;
     }),
+
+  getMyProfile: (username?: string, token?: string): Promise<UserProfile> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const url = targetUser
+      ? `${getVpsBase()}/api/v1/auth/me?username=${encodeURIComponent(targetUser)}`
+      : `${getVpsBase()}/api/v1/auth/me`;
+
+    return fetch(url, { method: "GET", headers }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
+
+  changePassword: (old_password: string, new_password: string, username?: string, token?: string) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+
+    return fetch(`${getVpsBase()}/api/v1/auth/change-password`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ username: targetUser, old_password, new_password }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
+
+  getSupportInfo: (): Promise<SupportInfo> =>
+    fetch(`${getVpsBase()}/api/v1/auth/support-info`).then(async (r) => {
+      if (!r.ok) return { telegram: "https://t.me/PageForge_Support", zalo: "0987654321", hotline: "0987 654 321 (24/7)" };
+      return r.json();
+    }).catch(() => ({
+      telegram: "https://t.me/PageForge_Support",
+      zalo: "0987654321",
+      hotline: "0987 654 321 (24/7)"
+    })),
 
   heartbeat: (token: string, hwid: string) =>
     fetch(`${getVpsBase()}/api/v1/auth/heartbeat`, {
@@ -189,4 +259,3 @@ export const localApi = {
       body: JSON.stringify({ key, value }),
     }).then((r) => r.json()),
 };
-

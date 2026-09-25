@@ -3,17 +3,19 @@ auth.py — Endpoints xác thực bản quyền và HWID.
 """
 import logging
 from datetime import datetime, timedelta
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import hash_password, verify_password, create_access_token, decode_token
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
 from app.schemas.auth_schema import (
-    RegisterRequest, LicenseVerifyRequest, TokenResponse, SupportInfoResponse
+    RegisterRequest, LicenseVerifyRequest, TokenResponse,
+    UserProfileResponse, ChangePasswordRequest, SupportInfoResponse
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
@@ -136,7 +138,105 @@ async def verify_license(req: LicenseVerifyRequest, db: Session = Depends(get_db
         days_remaining=days_remaining,
         expired_at=user.expired_at,
         username=user.username,
+        user_id=user.id,
+        role=user.role,
+        status=user.status,
+        contact_info=user.contact_info,
+        created_at=user.created_at,
     )
+
+
+@router.get("/me", response_model=UserProfileResponse)
+async def get_my_profile(
+    username: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Lấy thông tin chi tiết tài khoản hiện tại cho trang Profile & Dashboard.
+    """
+    target_username = username
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split(" ")[1]
+        try:
+            payload = decode_token(token_str)
+            target_username = payload.get("sub") or target_username
+        except Exception:
+            pass
+
+    if not target_username:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp username hoặc Bearer token")
+
+    user = db.query(User).filter(User.username == target_username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
+
+    # Tính toán số ngày và tiến độ chu kỳ gói cước
+    days_remaining = 0
+    total_days = 60
+    used_days = 0
+    used_percent = 0
+
+    now = datetime.utcnow()
+    if user.expired_at:
+        delta = user.expired_at - now
+        days_remaining = max(0, delta.days)
+
+        if user.created_at:
+            total_duration = (user.expired_at - user.created_at).days
+            total_days = max(1, total_duration)
+            used_days = max(0, total_days - days_remaining)
+            used_percent = min(100, max(0, int((used_days / total_days) * 100)))
+
+    return UserProfileResponse(
+        id=user.id,
+        username=user.username,
+        contact_info=user.contact_info or "",
+        hwid=user.hwid,
+        role=user.role or "user",
+        status=user.status or "approved",
+        expired_at=user.expired_at,
+        created_at=user.created_at,
+        days_remaining=days_remaining,
+        total_days=total_days,
+        used_days=used_days,
+        used_percent=used_percent,
+    )
+
+
+@router.post("/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Đổi mật khẩu tài khoản người dùng.
+    """
+    target_username = req.username
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split(" ")[1]
+        try:
+            payload = decode_token(token_str)
+            target_username = payload.get("sub") or target_username
+        except Exception:
+            pass
+
+    if not target_username:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp tên tài khoản")
+
+    user = db.query(User).filter(User.username == target_username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
+
+    if not verify_password(req.old_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không chính xác")
+
+    user.password_hash = hash_password(req.new_password)
+    db.commit()
+
+    logger.info(f"Password changed successfully for user: {user.username}")
+    return {"success": True, "message": "Đã đổi mật khẩu thành công!"}
 
 
 @router.post("/heartbeat")
@@ -157,10 +257,11 @@ async def heartbeat(req: LicenseVerifyRequest, db: Session = Depends(get_db)):
 
 @router.get("/support-info", response_model=SupportInfoResponse)
 async def support_info():
-    """Trả về thông tin liên hệ support để hiển thị trên màn hình pending."""
+    """Trả về thông tin liên hệ support để hiển thị trên Dashboard & Profile."""
     return SupportInfoResponse(
         telegram=settings.SUPPORT_TELEGRAM,
         zalo=settings.SUPPORT_ZALO,
+        hotline="0987 654 321 (24/7)"
     )
 
 
@@ -205,4 +306,3 @@ async def client_events_sse(username: str):
             "Connection": "keep-alive"
         }
     )
-

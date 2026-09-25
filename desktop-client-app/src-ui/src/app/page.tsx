@@ -2,16 +2,17 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { isTokenValid, getAuthToken, clearAuthSession } from "@/lib/auth";
 
 export default function DesktopRootPage() {
   const router = useRouter();
 
   useEffect(() => {
-    const token = localStorage.getItem("user_token");
-    if (token) {
-      router.replace("/accounts");
+    const token = getAuthToken();
+    if (token && isTokenValid(token)) {
+      router.replace("/dashboard");
     } else {
-      router.replace("/login");
+      clearAuthSession(true);
     }
   }, [router]);
 

@@ -1,31 +1,78 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
-import Link from "next/link";
-import { Users, PlayCircle, History, LogOut, Cpu, Activity, User, Bell, AlertTriangle, CheckCircle2 } from "lucide-react";
-import { localApi } from "@/lib/api_client";
-import MyAccountModal from "@/components/MyAccountModal";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import Sidebar from "@/components/layouts/Sidebar";
+import { isTokenValid, clearAuthSession, getAuthToken, getAuthUser } from "@/lib/auth";
+import { vpsApi } from "@/lib/api_client";
 
-export default function DesktopDashboardLayout({ children }: { children: React.ReactNode }) {
+export default function DesktopDashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const router = useRouter();
-  const pathname = usePathname();
-  const [engineStatus, setEngineStatus] = useState<"connected" | "disconnected">("disconnected");
-  const [username, setUsername] = useState("");
-  const [isMyAccountOpen, setIsMyAccountOpen] = useState(false);
-  const [realtimeNotification, setRealtimeNotification] = useState<{ message: string; type: "info" | "warning" | "error" } | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [realtimeNotification, setRealtimeNotification] = useState<{
+    message: string;
+    type: "info" | "warning" | "error";
+  } | null>(null);
 
   useEffect(() => {
-    const user = localStorage.getItem("username") || "User";
-    setUsername(user);
+    // 1. Strict Auth Guard check: Verifies token existence and JWT validity immediately
+    const token = getAuthToken();
+    const user = getAuthUser();
 
-    // Check Local Engine status
-    localApi
-      .checkHealth()
-      .then(() => setEngineStatus("connected"))
-      .catch(() => setEngineStatus("disconnected"));
+    if (!token || !user || !isTokenValid(token)) {
+      setIsAuthenticated(false);
+      clearAuthSession(true);
+      return;
+    }
 
-    // Realtime SSE Event Connection with VPS Server
+    // 2. Server-side token verification with VPS server
+    let isMounted = true;
+    vpsApi
+      .getMyProfile(user, token)
+      .then((profile) => {
+        if (!isMounted) return;
+        if (profile.status === "banned" || profile.status === "rejected" || profile.status === "locked") {
+          clearAuthSession(true);
+        } else {
+          setIsAuthenticated(true);
+        }
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        // If 401 Unauthorized or invalid token error
+        const errMsg = String(err?.message || "");
+        if (errMsg.includes("401") || errMsg.includes("Unauthorized") || errMsg.includes("hết hạn")) {
+          clearAuthSession(true);
+        } else {
+          // If offline/network issue, still permit based on valid local token
+          setIsAuthenticated(true);
+        }
+      });
+
+    // 3. Back-Forward Cache (bfcache) & History Navigation Protection
+    const handlePageShow = (event: PageTransitionEvent) => {
+      const currentToken = localStorage.getItem("user_token");
+      if (!isTokenValid(currentToken)) {
+        clearAuthSession(true);
+      }
+    };
+
+    const handlePopState = () => {
+      const currentToken = localStorage.getItem("user_token");
+      if (!isTokenValid(currentToken)) {
+        clearAuthSession(true);
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    window.addEventListener("popstate", handlePopState);
+
+    // 4. Realtime SSE Event Connection with VPS Server
     const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
     const es = new EventSource(`${VPS_BASE}/api/v1/auth/events?username=${encodeURIComponent(user)}`);
 
@@ -35,13 +82,20 @@ export default function DesktopDashboardLayout({ children }: { children: React.R
         if (!data.action || data.action === "ping" || data.action === "connected") return;
 
         if (data.action === "banned" || data.action === "deleted" || data.action === "rejected") {
-          setRealtimeNotification({ message: data.message || "Tài khoản của bạn đã bị KHÓA / XÓA bởi Admin!", type: "error" });
+          setRealtimeNotification({
+            message: data.message || "Tài khoản của bạn đã bị KHÓA / XÓA bởi Admin!",
+            type: "error",
+          });
+          // Invalidate token immediately
           setTimeout(() => {
-            localStorage.removeItem("user_token");
-            localStorage.removeItem("username");
-            router.push("/login");
-          }, 3500);
-        } else if (data.action === "approved" || data.action === "extended" || data.action === "unbanned" || data.action === "hwid_reset") {
+            clearAuthSession(true);
+          }, 2500);
+        } else if (
+          data.action === "approved" ||
+          data.action === "extended" ||
+          data.action === "unbanned" ||
+          data.action === "hwid_reset"
+        ) {
           setRealtimeNotification({ message: data.message, type: "info" });
           setTimeout(() => setRealtimeNotification(null), 6000);
         }
@@ -51,28 +105,47 @@ export default function DesktopDashboardLayout({ children }: { children: React.R
     };
 
     return () => {
+      isMounted = false;
+      window.removeEventListener("pageshow", handlePageShow);
+      window.removeEventListener("popstate", handlePopState);
       es.close();
     };
   }, [router]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("user_token");
-    localStorage.removeItem("username");
-    router.push("/login");
-  };
-
-  const navItems = [
-    { href: "/accounts", label: "Quản Lý Accounts", icon: Users },
-    { href: "/creator", label: "Tạo Page Tự Động", icon: PlayCircle },
-    { href: "/history", label: "Lịch Sử Page", icon: History },
-  ];
+  // If not authenticated or checking token, render a secure dark loading screen
+  if (isAuthenticated === null || !isAuthenticated) {
+    return (
+      <div className="min-h-screen w-screen flex flex-col items-center justify-center bg-[#0D1117] text-white select-none">
+        <div className="flex flex-col items-center gap-4">
+          <div
+            className="w-14 h-14 rounded-2xl flex items-center justify-center relative shrink-0 shadow-2xl"
+            style={{
+              background: "linear-gradient(45deg, #005BC0 0%, #4B8EFF 100%)",
+              boxShadow: "0px 10px 25px -3px rgba(75, 142, 255, 0.35)",
+            }}
+          >
+            <span
+              className="text-[26px] font-bold leading-none text-[#080E19]"
+              style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
+            >
+              f
+            </span>
+          </div>
+          <div className="flex items-center gap-2.5 text-[#C1C6D6] text-sm">
+            <Loader2 className="w-4 h-4 animate-spin text-[#4B8EFF]" />
+            <span style={{ fontFamily: "'Inter', sans-serif" }}>Đang kiểm tra quyền truy cập...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0d1117] relative">
+    <div className="min-h-screen w-full flex flex-row relative select-none bg-[#282A2C]">
       {/* Realtime Toast Notification from Admin */}
       {realtimeNotification && (
         <div
-          className={`fixed top-16 right-6 z-50 p-4 rounded-2xl border shadow-2xl backdrop-blur-xl flex items-start gap-3 max-w-md animate-bounce ${
+          className={`fixed top-5 right-6 z-50 p-4 rounded-2xl border shadow-2xl backdrop-blur-xl flex items-start gap-3 max-w-md animate-bounce ${
             realtimeNotification.type === "error"
               ? "bg-red-950/90 border-red-500/50 text-red-200"
               : "bg-blue-950/90 border-blue-500/50 text-blue-200"
@@ -84,82 +157,27 @@ export default function DesktopDashboardLayout({ children }: { children: React.R
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
           )}
           <div>
-            <h4 className="font-bold text-xs uppercase tracking-wide">Thông Báo Realtime Từ VPS Admin</h4>
+            <h4 className="font-bold text-xs uppercase tracking-wide">
+              Thông Báo Realtime Từ VPS Admin
+            </h4>
             <p className="text-xs mt-0.5 leading-snug">{realtimeNotification.message}</p>
           </div>
         </div>
       )}
 
-      {/* App Header */}
-      <header className="h-14 border-b border-[#21262d] bg-[#161b22] px-5 flex items-center justify-between sticky top-0 z-40">
-        <div className="flex items-center gap-3">
-          <div className="p-1.5 rounded-lg bg-blue-600 text-white font-black text-xs">FB</div>
-          <div>
-            <h1 className="font-extrabold text-xs text-white tracking-wide">AUTOMATION ENGINE</h1>
-            <span className="text-[9px] text-gray-400 font-mono">Client Version 3.0.0</span>
-          </div>
-        </div>
+      {/* Left Sidebar (256px cố định chiều cao full màn hình) */}
+      <Sidebar className="h-screen sticky top-0" />
 
-        {/* Navigation */}
-        <nav className="flex items-center gap-1 bg-[#0d1117] p-1 rounded-xl border border-[#21262d]">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-2 px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                  active
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
-                    : "text-gray-400 hover:text-gray-200 hover:bg-[#1f242c]"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Status & User */}
-        <div className="flex items-center gap-2.5">
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono border ${
-              engineStatus === "connected"
-                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                : "bg-red-500/10 text-red-400 border-red-500/20"
-            }`}
-          >
-            <Activity className="w-3 h-3" />
-            <span>Local Engine: {engineStatus === "connected" ? "PORT 28129 OK" : "OFFLINE"}</span>
-          </div>
-
-          <button
-            onClick={() => setIsMyAccountOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#0d1117] hover:bg-[#1f242c] text-xs text-gray-200 font-bold border border-[#21262d] transition-colors"
-          >
-            <User className="w-3.5 h-3.5 text-blue-400" />
-            <span>Tài Khoản Của Tôi</span>
-          </button>
-
-          <button
-            onClick={handleLogout}
-            className="p-1.5 rounded-lg hover:bg-red-950/40 text-red-400 border border-red-900/30 transition-colors"
-            title="Đăng xuất"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* Main View */}
-      <main className="flex-1 p-5 max-w-7xl mx-auto w-full">{children}</main>
-
-      <MyAccountModal
-        isOpen={isMyAccountOpen}
-        onClose={() => setIsMyAccountOpen(false)}
-      />
+      {/* Right Main Section (Tràn full toàn màn hình, cuộn độc lập) */}
+      <main
+        className="flex-1 min-h-screen p-6 lg:p-8 overflow-y-auto"
+        style={{
+          background:
+            "linear-gradient(127.56deg, #475A6E 8.3%, #565B5F 54.5%, #282A2C 100.69%)",
+        }}
+      >
+        <div className="w-full max-w-7xl mx-auto">{children}</div>
+      </main>
     </div>
   );
 }

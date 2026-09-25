@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { localApi, vpsApi } from "@/lib/api_client";
+import { getAuthToken, getAuthUser } from "@/lib/auth";
 import { User, ShieldCheck, Cpu, Clock, RefreshCw, X, PhoneCall, Send, AlertCircle } from "lucide-react";
 
 interface Props {
@@ -19,14 +20,14 @@ export default function MyAccountModal({ isOpen, onClose }: Props) {
   const checkLicense = async () => {
     setLoading(true);
     setError("");
-    const storedUser = localStorage.getItem("username") || "User";
+    const storedUser = getAuthUser() || "User";
     setUsername(storedUser);
 
     try {
       const hwidData = await localApi.getHwid();
       setHwid(hwidData.hwid);
 
-      const token = localStorage.getItem("user_token");
+      const token = getAuthToken();
       if (token) {
         const statusData = await vpsApi.heartbeat(token, hwidData.hwid);
         setLicenseStatus(statusData);

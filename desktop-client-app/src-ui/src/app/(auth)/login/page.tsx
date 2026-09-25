@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { vpsApi, localApi } from "@/lib/api_client";
+import { saveAuthSession } from "@/lib/auth";
 import { useToast } from "@/components/common/Alert";
 import { ForgotPasswordModal } from "@/app/(auth)/forgot-password/page";
 import { LoginHeader } from "./_components/LoginHeader";
@@ -121,10 +122,9 @@ export default function DesktopLoginPage() {
       if (res.access_token) {
         setSuccessMsg("Đăng nhập thành công! Đang vào phần mềm...");
         toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", "XÁC THỰC THÀNH CÔNG");
-        localStorage.setItem("user_token", res.access_token);
-        localStorage.setItem("username", trimmedUser);
+        saveAuthSession(res.access_token, trimmedUser, rememberMe);
         setTimeout(() => {
-          router.push("/accounts");
+          router.push("/dashboard");
         }, 800);
       } else {
         const errMsg = "Mật khẩu không khớp với bản quyền đã đăng ký hoặc tài khoản đã bị khóa do vi phạm chính sách bảo mật.";
