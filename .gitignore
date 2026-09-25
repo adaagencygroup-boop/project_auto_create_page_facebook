@@ -22,7 +22,21 @@ build/
 
 # Logs
 *.log
+local_engine.log
 
 # OS
 .DS_Store
 Thumbs.db
+
+# Local runtime — Selenium Chrome profiles & generated media
+local-engine/browser_profiles/
+local-engine/generated_assets/
+
+# SQLite databases (local engine + VPS) and WAL sidecars
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Launcher helpers (optional local)
+# keep run.bat / start_all.py tracked if committed intentionally
