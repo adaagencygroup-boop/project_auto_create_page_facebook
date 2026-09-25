@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { api, Stats } from "@/lib/api";
-import { Users, Clock, CheckCircle, Ban, ShieldAlert, Bell, ArrowRight } from "lucide-react";
 import Link from "next/link";
+import "./dashboard-home.css";
 
 export default function DashboardOverviewPage() {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -18,99 +18,87 @@ export default function DashboardOverviewPage() {
   }, []);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px] text-gray-400 text-sm">
-        Đang tải thông số tổng quan...
-      </div>
-    );
+    return <div className="dh-loading">Đang tải thông số tổng quan...</div>;
   }
 
-  const statCards = [
+  const cards = [
     {
-      title: "Tổng Khách Hàng",
+      title: "TỔNG SỐ",
       value: stats?.total_users ?? 0,
-      icon: Users,
-      color: "from-blue-500/10 to-indigo-500/10 text-blue-400 border-blue-500/20",
+      icon: "/icons/users-stat-users.svg",
+      iconClass: "dh-card-icon--blue",
+      valueClass: "dh-card-value--dark",
     },
     {
-      title: "Chờ Duyệt Kích Hoạt",
-      value: stats?.pending ?? 0,
-      icon: Clock,
-      color: "from-amber-500/10 to-orange-500/10 text-amber-400 border-amber-500/20",
-    },
-    {
-      title: "Đang Hoạt Động",
+      title: "ĐANG HOẠT ĐỘNG",
       value: stats?.approved ?? 0,
-      icon: CheckCircle,
-      color: "from-emerald-500/10 to-teal-500/10 text-emerald-400 border-emerald-500/20",
+      icon: "/icons/users-stat-shield.svg",
+      iconClass: "dh-card-icon--green",
+      valueClass: "dh-card-value--green",
     },
     {
-      title: "Tài Khoản Đã Khóa",
+      title: "CHỜ DUYỆT",
+      value: stats?.pending ?? 0,
+      icon: "/icons/users-stat-pending.svg",
+      iconClass: "dh-card-icon--amber",
+      valueClass: "dh-card-value--amber",
+    },
+    {
+      title: "ĐÃ KHÓA",
       value: stats?.banned ?? 0,
-      icon: Ban,
-      color: "from-red-500/10 to-rose-500/10 text-red-400 border-red-500/20",
+      icon: "/icons/users-lock.svg",
+      iconClass: "dh-card-icon--slate",
+      valueClass: "dh-card-value--slate",
     },
     {
-      title: "Sắp Hết Hạn (<=3 ngày)",
+      title: "SẮP HẾT HẠN",
       value: stats?.expiring_soon ?? 0,
-      icon: ShieldAlert,
-      color: "from-purple-500/10 to-pink-500/10 text-purple-400 border-purple-500/20",
+      icon: "/icons/users-calendar.svg",
+      iconClass: "dh-card-icon--rose",
+      valueClass: "dh-card-value--rose",
     },
     {
-      title: "Thông Báo Chưa Đọc",
+      title: "THÔNG BÁO",
       value: stats?.unread_notifications ?? 0,
-      icon: Bell,
-      color: "from-cyan-500/10 to-sky-500/10 text-cyan-400 border-cyan-500/20",
+      icon: "/icons/users-bell.svg",
+      iconClass: "dh-card-icon--blue",
+      valueClass: "dh-card-value--blue",
     },
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="dh-page">
       <div>
-        <h2 className="text-2xl font-extrabold text-white tracking-tight">Tổng Quan Hệ Thống</h2>
-        <p className="text-xs text-gray-400 mt-1">
-          Báo cáo tình trạng bản quyền và danh sách chờ phê duyệt người dùng VPS
+        <h1 className="dh-title">Quản lý Admin</h1>
+        <p className="dh-subtitle">
+          Báo cáo tình trạng bản quyền và danh sách chờ phê duyệt người dùng.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {statCards.map((card, idx) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={idx}
-              className={`p-6 rounded-2xl bg-gradient-to-br ${card.color} border backdrop-blur-sm relative overflow-hidden transition-all hover:scale-[1.02]`}
-            >
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-semibold uppercase tracking-wider opacity-80">
-                  {card.title}
-                </span>
-                <Icon className="w-6 h-6 opacity-90" />
-              </div>
-              <div className="text-4xl font-extrabold text-white tracking-tight">{card.value}</div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Quick Action Banner */}
-      {stats && stats.pending > 0 && (
-        <div className="p-6 rounded-2xl bg-gradient-to-r from-amber-950/40 via-amber-900/20 to-gray-900 border border-amber-800/50 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse">
-              <Clock className="w-6 h-6" />
+      <div className="dh-grid">
+        {cards.map((card) => (
+          <div key={card.title} className="dh-card">
+            <div className={`dh-card-icon ${card.iconClass}`}>
+              <img src={card.icon} alt="" />
             </div>
             <div>
-              <h3 className="font-bold text-white text-base">Có {stats.pending} tài khoản đang chờ bạn duyệt!</h3>
-              <p className="text-xs text-amber-300/80 mt-0.5">Khách hàng đã gửi thông tin đăng ký và đang đợi cấp phép sử dụng.</p>
+              <div className="dh-card-label">{card.title}</div>
+              <div className={`dh-card-value ${card.valueClass}`}>
+                {card.value.toLocaleString("en-US")}
+              </div>
             </div>
           </div>
-          <Link
-            href="/dashboard/users?status=pending"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-gray-950 font-bold text-xs shadow-lg shadow-amber-500/20 transition-all shrink-0"
-          >
-            <span>Duyệt Ngay</span>
-            <ArrowRight className="w-4 h-4" />
+        ))}
+      </div>
+
+      {stats && stats.pending > 0 && (
+        <div className="dh-banner">
+          <div>
+            <h3>Có {stats.pending} tài khoản đang chờ duyệt</h3>
+            <p>Khách hàng đã gửi thông tin đăng ký và đang đợi cấp phép sử dụng.</p>
+          </div>
+          <Link href="/dashboard/users?status=pending" className="dh-banner-btn">
+            Duyệt ngay
           </Link>
         </div>
       )}

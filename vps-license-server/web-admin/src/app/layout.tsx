@@ -1,8 +1,21 @@
 import type { Metadata } from "next";
+import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
+const inter = Inter({
+  subsets: ["latin", "vietnamese"],
+  variable: "--font-admin-sans",
+  display: "swap",
+});
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin", "vietnamese"],
+  variable: "--font-admin-display",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "VPS License Admin — Facebook Automation System",
+  title: "FB Tool Admin",
   description: "Bảng quản trị bản quyền và xác thực người dùng cho FB Automator",
 };
 
@@ -12,8 +25,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi" className="dark">
-      <body className="bg-[#0b0f19] text-gray-100 antialiased selection:bg-blue-600 selection:text-white">
+    <html lang="vi" className={`${inter.variable} ${jakarta.variable}`}>
+      <body
+        className={`${inter.className} bg-[#F5F7FB] text-[#0F172A] antialiased selection:bg-blue-600 selection:text-white`}
+      >
         {children}
       </body>
     </html>

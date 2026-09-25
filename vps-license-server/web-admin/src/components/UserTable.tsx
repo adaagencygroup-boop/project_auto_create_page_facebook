@@ -1,23 +1,249 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { User, api } from "@/lib/api";
-import { CheckCircle, Clock, Ban, RefreshCw, Smartphone, Mail, ShieldAlert, Edit3, Trash2, Unlock } from "lucide-react";
 import ApprovalModal from "./ApprovalModal";
 import ExtendModal from "./ExtendModal";
 import AdminUserModal from "./AdminUserModal";
+import "./UserTable.css";
+
+const MENU_WIDTH = 240;
+const MENU_EST_HEIGHT = 260;
+
+interface PaginationProps {
+  page: number;
+  pageSize: number;
+  total: number;
+  rangeStart: number;
+  rangeEnd: number;
+  totalPages: number;
+  onPageChange: (p: number) => void;
+  onPageSizeChange: (n: number) => void;
+}
 
 interface Props {
   users: User[];
+  allFilteredCount: number;
+  selectedIds: number[];
+  onSelectionChange: (ids: number[]) => void;
   onRefresh: () => void;
+  pagination: PaginationProps;
 }
 
-export default function UserTable({ users, onRefresh }: Props) {
+function StatusDot({ tone }: { tone: "green" | "amber" | "red" | "slate" }) {
+  return <span aria-hidden className={`ut-dot ut-dot--${tone}`} />;
+}
+
+function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: number | null }) {
+  if (status === "pending") {
+    return (
+      <span className="ut-pill ut-pill--pending">
+        <StatusDot tone="amber" />
+        Chờ duyệt
+      </span>
+    );
+  }
+  if (status === "banned") {
+    return (
+      <span className="ut-pill ut-pill--banned">
+        <StatusDot tone="slate" />
+        Đã khoá
+      </span>
+    );
+  }
+  if (status === "rejected") {
+    return (
+      <span className="ut-pill ut-pill--rejected">
+        <StatusDot tone="red" />
+        Đã từ chối
+      </span>
+    );
+  }
+  if (daysRemaining !== null && daysRemaining <= 0) {
+    return (
+      <span className="ut-pill ut-pill--expired">
+        <StatusDot tone="red" />
+        Hết hạn
+      </span>
+    );
+  }
+  return (
+    <span className="ut-pill ut-pill--approved">
+      <StatusDot tone="green" />
+      Đã duyệt
+    </span>
+  );
+}
+
+function relativeActivityLabel(createdAt: string): string | null {
+  const diffMs = Date.now() - new Date(createdAt).getTime();
+  if (Number.isNaN(diffMs) || diffMs < 0) return null;
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) return mins <= 1 ? "Vừa xong" : `${mins} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours === 1 ? "1 giờ trước" : `${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return days === 1 ? "1 ngày trước" : `${days} ngày trước`;
+  return null;
+}
+
+function ActivityCell({ status, createdAt }: { status: string; createdAt: string }) {
+  if (status === "approved") {
+    return (
+      <span className="ut-pill ut-pill--activity ut-pill--approved">
+        <StatusDot tone="green" />
+        Online
+      </span>
+    );
+  }
+  if (status === "pending" || status === "banned" || status === "rejected") {
+    const label = relativeActivityLabel(createdAt);
+    if (label) {
+      return (
+        <span className="ut-pill ut-pill--activity ut-pill--pending">
+          <StatusDot tone="amber" />
+          {label}
+        </span>
+      );
+    }
+  }
+  return <span className="ut-dash">—</span>;
+}
+
+function truncateHwid(hwid: string) {
+  if (hwid.length <= 12) return hwid;
+  return `${hwid.slice(0, 12)}...`;
+}
+
+const COLS = [
+  { label: "USERNAME", align: "left" as const },
+  { label: "SĐT", align: "left" as const },
+  { label: "HWID", align: "left" as const },
+  { label: "TRẠNG THÁI", align: "center" as const },
+  { label: "HẾT HẠN", align: "center" as const },
+  { label: "HOẠT ĐỘNG", align: "center" as const },
+  { label: "NGÀY TẠO", align: "center" as const },
+  { label: "THAO TÁC", align: "right" as const },
+];
+
+export default function UserTable({
+  users,
+  selectedIds,
+  onSelectionChange,
+  onRefresh,
+  pagination,
+}: Props) {
   const [selectedUserForApprove, setSelectedUserForApprove] = useState<User | null>(null);
   const [selectedUserForExtend, setSelectedUserForExtend] = useState<User | null>(null);
   const [selectedUserForEdit, setSelectedUserForEdit] = useState<User | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
+  const [menuUserId, setMenuUserId] = useState<number | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const menuBtnRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const closeMenu = () => {
+    setMenuUserId(null);
+    setMenuPos(null);
+  };
+
+  const placeMenu = (userId: number, measuredHeight?: number) => {
+    const btn = menuBtnRefs.current[userId];
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const mh = measuredHeight ?? MENU_EST_HEIGHT;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < mh + 8 && rect.top > spaceBelow;
+    const left = Math.min(
+      Math.max(8, rect.right - MENU_WIDTH),
+      window.innerWidth - MENU_WIDTH - 8
+    );
+    let top = openUp ? rect.top - mh - 6 : rect.bottom + 6;
+    top = Math.min(Math.max(8, top), Math.max(8, window.innerHeight - mh - 8));
+    setMenuPos({ top, left });
+  };
+
+  const toggleMenu = (userId: number) => {
+    if (menuUserId === userId) {
+      closeMenu();
+      return;
+    }
+    setMenuUserId(userId);
+  };
+
+  const menuUser = menuUserId != null ? users.find((u) => u.id === menuUserId) ?? null : null;
+  const menuStatus = menuUser?.status;
+
+  useLayoutEffect(() => {
+    if (menuUserId == null) {
+      setMenuPos(null);
+      return;
+    }
+    placeMenu(menuUserId);
+  }, [menuUserId]);
+
+  useLayoutEffect(() => {
+    if (menuUserId == null || !menuRef.current) return;
+    placeMenu(menuUserId, menuRef.current.offsetHeight);
+  }, [menuUserId, menuStatus]);
+
+  useEffect(() => {
+    if (menuUserId == null) return;
+
+    const onPointerDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t)) return;
+      if (menuBtnRefs.current[menuUserId]?.contains(t)) return;
+      closeMenu();
+    };
+    const onReposition = () => {
+      const h = menuRef.current?.offsetHeight;
+      placeMenu(menuUserId, h);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeMenu();
+    };
+
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuUserId]);
+
+  const allSelected = users.length > 0 && users.every((u) => selectedIds.includes(u.id));
+
+  const toggleAll = () => {
+    if (allSelected) {
+      onSelectionChange(selectedIds.filter((id) => !users.some((u) => u.id === id)));
+    } else {
+      const merged = new Set([...selectedIds, ...users.map((u) => u.id)]);
+      onSelectionChange([...merged]);
+    }
+  };
+
+  const toggleOne = (id: number) => {
+    if (selectedIds.includes(id)) {
+      onSelectionChange(selectedIds.filter((x) => x !== id));
+    } else {
+      onSelectionChange([...selectedIds, id]);
+    }
+  };
+
+  const copyHwid = async (hwid: string) => {
+    try {
+      await navigator.clipboard.writeText(hwid);
+    } catch {
+      alert("Không copy được HWID");
+    }
+  };
 
   const handleBan = async (user: User) => {
     if (!confirm(`Bạn có chắc chắn muốn KHÓA tài khoản ${user.username}?`)) return;
@@ -29,6 +255,7 @@ export default function UserTable({ users, onRefresh }: Props) {
       alert(e.message || "Lỗi khi khóa tài khoản");
     } finally {
       setActionLoading(null);
+      closeMenu();
     }
   };
 
@@ -42,11 +269,13 @@ export default function UserTable({ users, onRefresh }: Props) {
       alert(e.message || "Lỗi khi mở khóa tài khoản");
     } finally {
       setActionLoading(null);
+      closeMenu();
     }
   };
 
   const handleDelete = async (user: User) => {
-    if (!confirm(`CẢNH BÁO: XÓA VĨNH VIỄN tài khoản ${user.username}? Hành động không thể hoàn tác.`)) return;
+    if (!confirm(`CẢNH BÁO: XÓA VĨNH VIỄN tài khoản ${user.username}? Hành động không thể hoàn tác.`))
+      return;
     setActionLoading(user.id);
     try {
       await api.deleteUser(user.id);
@@ -55,6 +284,7 @@ export default function UserTable({ users, onRefresh }: Props) {
       alert(e.message || "Lỗi khi xóa tài khoản");
     } finally {
       setActionLoading(null);
+      closeMenu();
     }
   };
 
@@ -68,177 +298,207 @@ export default function UserTable({ users, onRefresh }: Props) {
       alert(e.message || "Lỗi khi reset HWID");
     } finally {
       setActionLoading(null);
+      closeMenu();
     }
-  };
-
-  const getStatusBadge = (status: string, daysRemaining: number | null) => {
-    if (status === "pending") {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-          <Clock className="w-3 h-3" /> Chờ Duyệt
-        </span>
-      );
-    }
-    if (status === "banned") {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/20">
-          <Ban className="w-3 h-3" /> Đã Khóa
-        </span>
-      );
-    }
-    if (daysRemaining !== null && daysRemaining <= 0) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-          <ShieldAlert className="w-3 h-3" /> Hết Hạn
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-        <CheckCircle className="w-3 h-3" /> Hoạt Động
-      </span>
-    );
   };
 
   return (
     <>
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-gray-950/80 text-gray-400 border-b border-gray-800 uppercase tracking-wider font-semibold">
-              <tr>
-                <th className="px-5 py-4">ID / Username</th>
-                <th className="px-5 py-4">Liên Hệ</th>
-                <th className="px-5 py-4">Khóa Máy (HWID)</th>
-                <th className="px-5 py-4">Trạng Thái</th>
-                <th className="px-5 py-4">Thời Hạn</th>
-                <th className="px-5 py-4 text-right">Thao Tác</th>
+      <div className="ut-wrap">
+        <div className="ut-scroll">
+          <table className="ut-table">
+            <thead>
+              <tr className="ut-thead-row">
+                <th className="ut-th ut-th--check">
+                  <button
+                    type="button"
+                    onClick={toggleAll}
+                    className={`ut-check${allSelected ? " ut-check--on" : ""}`}
+                    aria-label="Chọn tất cả"
+                  >
+                    {allSelected && <img src="/icons/users-check.svg" alt="" />}
+                  </button>
+                </th>
+                {COLS.map((col) => (
+                  <th key={col.label} className={`ut-th ut-th--${col.align}`}>
+                    {col.label}
+                  </th>
+                ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-800/60 font-medium">
+            <tbody>
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-gray-500 text-sm">
+                  <td colSpan={9} className="ut-empty">
                     Không tìm thấy người dùng nào
                   </td>
                 </tr>
               ) : (
-                users.map((u) => (
-                  <tr key={u.id} className="hover:bg-gray-800/40 transition-colors">
-                    <td className="px-5 py-4">
-                      <div className="font-bold text-gray-200 text-sm">{u.username}</div>
-                      <div className="text-[10px] text-gray-500 font-mono">ID: #{u.id} • {new Date(u.created_at).toLocaleDateString("vi-VN")}</div>
-                    </td>
-                    <td className="px-5 py-4 text-gray-300">
-                      <div className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                        <span>{u.contact_info}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 font-mono text-[11px]">
-                      {u.hwid ? (
-                        <div className="flex items-center gap-1 text-emerald-400 bg-emerald-950/30 px-2 py-1 rounded border border-emerald-800/40 w-max">
-                          <Smartphone className="w-3 h-3 shrink-0" />
-                          <span className="truncate max-w-[120px]">{u.hwid}</span>
-                        </div>
-                      ) : (
-                        <span className="text-gray-500 italic">Chưa liên kết</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-4">{getStatusBadge(u.status, u.days_remaining)}</td>
-                    <td className="px-5 py-4">
-                      {u.expired_at ? (
-                        <div>
-                          <div className="text-gray-200 font-semibold">{new Date(u.expired_at).toLocaleDateString("vi-VN")}</div>
-                          <div className={`text-[10px] ${u.days_remaining && u.days_remaining <= 3 ? "text-red-400 font-bold" : "text-gray-400"}`}>
-                            {u.days_remaining !== null ? `Còn ${u.days_remaining} ngày` : "-"}
+                users.map((u) => {
+                  const checked = selectedIds.includes(u.id);
+                  return (
+                    <tr key={u.id} className={`ut-row${checked ? " ut-row--selected" : ""}`}>
+                      <td className="ut-td ut-td--check">
+                        <button
+                          type="button"
+                          onClick={() => toggleOne(u.id)}
+                          className={`ut-check${checked ? " ut-check--on" : ""}`}
+                          aria-label={`Chọn ${u.username}`}
+                        >
+                          {checked && <img src="/icons/users-check.svg" alt="" />}
+                        </button>
+                      </td>
+
+                      <td className="ut-td">
+                        <div className="ut-user-name">{u.username}</div>
+                        <div className="ut-user-uid">UID: #{u.id}</div>
+                      </td>
+
+                      <td className="ut-td ut-phone">{u.contact_info || "—"}</td>
+
+                      <td className="ut-td">
+                        {u.hwid ? (
+                          <div className="ut-hwid">
+                            <img src="/icons/users-hwid-key.svg" alt="" width={12} height={9} />
+                            <span className="ut-hwid-text">{truncateHwid(u.hwid)}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyHwid(u.hwid!)}
+                              className="ut-hwid-copy"
+                              title="Copy HWID"
+                            >
+                              <img src="/icons/users-copy.svg" alt="" width={9} height={10} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="ut-hwid-empty">Chưa liên kết</span>
+                        )}
+                      </td>
+
+                      <td className="ut-td ut-td--center">
+                        <StatusPill status={u.status} daysRemaining={u.days_remaining} />
+                      </td>
+
+                      <td className="ut-td ut-td--center">
+                        {u.expired_at ? (
+                          <span className="ut-expiry">
+                            <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
+                            {new Date(u.expired_at).toLocaleDateString("vi-VN")}
+                          </span>
+                        ) : (
+                          <span className="ut-dash">—</span>
+                        )}
+                      </td>
+
+                      <td className="ut-td ut-td--center">
+                        <ActivityCell status={u.status} createdAt={u.created_at} />
+                      </td>
+
+                      <td className="ut-td ut-date">
+                        {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                      </td>
+
+                      <td className="ut-td ut-td--actions">
+                        <div className="ut-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedUserForEdit(u);
+                              setIsEditModalOpen(true);
+                            }}
+                            className="ut-action-btn"
+                            title="Xem chi tiết"
+                          >
+                            <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedUserForEdit(u);
+                              setIsEditModalOpen(true);
+                            }}
+                            className="ut-action-btn"
+                            title="Sửa"
+                          >
+                            <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                          </button>
+
+                          <div className="ut-action-menu-wrap">
+                            <button
+                              type="button"
+                              ref={(el) => {
+                                menuBtnRefs.current[u.id] = el;
+                              }}
+                              onClick={() => toggleMenu(u.id)}
+                              className="ut-action-btn"
+                              title="Thêm thao tác"
+                              disabled={actionLoading === u.id}
+                              aria-expanded={menuUserId === u.id}
+                            >
+                              <img src="/icons/users-more.svg" alt="" width={4} height={16} />
+                            </button>
                           </div>
                         </div>
-                      ) : (
-                        <span className="text-gray-500">-</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {u.status === "pending" && (
-                          <button
-                            onClick={() => setSelectedUserForApprove(u)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-lg shadow-emerald-600/20"
-                          >
-                            Duyệt Kích Hoạt
-                          </button>
-                        )}
-
-                        {/* Edit User Button */}
-                        <button
-                          onClick={() => {
-                            setSelectedUserForEdit(u);
-                            setIsEditModalOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition-colors"
-                          title="Sửa thông tin user"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-
-                        {/* Extend Button */}
-                        <button
-                          onClick={() => setSelectedUserForExtend(u)}
-                          className="p-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 text-blue-400 border border-blue-500/30 transition-colors"
-                          title="Gia hạn ngày"
-                        >
-                          <Clock className="w-4 h-4" />
-                        </button>
-
-                        {/* Reset HWID */}
-                        {u.hwid && (
-                          <button
-                            onClick={() => handleResetHwid(u)}
-                            disabled={actionLoading === u.id}
-                            className="p-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/40 text-amber-400 border border-amber-500/30 transition-colors"
-                            title="Reset HWID (Đổi máy)"
-                          >
-                            <RefreshCw className="w-4 h-4" />
-                          </button>
-                        )}
-
-                        {/* Ban / Unban Toggle */}
-                        {u.status === "banned" ? (
-                          <button
-                            onClick={() => handleUnban(u)}
-                            disabled={actionLoading === u.id}
-                            className="p-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 border border-emerald-500/30 transition-colors"
-                            title="Mở khóa tài khoản"
-                          >
-                            <Unlock className="w-4 h-4" />
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleBan(u)}
-                            disabled={actionLoading === u.id}
-                            className="p-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/40 text-red-400 border border-red-500/30 transition-colors"
-                            title="Khóa tài khoản"
-                          >
-                            <Ban className="w-4 h-4" />
-                          </button>
-                        )}
-
-                        {/* Delete User */}
-                        <button
-                          onClick={() => handleDelete(u)}
-                          disabled={actionLoading === u.id}
-                          className="p-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-400 border border-red-800/40 transition-colors"
-                          title="Xóa user vĩnh viễn"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="ut-footer">
+          <p className="ut-footer-text">
+            Hiển thị{" "}
+            <span className="ut-footer-strong">
+              {pagination.rangeStart} - {pagination.rangeEnd}
+            </span>{" "}
+            của <span className="ut-footer-strong">{pagination.total}</span> người dùng
+          </p>
+
+          <div className="ut-footer-controls">
+            <div className="ut-page-size">
+              <select
+                value={pagination.pageSize}
+                onChange={(e) => pagination.onPageSizeChange(Number(e.target.value))}
+              >
+                {[10, 20, 50].map((n) => (
+                  <option key={n} value={n}>
+                    {n} / trang
+                  </option>
+                ))}
+              </select>
+              <img
+                src="/icons/users-chevron-sm-down.svg"
+                alt=""
+                className="ut-page-size-chevron"
+              />
+            </div>
+
+            <div className="ut-pager">
+              <button
+                type="button"
+                disabled={pagination.page <= 1}
+                onClick={() => pagination.onPageChange(pagination.page - 1)}
+                className="ut-pager-btn"
+              >
+                <img src="/icons/users-chevron-left.svg" alt="" width={5} height={9} />
+              </button>
+              <button type="button" className="ut-pager-btn ut-pager-btn--current">
+                {pagination.page}
+              </button>
+              <button
+                type="button"
+                disabled={pagination.page >= pagination.totalPages}
+                onClick={() => pagination.onPageChange(pagination.page + 1)}
+                className="ut-pager-btn"
+              >
+                <img src="/icons/users-chevron-right.svg" alt="" width={5} height={9} />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -263,6 +523,81 @@ export default function UserTable({ users, onRefresh }: Props) {
         }}
         onSuccess={onRefresh}
       />
+
+      {menuUser &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="ut-menu"
+            style={{ top: menuPos.top, left: menuPos.left }}
+            role="menu"
+          >
+            <div className="ut-menu-title">
+              THAO TÁC • {menuUser.username.toUpperCase()}
+            </div>
+            {menuUser.status === "pending" && (
+              <button
+                type="button"
+                className="ut-menu-item ut-menu-item--approve"
+                onClick={() => {
+                  setSelectedUserForApprove(menuUser);
+                  closeMenu();
+                }}
+              >
+                <span className="ut-menu-icon ut-menu-icon--approve" aria-hidden />
+                Phê duyệt người dùng
+              </button>
+            )}
+            <button
+              type="button"
+              className="ut-menu-item"
+              onClick={() => {
+                setSelectedUserForExtend(menuUser);
+                closeMenu();
+              }}
+            >
+              <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
+              Gia hạn
+            </button>
+            <button
+              type="button"
+              className="ut-menu-item"
+              onClick={() => handleResetHwid(menuUser)}
+            >
+              <span className="ut-menu-icon ut-menu-icon--hwid" aria-hidden />
+              Đặt lại HWID
+            </button>
+            <button
+              type="button"
+              className="ut-menu-item"
+              onClick={() => handleDelete(menuUser)}
+            >
+              <span className="ut-menu-icon ut-menu-icon--delete" aria-hidden />
+              Xoá người dùng
+            </button>
+            {menuUser.status === "banned" ? (
+              <button
+                type="button"
+                className="ut-menu-item"
+                onClick={() => handleUnban(menuUser)}
+              >
+                <span className="ut-menu-icon ut-menu-icon--unlock" aria-hidden />
+                Mở khóa
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ut-menu-item"
+                onClick={() => handleBan(menuUser)}
+              >
+                <span className="ut-menu-icon ut-menu-icon--lock" aria-hidden />
+                Khoá tài khoản
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }
