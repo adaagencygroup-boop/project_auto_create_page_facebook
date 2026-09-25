@@ -390,6 +390,17 @@ def _open_live_browser_worker(uid: str):
                 except Exception as e:
                     logger.warning(f"Auto-login form attempt note: {e}")
 
+        # Đồng bộ Cookie phiên mới vào DB nếu đã đăng nhập
+        if _check_logged_in(driver):
+            try:
+                cookies = driver.get_cookies()
+                fresh_cookies = "; ".join([f"{c['name']}={c['value']}" for c in cookies])
+                if fresh_cookies and "c_user" in fresh_cookies:
+                    AccountRepo.upsert(db, {"uid": uid, "cookie": fresh_cookies, "login_status": "logged_in"})
+                    broadcast("info", f"💾 Đã tự động lưu session cookie mới cho nick {uid}", uid=uid)
+            except Exception as sync_e:
+                logger.debug(f"Sync cookie error: {sync_e}")
+
         broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng trên màn hình!")
 
     except Exception as e:
@@ -586,6 +597,49 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         if stop_task_requested:
             broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng khẩn cấp sau khi mở trình duyệt.", uid=uid)
             return
+
+        # ── Đảm bảo nick đã đăng nhập trước khi vào link tạo Page ──
+        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa
+        from app.automation.locators import LOGIN
+        from app.automation.browser_manager import wait_and_find, human_type
+
+        driver.get("https://www.facebook.com")
+        human_sleep(2.0, 3.5)
+
+        if not _check_logged_in(driver):
+            broadcast("info", f"🔐 [{uid}] Chưa phát hiện session đăng nhập, đang tự động nạp Cookie / đăng nhập...", uid=uid)
+            if account.cookie:
+                _try_cookie_login(driver, account.cookie)
+
+            if not _check_logged_in(driver) and password:
+                try:
+                    email_el = wait_and_find(driver, LOGIN["email_input"], timeout=5)
+                    human_type(email_el, uid)
+                    pass_el = wait_and_find(driver, LOGIN["password_input"], timeout=5)
+                    human_type(pass_el, password)
+                    human_sleep(0.5, 1.0)
+                    login_btn = wait_and_find(driver, LOGIN["login_button"], timeout=5)
+                    try:
+                        login_btn.click()
+                    except Exception:
+                        driver.execute_script("arguments[0].click();", login_btn)
+                    human_sleep(4.0, 6.0)
+
+                    two_fa_plain = decrypt(account.two_fa, HWID) if account.two_fa else None
+                    if _is_2fa_required(driver) and two_fa_plain:
+                        _handle_2fa(driver, two_fa_plain)
+                except Exception as login_err:
+                    logger.warning(f"Auto-login before create page note: {login_err}")
+
+        # Đồng bộ session cookie mới nếu đã đăng nhập thành công
+        if _check_logged_in(driver):
+            try:
+                cookies = driver.get_cookies()
+                fresh_cookies = "; ".join([f"{c['name']}={c['value']}" for c in cookies])
+                if fresh_cookies and "c_user" in fresh_cookies:
+                    AccountRepo.upsert(db, {"uid": uid, "cookie": fresh_cookies, "login_status": "logged_in"})
+            except Exception:
+                pass
 
         page_result = run_page_creation(
             driver=driver,

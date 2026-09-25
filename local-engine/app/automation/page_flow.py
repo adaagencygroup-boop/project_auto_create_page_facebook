@@ -20,7 +20,7 @@ from app.automation.locators import PAGE_CREATION
 
 logger = logging.getLogger(__name__)
 
-PAGE_CREATION_URL = "https://web.facebook.com/pages/creation/?ref_type=launch_point"
+PAGE_CREATION_URL = "https://web.facebook.com/pages/creation/?ref_type=launch_point&locale=vi_VN"
 
 
 def _select_category(driver, category: str):
