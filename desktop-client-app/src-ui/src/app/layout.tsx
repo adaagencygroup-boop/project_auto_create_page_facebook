@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ToastProvider } from "@/components/common/Alert";
 
 export const metadata: Metadata = {
   title: "FB Page Automator Desktop Client",
@@ -14,7 +15,9 @@ export default function RootLayout({
   return (
     <html lang="vi" className="dark" suppressHydrationWarning>
       <body className="bg-[#0d1117] text-[#f0f6fc] antialiased" suppressHydrationWarning>
-        {children}
+        <ToastProvider>
+          {children}
+        </ToastProvider>
       </body>
     </html>
   );

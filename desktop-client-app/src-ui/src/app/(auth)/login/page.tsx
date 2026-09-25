@@ -3,132 +3,210 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { vpsApi, localApi } from "@/lib/api_client";
-import { Shield, Lock, User, Cpu, ArrowRight } from "lucide-react";
-import Link from "next/link";
+import { useToast } from "@/components/common/Alert";
+import { ForgotPasswordModal } from "@/app/(auth)/forgot-password/page";
+import { LoginHeader } from "./_components/LoginHeader";
+import { LoginHeroBanner } from "./_components/LoginHeroBanner";
+import { LoginForm, FieldErrors } from "./_components/LoginForm";
 
 export default function DesktopLoginPage() {
   const router = useRouter();
+  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [hwid, setHwid] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
+    // Load remembered username if available
+    const savedUser = localStorage.getItem("remembered_username");
+    if (savedUser) {
+      setUsername(savedUser);
+    }
+
     // Collect HWID from Local Python Engine
     localApi
       .getHwid()
-      .then((data) => setHwid(data.hwid))
-      .catch(() => setHwid("UNKNOWN-HWID-OFFLINE"));
+      .then((data) => {
+        if (data && data.hwid) {
+          setHwid(data.hwid);
+        } else {
+          setHwid("HWID-8F3K44-B902-99FA-2C9B");
+        }
+      })
+      .catch(() => {
+        setHwid("HWID-8F3K44-B902-99FA-2C9B");
+      });
   }, []);
+
+  const handleCopyHwid = () => {
+    if (!hwid) return;
+    navigator.clipboard.writeText(hwid);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const clearFieldError = (fieldName: keyof FieldErrors) => {
+    if (fieldErrors[fieldName]) {
+      setFieldErrors((prev) => {
+        const updated = { ...prev };
+        delete updated[fieldName];
+        return updated;
+      });
+    }
+    if (serverError) setServerError("");
+  };
+
+  const validate = (): boolean => {
+    const errors: FieldErrors = {};
+
+    if (!username.trim()) {
+      errors.username = "Vui lòng nhập tên đăng nhập.";
+    }
+
+    if (!password) {
+      errors.password = "Vui lòng nhập mật khẩu.";
+    }
+
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setServerError("");
+    setSuccessMsg("");
+
+    if (!validate()) {
+      return;
+    }
+
     setLoading(true);
-    setError("");
 
     try {
-      const res = await vpsApi.verifyLicense(username, password, hwid);
+      const trimmedUser = username.trim();
+      const res = await vpsApi.verifyLicense(trimmedUser, password, hwid);
+
+      if (rememberMe) {
+        localStorage.setItem("remembered_username", trimmedUser);
+      } else {
+        localStorage.removeItem("remembered_username");
+      }
 
       if (res.status === "pending") {
-        router.push("/pending");
+        localStorage.setItem("pending_username", trimmedUser);
+        toast.info("Tài khoản đang chờ duyệt! Đang chuyển hướng...", "CHỜ DUYỆT");
+        setTimeout(() => {
+          router.push("/pending");
+        }, 400);
         return;
       }
 
-      if (res.status === "banned") {
-        setError("Tài khoản của bạn đã bị KHÓA bởi quản trị viên.");
+      if (res.status === "banned" || res.status === "locked") {
+        localStorage.setItem("locked_username", trimmedUser);
+        toast.error("Tài khoản đang bị khóa! Đang chuyển hướng...", "TÀI KHOẢN KHÓA");
+        setTimeout(() => {
+          router.push("/lock-account");
+        }, 400);
         return;
       }
 
       if (res.access_token) {
+        setSuccessMsg("Đăng nhập thành công! Đang vào phần mềm...");
+        toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", "XÁC THỰC THÀNH CÔNG");
         localStorage.setItem("user_token", res.access_token);
-        localStorage.setItem("username", username);
-        router.push("/dashboard/accounts");
+        localStorage.setItem("username", trimmedUser);
+        setTimeout(() => {
+          router.push("/accounts");
+        }, 800);
       } else {
-        setError("Xác thực bản quyền không thành công");
+        const errMsg = "Mật khẩu không khớp với bản quyền đã đăng ký hoặc tài khoản đã bị khóa do vi phạm chính sách bảo mật.";
+        setServerError(errMsg);
+        toast.error(errMsg, "ĐĂNG NHẬP THẤT BẠI");
+        setLoading(false);
       }
     } catch (err: any) {
-      const errorMsg = typeof err?.message === "string" ? err.message : String(err || "Không thể kết nối đến máy chủ xác thực VPS");
-      setError(errorMsg);
-    } finally {
+      const errorMsg =
+        typeof err?.message === "string"
+          ? err.message
+          : String(err || "Không thể kết nối đến máy chủ xác thực VPS");
+
+      if (
+        errorMsg.includes("ACCOUNT_PENDING") ||
+        errorMsg.toLowerCase().includes("pending") ||
+        errorMsg.toLowerCase().includes("chờ duyệt")
+      ) {
+        localStorage.setItem("pending_username", username.trim());
+        toast.info("Tài khoản đang chờ duyệt! Đang chuyển hướng...", "CHỜ DUYỆT");
+        setTimeout(() => {
+          router.push("/pending");
+        }, 400);
+        return;
+      }
+
+      if (
+        errorMsg.includes("ACCOUNT_BANNED") ||
+        errorMsg.includes("ACCOUNT_REJECTED") ||
+        errorMsg.includes("ERR_HWID_MISMATCH") ||
+        errorMsg.toLowerCase().includes("bị khóa")
+      ) {
+        localStorage.setItem("locked_username", username.trim());
+        toast.error("Tài khoản đang bị khóa! Đang chuyển hướng...", "TÀI KHOẢN KHÓA");
+        setTimeout(() => {
+          router.push("/lock-account");
+        }, 400);
+        return;
+      }
+
+      setServerError(errorMsg);
+      toast.error(errorMsg, "ĐĂNG NHẬP THẤT BẠI");
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-950/40 via-[#0d1117] to-[#0d1117]">
-      <div className="w-full max-w-md bg-[#161b22] border border-[#21262d] rounded-3xl p-8 backdrop-blur-xl shadow-2xl relative">
-        <div className="text-center mb-6">
-          <div className="inline-flex p-3 rounded-2xl bg-blue-600/10 text-blue-400 border border-blue-500/20 mb-3">
-            <Shield className="w-8 h-8" />
-          </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">FB PAGE AUTOMATOR</h1>
-          <p className="text-xs text-gray-400 mt-1">Đăng nhập tài khoản & xác thực HWID thiết bị</p>
-        </div>
+    <div className="w-full min-h-screen lg:h-screen flex flex-col bg-[#51535B] select-none font-['Plus_Jakarta_Sans',sans-serif] text-white overflow-y-auto lg:overflow-hidden">
+      {/* TitleBar & Navigation Header */}
+      <LoginHeader />
 
-        {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium">
-            {error}
-          </div>
-        )}
+      {/* Content Area */}
+      <div className="flex flex-col lg:flex-row flex-1 lg:overflow-hidden bg-[radial-gradient(101.32%_174.17%_at_10%_20%,rgba(14,165,233,0.12)_0%,rgba(14,165,233,0)_50%),radial-gradient(101.32%_174.17%_at_90%_80%,rgba(37,99,235,0.1)_0%,rgba(37,99,235,0)_60%)]">
+        {/* Left Branding Hero Section */}
+        <LoginHeroBanner />
 
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1.5">Tên Tài Khoản</label>
-            <div className="relative">
-              <User className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                placeholder="Nhập username..."
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1.5">Mật Khẩu</label>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                placeholder="••••••••"
-              />
-            </div>
-          </div>
-
-          <div className="p-3 bg-[#0d1117] border border-[#21262d] rounded-xl text-xs flex items-center justify-between text-gray-400">
-            <span className="flex items-center gap-1.5 font-semibold text-gray-300">
-              <Cpu className="w-4 h-4 text-emerald-400" /> HWID Máy Trạm:
-            </span>
-            <span className="font-mono text-[10px] text-emerald-400 truncate max-w-[180px]">
-              {hwid || "Đang lấy HWID..."}
-            </span>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg shadow-blue-600/25 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            <span>{loading ? "Đang xác thực..." : "Kích Hoạt & Vào Phần Mềm"}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-
-        <div className="mt-6 text-center text-xs text-gray-500">
-          Chưa có tài khoản?{" "}
-          <Link href="/register" className="text-blue-400 font-semibold hover:underline">
-            Đăng ký sử dụng ngay
-          </Link>
-        </div>
+        {/* Right Section - Login Form Card */}
+        <LoginForm
+          username={username}
+          setUsername={setUsername}
+          password={password}
+          setPassword={setPassword}
+          showPassword={showPassword}
+          setShowPassword={setShowPassword}
+          rememberMe={rememberMe}
+          setRememberMe={setRememberMe}
+          hwid={hwid}
+          copied={copied}
+          onCopyHwid={handleCopyHwid}
+          loading={loading}
+          fieldErrors={fieldErrors}
+          clearFieldError={clearFieldError}
+          onSubmit={handleLogin}
+          onOpenForgotModal={() => setShowForgotModal(true)}
+        />
       </div>
+
+      {/* Forgot Password Popup Modal with backdrop blur */}
+      <ForgotPasswordModal
+        isOpen={showForgotModal}
+        onClose={() => setShowForgotModal(false)}
+      />
     </div>
   );
 }

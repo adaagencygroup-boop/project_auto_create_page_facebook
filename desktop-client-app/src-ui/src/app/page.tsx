@@ -9,7 +9,7 @@ export default function DesktopRootPage() {
   useEffect(() => {
     const token = localStorage.getItem("user_token");
     if (token) {
-      router.replace("/dashboard/accounts");
+      router.replace("/accounts");
     } else {
       router.replace("/login");
     }

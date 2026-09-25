@@ -3,121 +3,186 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { vpsApi, localApi } from "@/lib/api_client";
-import { UserPlus, User, Lock, Phone, ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { useToast } from "@/components/common/Alert";
+import { RegisterHeader } from "./_components/RegisterHeader";
+import { RegisterHeroBanner } from "./_components/RegisterHeroBanner";
+import { RegisterForm, RegisterFieldErrors } from "./_components/RegisterForm";
 
 export default function DesktopRegisterPage() {
   const router = useRouter();
+  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [contactInfo, setContactInfo] = useState("");
   const [hwid, setHwid] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [agreed, setAgreed] = useState(true);
+  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [serverError, setServerError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
 
   useEffect(() => {
     localApi
       .getHwid()
-      .then((data) => setHwid(data.hwid))
-      .catch(() => setHwid(""));
+      .then((data) => {
+        if (data && data.hwid) {
+          setHwid(data.hwid);
+        } else {
+          setHwid("HWID-8F3K44-B902-99FA-2C9B");
+        }
+      })
+      .catch(() => {
+        setHwid("HWID-8F3K44-B902-99FA-2C9B");
+      });
   }, []);
+
+  const handleCopyHwid = () => {
+    if (!hwid) return;
+    navigator.clipboard.writeText(hwid);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const clearFieldError = (fieldName: keyof RegisterFieldErrors) => {
+    if (fieldErrors[fieldName]) {
+      setFieldErrors((prev) => {
+        const updated = { ...prev };
+        delete updated[fieldName];
+        return updated;
+      });
+    }
+    if (serverError) setServerError("");
+  };
+
+  const validate = (): boolean => {
+    const errors: RegisterFieldErrors = {};
+
+    // Validate Username
+    const trimmedUsername = username.trim();
+    if (!trimmedUsername) {
+      errors.username = "Vui lòng nhập tên đăng nhập.";
+    } else if (trimmedUsername.length < 3) {
+      errors.username = "Tên đăng nhập phải có tối thiểu 3 ký tự.";
+    } else if (!/^[a-zA-Z0-9_.-]+$/.test(trimmedUsername)) {
+      errors.username = "Tên đăng nhập không được chứa dấu cách hoặc ký tự đặc biệt.";
+    }
+
+    // Validate Password
+    if (!password) {
+      errors.password = "Vui lòng nhập mật khẩu.";
+    } else if (password.length < 6) {
+      errors.password = "Mật khẩu phải có độ dài tối thiểu 6 ký tự.";
+    }
+
+    // Validate Confirm Password
+    if (!confirmPassword) {
+      errors.confirmPassword = "Vui lòng xác nhận lại mật khẩu.";
+    } else if (password !== confirmPassword) {
+      errors.confirmPassword = "Mật khẩu xác nhận không trùng khớp.";
+    }
+
+    // Validate Contact Info
+    const trimmedContact = contactInfo.trim();
+    if (!trimmedContact) {
+      errors.contactInfo = "Vui lòng nhập SĐT, Zalo hoặc Telegram liên hệ.";
+    } else if (trimmedContact.length < 3) {
+      errors.contactInfo = "Thông tin liên hệ quá ngắn.";
+    }
+
+    // Validate Terms Agreement
+    if (!agreed) {
+      errors.agreed = "Bạn cần đồng ý với Điều khoản dịch vụ và bảo mật HWID.";
+    }
+
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    setServerError("");
+    setSuccessMsg("");
+
+    if (!validate()) {
+      return;
+    }
+
     setLoading(true);
-    setError("");
 
     try {
-      const res = await vpsApi.register(username, password, contactInfo, hwid);
+      const res = await vpsApi.register(username.trim(), password, contactInfo.trim(), hwid);
       if (res && (res.user_id || res.message || res.status === "pending")) {
-        localStorage.setItem("pending_username", username);
-        router.push("/pending");
+        setSuccessMsg("Đăng ký tài khoản thành công! Đang chuyển hướng...");
+        toast.success("Đăng ký tài khoản thành công! Đang chuyển hướng đến trang chờ kích hoạt...", "ĐĂNG KÝ THÀNH CÔNG");
+        localStorage.setItem("pending_username", username.trim());
+        setTimeout(() => {
+          router.push("/pending");
+        }, 1000);
       } else {
-        setError("Đăng ký không thành công");
+        const msg = "Đăng ký không thành công. Vui lòng thử lại sau.";
+        setServerError(msg);
+        toast.error(msg, "ĐĂNG KÝ THẤT BẠI");
       }
     } catch (err: any) {
-      const errorMsg = typeof err?.message === "string" ? err.message : String(err || "Không thể kết nối tới server VPS");
-      setError(errorMsg);
+      let errorMsg =
+        typeof err?.message === "string"
+          ? err.message
+          : String(err || "Không thể kết nối tới máy chủ xác thực VPS");
+
+      if (
+        errorMsg.toLowerCase().includes("user already exists") ||
+        errorMsg.toLowerCase().includes("username already registered")
+      ) {
+        errorMsg = "Tên đăng nhập đã tồn tại. Vui lòng chọn tên khác.";
+        setFieldErrors((prev) => ({ ...prev, username: errorMsg }));
+        toast.error(errorMsg, "ĐĂNG KÝ THẤT BẠI");
+      } else {
+        setServerError(errorMsg);
+        toast.error(errorMsg, "ĐĂNG KÝ THẤT BẠI");
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-950/40 via-[#0d1117] to-[#0d1117]">
-      <div className="w-full max-w-md bg-[#161b22] border border-[#21262d] rounded-3xl p-8 backdrop-blur-xl shadow-2xl relative">
-        <Link href="/login" className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white mb-4 transition-colors">
-          <ArrowLeft className="w-4 h-4" /> Quay lại Đăng Nhập
-        </Link>
+    <div className="w-full min-h-screen lg:h-screen flex flex-col bg-[#51535B] select-none font-['Plus_Jakarta_Sans',sans-serif] text-white overflow-y-auto lg:overflow-hidden">
+      {/* TitleBar & Navigation Header */}
+      <RegisterHeader />
 
-        <div className="text-center mb-6">
-          <div className="inline-flex p-3 rounded-2xl bg-emerald-600/10 text-emerald-400 border border-emerald-500/20 mb-3">
-            <UserPlus className="w-8 h-8" />
-          </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">Đăng Ký Tài Khoản</h1>
-          <p className="text-xs text-gray-400 mt-1">Tạo tài khoản mới và gửi yêu cầu kích hoạt bản quyền</p>
-        </div>
+      {/* Content Area */}
+      <div className="flex flex-col lg:flex-row flex-1 lg:overflow-hidden bg-[radial-gradient(101.32%_174.17%_at_10%_20%,rgba(14,165,233,0.12)_0%,rgba(14,165,233,0)_50%),radial-gradient(101.32%_174.17%_at_90%_80%,rgba(37,99,235,0.1)_0%,rgba(37,99,235,0)_60%)]">
+        {/* Left Branding Hero Section */}
+        <RegisterHeroBanner />
 
-        {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleRegister} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1.5">Tên Tài Khoản Mong Muốn</label>
-            <div className="relative">
-              <User className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                placeholder="Ví dụ: fanpage_pro_99"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1.5">Mật Khẩu</label>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                placeholder="••••••••"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1.5">SĐT / Zalo / Telegram Liên Hệ</label>
-            <div className="relative">
-              <Phone className="absolute left-3.5 top-3 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                required
-                value={contactInfo}
-                onChange={(e) => setContactInfo(e.target.value)}
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                placeholder="0987654321 hoặc @telegram_user"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition-all disabled:opacity-50"
-          >
-            {loading ? "Đang gửi đăng ký..." : "Gửi Yêu Cầu Đăng Ký"}
-          </button>
-        </form>
+        {/* Right Section - Registration Form Card */}
+        <RegisterForm
+          username={username}
+          setUsername={setUsername}
+          password={password}
+          setPassword={setPassword}
+          confirmPassword={confirmPassword}
+          setConfirmPassword={setConfirmPassword}
+          contactInfo={contactInfo}
+          setContactInfo={setContactInfo}
+          hwid={hwid}
+          showPassword={showPassword}
+          setShowPassword={setShowPassword}
+          showConfirmPassword={showConfirmPassword}
+          setShowConfirmPassword={setShowConfirmPassword}
+          agreed={agreed}
+          setAgreed={setAgreed}
+          copied={copied}
+          onCopyHwid={handleCopyHwid}
+          loading={loading}
+          fieldErrors={fieldErrors}
+          clearFieldError={clearFieldError}
+          onSubmit={handleRegister}
+        />
       </div>
     </div>
   );

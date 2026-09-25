@@ -62,9 +62,9 @@ export default function DesktopDashboardLayout({ children }: { children: React.R
   };
 
   const navItems = [
-    { href: "/dashboard/accounts", label: "Quản Lý Accounts", icon: Users },
-    { href: "/dashboard/creator", label: "Tạo Page Tự Động", icon: PlayCircle },
-    { href: "/dashboard/history", label: "Lịch Sử Page", icon: History },
+    { href: "/accounts", label: "Quản Lý Accounts", icon: Users },
+    { href: "/creator", label: "Tạo Page Tự Động", icon: PlayCircle },
+    { href: "/history", label: "Lịch Sử Page", icon: History },
   ];
 
   return (
