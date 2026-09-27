@@ -86,45 +86,26 @@ export default function Sidebar({ className = "" }: SidebarProps) {
   return (
     <>
       <aside
-        className={`w-[256px] min-h-screen h-full shrink-0 flex flex-col justify-between p-[16px] select-none ${className}`}
-        style={{
-          background: "linear-gradient(360deg, #2F313A 0%, #6D6F77 100%)",
-        }}
+        className={`w-[256px] min-h-screen h-full shrink-0 flex flex-col justify-between p-[16px] select-none bg-sidebar-grad ${className}`}
       >
         {/* Container (width: 224px, height: 214px, gap: 16px) */}
         <div className="w-[224px] h-[214px] flex flex-col gap-[16px]">
           {/* Brand App Header (width: 224px, height: 44px, padding: 0 0 8px, gap: 8px) */}
           <div className="flex flex-row items-center pb-[8px] gap-[8px] w-[224px] h-[44px]">
             {/* Logo Background (36px x 36px) */}
-            <div
-              className="w-[36px] h-[36px] rounded-[12px] flex items-center justify-center relative shrink-0"
-              style={{
-                background: "linear-gradient(45deg, #005BC0 0%, #4B8EFF 100%)",
-                boxShadow:
-                  "0px 10px 15px -3px rgba(75, 142, 255, 0.2), 0px 4px 6px -4px rgba(75, 142, 255, 0.2)",
-              }}
-            >
-              <span
-                className="text-[18px] font-bold leading-[26px] text-[#080E19]"
-                style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-              >
+            <div className="w-[36px] h-[36px] rounded-[12px] flex items-center justify-center relative shrink-0 bg-brand-logo">
+              <span className="text-[18px] font-bold leading-[26px] text-[#080E19] font-vietnam">
                 f
               </span>
             </div>
 
             <div className="flex flex-col w-[109.86px] h-[34px]">
-              <span
-                className="text-[13px] font-semibold text-[#DDE2F3] tracking-[0.13px] leading-[18px]"
-                style={{ fontFamily: "'Inter', sans-serif" }}
-              >
+              <span className="text-[13px] font-semibold text-[#DDE2F3] tracking-[0.13px] leading-[18px] font-inter">
                 FB Page Creator
               </span>
               <div className="flex flex-row items-center gap-[6px] w-[109.86px] h-[16px]">
                 <span className="w-[6px] h-[6px] rounded-full bg-[#7BD0FF]"></span>
-                <span
-                  className="text-[11px] font-semibold text-[#8B90A0] tracking-[0.55px] leading-[16px]"
-                  style={{ fontFamily: "'Inter', sans-serif" }}
-                >
+                <span className="text-[11px] font-semibold text-[#8B90A0] tracking-[0.55px] leading-[16px] font-inter">
                   v3.1.0 Enterprise
                 </span>
               </div>
@@ -143,12 +124,11 @@ export default function Sidebar({ className = "" }: SidebarProps) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex flex-row items-center px-[16px] py-[8px] gap-[8px] w-[224px] h-[34px] rounded-[12px] text-[13px] tracking-[0.13px] transition-all duration-200 ${
+                  className={`flex flex-row items-center px-[16px] py-[8px] gap-[8px] w-[224px] h-[34px] rounded-[12px] text-[13px] tracking-[0.13px] transition-all duration-200 font-inter ${
                     isActive
                       ? "bg-[#4B8EFF] text-[#00285C] font-medium shadow-[0px_4px_16px_rgba(75,142,255,0.3)]"
                       : "text-[#C1C6D6] font-medium hover:bg-white/10 hover:text-white"
                   }`}
-                  style={{ fontFamily: "'Inter', sans-serif" }}
                 >
                   <Icon
                     style={{
@@ -167,20 +147,16 @@ export default function Sidebar({ className = "" }: SidebarProps) {
 
         {/* User Profile & Status Footer (width: 224px, height: 66px, padding: 16px 0 0) */}
         <div className="relative pt-[16px] w-[224px] h-[66px]" ref={settingsRef}>
-          {/* Settings Popover Menu (Ảnh 3) */}
+          {/* Settings Popover Menu */}
           {isSettingsOpen && (
-            <div
-              className="absolute bottom-[54px] right-0 w-44 rounded-[14px] p-1.5 shadow-2xl backdrop-blur-md z-50 animate-fadeIn border border-[#2E3748]"
-              style={{ background: "#202530" }}
-            >
+            <div className="absolute bottom-[54px] right-0 w-44 rounded-[14px] p-1.5 shadow-2xl backdrop-blur-md z-50 animate-fadeIn border border-[#2E3748] bg-[#202530]">
               <button
                 type="button"
                 onClick={() => {
                   setIsSettingsOpen(false);
                   router.push("/profile");
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#DDE2F3] hover:bg-[#2B3547] transition-colors text-left cursor-pointer"
-                style={{ fontFamily: "'Inter', sans-serif" }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#DDE2F3] hover:bg-[#2B3547] transition-colors text-left cursor-pointer font-inter"
               >
                 <User className="w-4 h-4 text-[#C1C6D6]" />
                 <span>Xem hồ sơ</span>
@@ -192,8 +168,7 @@ export default function Sidebar({ className = "" }: SidebarProps) {
                   setIsSettingsOpen(false);
                   setIsLogoutConfirmOpen(true);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#DDE2F3] hover:text-red-400 hover:bg-[#2B3547] transition-colors text-left cursor-pointer"
-                style={{ fontFamily: "'Inter', sans-serif" }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#DDE2F3] hover:text-red-400 hover:bg-[#2B3547] transition-colors text-left cursor-pointer font-inter"
               >
                 <LogOut className="w-4 h-4 text-[#C1C6D6] hover:text-red-400" />
                 <span>Đăng xuất</span>
@@ -202,28 +177,21 @@ export default function Sidebar({ className = "" }: SidebarProps) {
           )}
 
           {/* Overlay (width: 224px, height: 50px, padding: 8px, gap: 8px) */}
-          <div
-            className="w-[224px] h-[50px] p-[8px] rounded-[12px] flex flex-row justify-between items-center shadow-[0px_4px_12px_rgba(0,0,0,0.25)] backdrop-blur-[6px]"
-            style={{ background: "rgba(36, 42, 54, 0.6)" }}
-          >
+          <div className="w-[224px] h-[50px] p-[8px] rounded-[12px] flex flex-row justify-between items-center shadow-[0px_4px_12px_rgba(0,0,0,0.25)] glass-panel">
             <div className="flex flex-row items-center gap-[8px] w-[136px] h-[33.5px]">
               <div className="w-[32px] h-[32px] rounded-full bg-[#ADC6FF] flex items-center justify-center shrink-0">
                 <User className="w-[12px] h-[12px] text-[#002E69]" />
               </div>
               <div className="w-[96px] h-[33.5px] flex flex-col justify-center">
                 <div
-                  className="font-semibold text-[13px] text-[#DDE2F3] tracking-[0.13px] truncate max-w-[91.7px] leading-[18px]"
-                  style={{ fontFamily: "'Inter', sans-serif" }}
+                  className="font-semibold text-[13px] text-[#DDE2F3] tracking-[0.13px] truncate max-w-[91.7px] leading-[18px] font-inter"
                   title={username}
                 >
                   {username}
                 </div>
                 <div className="flex flex-row items-center gap-[4px] leading-[16px]">
                   <span className="w-[4.75px] h-[6px] rounded-full bg-[#4EDEA3]"></span>
-                  <span
-                    className="text-[12px] font-medium text-[#4EDEA3] tracking-[0.24px] whitespace-nowrap"
-                    style={{ fontFamily: "'Inter', sans-serif" }}
-                  >
+                  <span className="text-[12px] font-medium text-[#4EDEA3] tracking-[0.24px] whitespace-nowrap font-inter">
                     Active License
                   </span>
                 </div>
@@ -265,3 +233,4 @@ export default function Sidebar({ className = "" }: SidebarProps) {
     </>
   );
 }
+

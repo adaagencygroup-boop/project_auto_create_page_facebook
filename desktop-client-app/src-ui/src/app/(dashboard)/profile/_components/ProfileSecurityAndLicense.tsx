@@ -63,48 +63,29 @@ export function ProfileSecurityAndLicense({
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
       {/* 2. Bản quyền & Gói cước */}
-      <div
-        className="rounded-[16px] p-6 shadow-xl flex flex-col justify-between border border-transparent hover:border-[#2E3748] transition-all duration-300"
-        style={{ background: "#161C27" }}
-      >
+      <div className="rounded-[16px] p-6 shadow-xl flex flex-col justify-between border border-transparent hover:border-[#2E3748] transition-all duration-300 bg-[#161C27]">
         <div>
-          <h2
-            className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px]"
-            style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-          >
+          <h2 className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px] font-vietnam">
             2. Bản quyền & Gói cước
           </h2>
 
-          <div
-            className="rounded-[12px] p-5 mt-4 transition-all duration-200 hover:bg-white/[0.04]"
-            style={{ background: "rgba(36, 42, 54, 0.6)" }}
-          >
-            <span
-              className="text-[12px] font-medium text-[#C1C6D6] block"
-              style={{ fontFamily: "'Inter', sans-serif" }}
-            >
+          <div className="rounded-[12px] p-5 mt-4 transition-all duration-200 hover:bg-white/[0.04] glass-panel">
+            <span className="text-[12px] font-medium text-[#C1C6D6] block font-inter">
               Ngày hết hạn
             </span>
-            <span
-              className="text-[24px] font-bold text-[#DDE2F3] block mt-1"
-              style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-            >
+            <span className="text-[24px] font-bold text-[#DDE2F3] block mt-1 font-vietnam">
               {displayExpiry}
             </span>
           </div>
 
           <div className="mt-5">
-            <span
-              className="text-[11px] font-semibold text-[#C1C6D6] tracking-[0.55px] uppercase block"
-              style={{ fontFamily: "'Inter', sans-serif" }}
-            >
+            <span className="text-[11px] font-semibold text-[#C1C6D6] tracking-[0.55px] uppercase block font-inter">
               THỜI HẠN CÒN LẠI
             </span>
             <span
-              className={`text-[24px] font-bold block mt-1 transition-colors ${
+              className={`text-[24px] font-bold block mt-1 transition-colors font-vietnam ${
                 daysRemaining > 0 ? "text-[#4EDEA3]" : "text-rose-400"
               }`}
-              style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
             >
               {daysRemaining > 0 ? `~ ${daysRemaining} ngày` : "Đã hết hạn"}
             </span>
@@ -113,14 +94,8 @@ export function ProfileSecurityAndLicense({
       </div>
 
       {/* 3. Bảo mật */}
-      <div
-        className="rounded-[16px] p-6 shadow-xl border border-transparent hover:border-[#2E3748] transition-all duration-300"
-        style={{ background: "#161C27" }}
-      >
-        <h2
-          className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px]"
-          style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-        >
+      <div className="rounded-[16px] p-6 shadow-xl border border-transparent hover:border-[#2E3748] transition-all duration-300 bg-[#161C27]">
+        <h2 className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px] font-vietnam">
           3. Bảo mật
         </h2>
 
@@ -143,10 +118,7 @@ export function ProfileSecurityAndLicense({
 
         <form onSubmit={onSavePassword} className="space-y-3.5 mt-4">
           <div>
-            <label
-              className="text-[12px] font-medium text-[#C1C6D6] block mb-1.5"
-              style={{ fontFamily: "'Inter', sans-serif" }}
-            >
+            <label className="text-[12px] font-medium text-[#C1C6D6] block mb-1.5 font-inter">
               Mật khẩu hiện tại
             </label>
             <div className="relative">
@@ -155,11 +127,7 @@ export function ProfileSecurityAndLicense({
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Nhập mật khẩu hiện tại"
-                className="w-full rounded-[12px] px-4 py-2.5 pr-10 text-[13px] text-white focus:outline-none focus:ring-1 focus:ring-[#4B8EFF] transition-all duration-200 hover:bg-white/[0.04]"
-                style={{
-                  background: "rgba(36, 42, 54, 0.6)",
-                  fontFamily: "'Inter', sans-serif",
-                }}
+                className="w-full rounded-[12px] px-4 py-2.5 pr-10 text-[13px] text-white focus:outline-none focus:ring-1 focus:ring-[#4B8EFF] transition-all duration-200 hover:bg-white/[0.04] glass-panel font-inter"
               />
               <button
                 type="button"
@@ -177,10 +145,7 @@ export function ProfileSecurityAndLicense({
           </div>
 
           <div>
-            <label
-              className="text-[12px] font-medium text-[#C1C6D6] block mb-1.5"
-              style={{ fontFamily: "'Inter', sans-serif" }}
-            >
+            <label className="text-[12px] font-medium text-[#C1C6D6] block mb-1.5 font-inter">
               Mật khẩu mới
             </label>
             <div className="relative">
@@ -189,11 +154,7 @@ export function ProfileSecurityAndLicense({
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Nhập mật khẩu mới"
-                className="w-full rounded-[12px] px-4 py-2.5 pr-10 text-[13px] text-white focus:outline-none focus:ring-1 focus:ring-[#4B8EFF] transition-all duration-200 hover:bg-white/[0.04]"
-                style={{
-                  background: "rgba(36, 42, 54, 0.6)",
-                  fontFamily: "'Inter', sans-serif",
-                }}
+                className="w-full rounded-[12px] px-4 py-2.5 pr-10 text-[13px] text-white focus:outline-none focus:ring-1 focus:ring-[#4B8EFF] transition-all duration-200 hover:bg-white/[0.04] glass-panel font-inter"
               />
               <button
                 type="button"
@@ -207,10 +168,7 @@ export function ProfileSecurityAndLicense({
           </div>
 
           <div>
-            <label
-              className="text-[12px] font-medium text-[#C1C6D6] block mb-1.5"
-              style={{ fontFamily: "'Inter', sans-serif" }}
-            >
+            <label className="text-[12px] font-medium text-[#C1C6D6] block mb-1.5 font-inter">
               Xác nhận mật khẩu mới
             </label>
             <div className="relative">
@@ -219,11 +177,7 @@ export function ProfileSecurityAndLicense({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Nhập lại mật khẩu mới"
-                className="w-full rounded-[12px] px-4 py-2.5 pr-10 text-[13px] text-white focus:outline-none focus:ring-1 focus:ring-[#4B8EFF] transition-all duration-200 hover:bg-white/[0.04]"
-                style={{
-                  background: "rgba(36, 42, 54, 0.6)",
-                  fontFamily: "'Inter', sans-serif",
-                }}
+                className="w-full rounded-[12px] px-4 py-2.5 pr-10 text-[13px] text-white focus:outline-none focus:ring-1 focus:ring-[#4B8EFF] transition-all duration-200 hover:bg-white/[0.04] glass-panel font-inter"
               />
               <button
                 type="button"
@@ -245,11 +199,7 @@ export function ProfileSecurityAndLicense({
               type="button"
               onClick={onResetForm}
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-[12px] text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50"
-              style={{
-                background: "#242A36",
-                fontFamily: "'Inter', sans-serif",
-              }}
+              className="px-5 py-2.5 rounded-[12px] text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 bg-[#242A36] font-inter"
             >
               Hủy
             </button>
@@ -257,11 +207,7 @@ export function ProfileSecurityAndLicense({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-[12px] text-[13px] font-semibold text-white flex items-center gap-1.5 transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] hover:shadow-[0px_8px_24px_rgba(24,119,242,0.5)] cursor-pointer shadow-[0px_4px_16px_rgba(75,142,255,0.3)] disabled:opacity-50"
-              style={{
-                background: "#1877F2",
-                fontFamily: "'Inter', sans-serif",
-              }}
+              className="px-5 py-2.5 rounded-[12px] text-[13px] font-semibold text-white flex items-center gap-1.5 transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] hover:shadow-[0px_8px_24px_rgba(24,119,242,0.5)] cursor-pointer shadow-[0px_4px_16px_rgba(75,142,255,0.3)] disabled:opacity-50 bg-[#1877F2] font-inter"
             >
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -276,3 +222,4 @@ export function ProfileSecurityAndLicense({
     </div>
   );
 }
+

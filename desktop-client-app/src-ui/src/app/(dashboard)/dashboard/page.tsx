@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { localApi, vpsApi, UserProfile, SupportInfo } from "@/lib/api_client";
+import { localApi, vpsApi } from "@/lib/api_client";
+import { UserProfile, SupportInfo } from "@/types/auth";
 import { DashboardWelcomeBanner } from "./_components/DashboardWelcomeBanner";
 import { DashboardFeatureCards } from "./_components/DashboardFeatureCards";
 import { DashboardLicenseCard } from "./_components/DashboardLicenseCard";

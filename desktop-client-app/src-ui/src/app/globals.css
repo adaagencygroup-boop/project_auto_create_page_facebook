@@ -4,11 +4,14 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  color: #f0f6fc;
-  background-color: #0d1117;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  user-select: none;
+@layer base {
+  body {
+    color: #f0f6fc;
+    background-color: #0d1117;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
 /* Custom Scrollbar for Desktop App */
@@ -27,6 +30,71 @@ body {
   background: #484f58;
 }
 
+/* Typography Helpers (Thay thế các đoạn style fontFamily lặp lại) */
+.font-vietnam {
+  font-family: 'Be Vietnam Pro', sans-serif !important;
+}
+.font-inter {
+  font-family: 'Inter', sans-serif !important;
+}
+.font-jakarta {
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+}
+.font-grotesk {
+  font-family: 'Space Grotesk', sans-serif !important;
+}
+
+/* Brand Gradients & Layout Utilities */
+.bg-brand-logo {
+  background: linear-gradient(45deg, #005BC0 0%, #4B8EFF 100%);
+  box-shadow: 0px 10px 25px -3px rgba(75, 142, 255, 0.35);
+}
+
+.bg-sidebar-grad {
+  background: linear-gradient(360deg, #2F313A 0%, #6D6F77 100%);
+}
+
+.bg-dashboard-main {
+  background: linear-gradient(127.56deg, #475A6E 8.3%, #565B5F 54.5%, #282A2C 100.69%);
+}
+
+.glass-panel {
+  background: rgba(36, 42, 54, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.bg-welcome-banner {
+  background: linear-gradient(90deg, #161C27 0%, #1A202B 50%, #242A36 100%);
+  box-shadow: 0px 20px 25px -5px rgba(0, 0, 0, 0.1), 0px 8px 10px -6px rgba(0, 0, 0, 0.1);
+}
+
+.btn-blue-gradient {
+  background: linear-gradient(90deg, #1877F2 0%, #0084FF 100%);
+  box-shadow: 0px 8px 24px -4px rgba(24, 119, 242, 0.45);
+}
+
+.bg-auth-container {
+  background: radial-gradient(101.32% 174.17% at 10% 20%, rgba(14, 165, 233, 0.12) 0%, rgba(14, 165, 233, 0) 50%), radial-gradient(101.32% 174.17% at 90% 80%, rgba(37, 99, 235, 0.1) 0%, rgba(37, 99, 235, 0) 60%);
+}
+
+.glass-card-dark {
+  background: #242A36;
+  border: 1px solid #2F3541;
+}
+
+/* Reusable Interactive Buttons */
+.btn-blue-primary {
+  background: linear-gradient(45deg, #005BC0 0%, #4B8EFF 100%);
+  box-shadow: 0px 4px 14px rgba(75, 142, 255, 0.35);
+  transition: all 0.2s ease;
+}
+.btn-blue-primary:hover {
+  filter: brightness(1.1);
+  box-shadow: 0px 6px 20px rgba(75, 142, 255, 0.5);
+}
+
+/* Animations */
 @keyframes slideInRight {
   0% {
     transform: translateX(100%);

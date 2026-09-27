@@ -21,7 +21,7 @@ export function LoginHeroBanner() {
         </div>
 
         {/* Bold Headline */}
-        <h1 className="font-['Space_Grotesk',sans-serif] font-extrabold text-2xl sm:text-3xl lg:text-4xl xl:text-[38px] leading-tight xl:leading-[44px] text-white tracking-tight mb-3">
+        <h1 className="font-grotesk font-extrabold text-2xl sm:text-3xl lg:text-4xl xl:text-[38px] leading-tight xl:leading-[44px] text-white tracking-tight mb-3">
           Tự động hóa tạo <br />
           <span className="text-[#1B8DFD]">Fanpage Facebook</span>
         </h1>

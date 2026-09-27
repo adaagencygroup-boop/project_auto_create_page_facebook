@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { vpsApi, UserProfile, SupportInfo } from "@/lib/api_client";
+import { vpsApi } from "@/lib/api_client";
+import { UserProfile, SupportInfo } from "@/types/auth";
 import { ProfileAccountInfo } from "./_components/ProfileAccountInfo";
 import { ProfileSecurityAndLicense } from "./_components/ProfileSecurityAndLicense";
 import { ProfileSupportCard } from "./_components/ProfileSupportCard";

@@ -14,7 +14,7 @@ export function ForgotPasswordCard({
   showCloseButton = false,
 }: ForgotPasswordCardProps) {
   return (
-    <div className="relative w-full max-w-[480px] rounded-2xl bg-[#141A26] border border-[#263248] shadow-[0_20px_60px_rgba(0,0,0,0.8),0_0_25px_rgba(0,0,0,0.5)] p-5 sm:p-6 overflow-hidden flex flex-col gap-4 font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="relative w-full max-w-[480px] rounded-2xl bg-[#141A26] border border-[#263248] shadow-[0_20px_60px_rgba(0,0,0,0.8),0_0_25px_rgba(0,0,0,0.5)] p-5 sm:p-6 overflow-hidden flex flex-col gap-4 font-jakarta">
       {/* Optional Close Button for Modal */}
       {showCloseButton && onClose && (
         <button
@@ -29,7 +29,7 @@ export function ForgotPasswordCard({
 
       {/* Header Bar / Title (Exact Match) */}
       <div className="text-center pt-1 px-4">
-        <h3 className="font-['Plus_Jakarta_Sans',sans-serif] font-bold text-sm sm:text-[15px] text-white tracking-wide">
+        <h3 className="font-jakarta font-bold text-sm sm:text-[15px] text-white tracking-wide">
           Vui lòng liên hệ với admin để lấy lại mật khẩu!
         </h3>
       </div>

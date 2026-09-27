@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/common/Alert";
+import { AuthEventData } from "@/types/auth";
 import { LockStatusHeader } from "./_components/LockStatusHeader";
 import { LockSupportCards } from "./_components/LockSupportCards";
 import { LockFooter } from "./_components/LockFooter";
@@ -36,7 +37,7 @@ export default function LockAccountPage() {
 
     es.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data);
+        const data: AuthEventData = JSON.parse(event.data);
         if (data.action === "approved" || data.action === "unbanned") {
           if (data.access_token) {
             localStorage.setItem("user_token", data.access_token);
@@ -84,7 +85,7 @@ export default function LockAccountPage() {
   };
 
   return (
-    <div className="w-full min-h-screen lg:h-screen flex flex-col justify-between bg-[#51535B] select-none font-['Plus_Jakarta_Sans',sans-serif] text-white overflow-y-auto">
+    <div className="w-full min-h-screen lg:h-screen flex flex-col justify-between bg-[#51535B] select-none font-jakarta text-white overflow-y-auto">
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8 max-w-[960px] mx-auto w-full my-auto">
         <div className="w-full flex flex-col items-center text-center py-4 lg:py-0">
@@ -110,3 +111,4 @@ export default function LockAccountPage() {
     </div>
   );
 }
+

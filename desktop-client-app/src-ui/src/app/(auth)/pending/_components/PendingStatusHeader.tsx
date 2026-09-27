@@ -15,17 +15,17 @@ export function PendingStatusHeader() {
       {/* Status Badge Pill */}
       <div className="mt-4 sm:mt-5 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#162133] border border-[#233A5E] text-xs font-bold tracking-wider text-[#67E8F9] shadow-inner">
         <span className="w-2 h-2 rounded-full bg-[#00E5FF] animate-pulse" />
-        <span className="font-['Space_Grotesk',sans-serif] tracking-wider uppercase text-[11px] sm:text-xs">
+        <span className="font-grotesk tracking-wider uppercase text-[11px] sm:text-xs">
           TRẠNG THÁI: CHỜ PHÊ DUYỆT
         </span>
       </div>
 
       {/* Header Title & Description */}
-      <h1 className="font-['Space_Grotesk',sans-serif] font-bold text-2xl sm:text-3xl lg:text-[34px] text-white tracking-tight mt-3 sm:mt-4">
+      <h1 className="font-grotesk font-bold text-2xl sm:text-3xl lg:text-[34px] text-white tracking-tight mt-3 sm:mt-4">
         Tài khoản đang chờ duyệt
       </h1>
 
-      <p className="text-slate-200 text-xs sm:text-[13px] leading-relaxed max-w-2xl mt-2.5 sm:mt-3 font-normal px-2">
+      <p className="text-slate-200 text-xs sm:text-[13px] leading-relaxed max-w-2xl mt-2.5 sm:mt-3 font-normal px-2 font-vietnam">
         Tài khoản của bạn đã được đăng ký thành công trên thiết bị này và đang chờ Quản trị viên kích hoạt giấy phép. Quý khách vui lòng quét mã QR hoặc bấm nút liên hệ hỗ trợ trực tiếp bên dưới để kích hoạt nhanh chóng.
       </p>
     </div>

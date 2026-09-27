@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import Sidebar from "@/components/layouts/Sidebar";
 import { isTokenValid, clearAuthSession, getAuthToken, getAuthUser } from "@/lib/auth";
 import { vpsApi } from "@/lib/api_client";
+import { AuthEventData } from "@/types/auth";
 
 export default function DesktopDashboardLayout({
   children,
@@ -78,7 +79,7 @@ export default function DesktopDashboardLayout({
 
     es.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data);
+        const data: AuthEventData = JSON.parse(event.data);
         if (!data.action || data.action === "ping" || data.action === "connected") return;
 
         if (data.action === "banned" || data.action === "deleted" || data.action === "rejected") {
@@ -96,9 +97,13 @@ export default function DesktopDashboardLayout({
           data.action === "unbanned" ||
           data.action === "hwid_reset"
         ) {
-          setRealtimeNotification({ message: data.message, type: "info" });
+          setRealtimeNotification({
+            message: data.message || "Tài khoản của bạn đã được cập nhật bởi Admin!",
+            type: "info",
+          });
           setTimeout(() => setRealtimeNotification(null), 6000);
         }
+
       } catch (e) {
         console.error("VPS Realtime Event parse error", e);
       }
@@ -117,23 +122,14 @@ export default function DesktopDashboardLayout({
     return (
       <div className="min-h-screen w-screen flex flex-col items-center justify-center bg-[#0D1117] text-white select-none">
         <div className="flex flex-col items-center gap-4">
-          <div
-            className="w-14 h-14 rounded-2xl flex items-center justify-center relative shrink-0 shadow-2xl"
-            style={{
-              background: "linear-gradient(45deg, #005BC0 0%, #4B8EFF 100%)",
-              boxShadow: "0px 10px 25px -3px rgba(75, 142, 255, 0.35)",
-            }}
-          >
-            <span
-              className="text-[26px] font-bold leading-none text-[#080E19]"
-              style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-            >
+          <div className="w-14 h-14 rounded-2xl flex items-center justify-center relative shrink-0 shadow-2xl bg-brand-logo">
+            <span className="text-[26px] font-bold leading-none text-[#080E19] font-vietnam">
               f
             </span>
           </div>
-          <div className="flex items-center gap-2.5 text-[#C1C6D6] text-sm">
+          <div className="flex items-center gap-2.5 text-[#C1C6D6] text-sm font-inter">
             <Loader2 className="w-4 h-4 animate-spin text-[#4B8EFF]" />
-            <span style={{ fontFamily: "'Inter', sans-serif" }}>Đang kiểm tra quyền truy cập...</span>
+            <span>Đang kiểm tra quyền truy cập...</span>
           </div>
         </div>
       </div>
@@ -169,13 +165,7 @@ export default function DesktopDashboardLayout({
       <Sidebar className="h-screen sticky top-0" />
 
       {/* Right Main Section (Tràn full toàn màn hình, cuộn độc lập) */}
-      <main
-        className="flex-1 min-h-screen p-6 lg:p-8 overflow-y-auto"
-        style={{
-          background:
-            "linear-gradient(127.56deg, #475A6E 8.3%, #565B5F 54.5%, #282A2C 100.69%)",
-        }}
-      >
+      <main className="flex-1 min-h-screen p-6 lg:p-8 overflow-y-auto bg-dashboard-main">
         <div className="w-full max-w-7xl mx-auto">{children}</div>
       </main>
     </div>

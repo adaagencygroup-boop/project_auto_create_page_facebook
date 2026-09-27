@@ -1,19 +1,9 @@
-/**
- * auth.ts — Quản lý phiên xác thực, kiểm tra JWT, và bảo mật đăng xuất / chặn truy cập trái phép.
- */
+//auth.ts — Quản lý phiên xác thực, kiểm tra JWT, và bảo mật đăng xuất / chặn truy cập trái phép.
+import { DecodedToken } from "@/types/auth";
 
-export interface DecodedToken {
-  sub?: string;
-  role?: string;
-  uid?: number;
-  exp?: number;
-  iat?: number;
-  [key: string]: any;
-}
+export type { DecodedToken };
 
-/**
- * Giải mã payload của JWT token ở phía Client an toàn
- */
+//Giải mã payload của JWT token ở phía Client an toàn
 export function decodeJwt(token: string): DecodedToken | null {
   try {
     const parts = token.split(".");
@@ -32,9 +22,7 @@ export function decodeJwt(token: string): DecodedToken | null {
   }
 }
 
-/**
- * Kiểm tra xem token có hợp lệ và còn hạn sử dụng hay không
- */
+//Kiểm tra xem token có hợp lệ và còn hạn sử dụng hay không
 export function isTokenValid(token: string | null | undefined): boolean {
   if (!token || typeof token !== "string" || !token.trim()) {
     return false;
@@ -58,9 +46,7 @@ export function isTokenValid(token: string | null | undefined): boolean {
   return true;
 }
 
-/**
- * Lấy Access Token hiện tại từ Storage
- */
+//Lấy Access Token hiện tại từ Storage
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
   const token = localStorage.getItem("user_token");
@@ -70,17 +56,13 @@ export function getAuthToken(): string | null {
   return token;
 }
 
-/**
- * Lấy Username hiện tại
- */
+//Lấy Username hiện tại
 export function getAuthUser(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("username");
 }
 
-/**
- * Lưu phiên đăng nhập mới
- */
+//Lưu phiên đăng nhập mới
 export function saveAuthSession(token: string, username: string, rememberUsername = false) {
   if (typeof window === "undefined") return;
   localStorage.setItem("user_token", token);
@@ -90,9 +72,7 @@ export function saveAuthSession(token: string, username: string, rememberUsernam
   }
 }
 
-/**
- * Xóa sạch toàn bộ phiên đăng nhập, thu hồi quyền và chặn Back URL
- */
+//Xóa sạch toàn bộ phiên đăng nhập, thu hồi quyền và chặn Back URL
 export function clearAuthSession(redirectToLogin = true) {
   if (typeof window === "undefined") return;
 

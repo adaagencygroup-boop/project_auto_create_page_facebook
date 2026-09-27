@@ -73,10 +73,10 @@ export function RegisterForm({
       <div className="flex flex-col gap-4.5 max-w-xl mx-auto w-full my-auto py-2 lg:py-0">
         {/* Card Header */}
         <div className="flex flex-col gap-1.5">
-          <h2 className="font-['Space_Grotesk',sans-serif] font-bold text-xl sm:text-2xl lg:text-[30px] leading-tight text-white tracking-tight">
+          <h2 className="font-grotesk font-bold text-xl sm:text-2xl lg:text-[30px] leading-tight text-white tracking-tight">
             Đăng ký tài khoản mới
           </h2>
-          <p className="text-slate-400 text-xs sm:text-sm leading-4 pb-6">
+          <p className="text-slate-400 text-xs sm:text-sm leading-4 pb-6 font-vietnam">
             Vui lòng điền thông tin bên dưới để thiết lập quyền truy cập phần
             mềm
           </p>
@@ -333,7 +333,7 @@ export function RegisterForm({
         {/* Separator & Alternate Entry Option */}
         <div className="pt-7 flex items-center gap-3 w-full">
           <div className="h-px bg-[#2F3541] flex-1" />
-          <div className="font-['Be_Vietnam_Pro',sans-serif] text-xs text-[#CBD5E1] text-center flex items-center gap-1">
+          <div className="font-vietnam text-xs text-[#CBD5E1] text-center flex items-center gap-1">
             <span>Đã có tài khoản?</span>
             <Link
               href="/login"

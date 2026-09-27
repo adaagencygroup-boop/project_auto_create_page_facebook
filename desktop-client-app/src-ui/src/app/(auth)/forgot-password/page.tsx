@@ -14,7 +14,7 @@ export type {
 
 export default function ForgotPasswordPage() {
   return (
-    <div className="w-full min-h-screen flex items-center justify-center p-4 bg-[#51535B] select-none font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="w-full min-h-screen flex items-center justify-center p-4 bg-[#51535B] select-none font-jakarta">
       <ForgotPasswordCard />
     </div>
   );

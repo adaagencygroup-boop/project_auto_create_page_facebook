@@ -150,12 +150,12 @@ export default function DesktopRegisterPage() {
   };
 
   return (
-    <div className="w-full min-h-screen lg:h-screen flex flex-col bg-[#51535B] select-none font-['Plus_Jakarta_Sans',sans-serif] text-white overflow-y-auto lg:overflow-hidden">
+    <div className="w-full min-h-screen lg:h-screen flex flex-col bg-[#51535B] select-none font-jakarta text-white overflow-y-auto lg:overflow-hidden">
       {/* TitleBar & Navigation Header */}
       <RegisterHeader />
 
       {/* Content Area */}
-      <div className="flex flex-col lg:flex-row flex-1 lg:overflow-hidden bg-[radial-gradient(101.32%_174.17%_at_10%_20%,rgba(14,165,233,0.12)_0%,rgba(14,165,233,0)_50%),radial-gradient(101.32%_174.17%_at_90%_80%,rgba(37,99,235,0.1)_0%,rgba(37,99,235,0)_60%)]">
+      <div className="flex flex-col lg:flex-row flex-1 lg:overflow-hidden bg-auth-container">
         {/* Left Branding Hero Section */}
         <RegisterHeroBanner />
 
@@ -187,3 +187,4 @@ export default function DesktopRegisterPage() {
     </div>
   );
 }
+

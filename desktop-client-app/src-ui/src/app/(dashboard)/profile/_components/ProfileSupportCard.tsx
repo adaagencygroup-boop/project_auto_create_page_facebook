@@ -20,23 +20,13 @@ export function ProfileSupportCard({
   const phoneTel = hotline.replace(/[^0-9]/g, "") || "0987654321";
 
   return (
-    <div
-      className="rounded-[16px] p-6 shadow-xl border border-transparent hover:border-[#2E3748] transition-all duration-300"
-      style={{ background: "#161C27" }}
-    >
+    <div className="rounded-[16px] p-6 shadow-xl border border-transparent hover:border-[#2E3748] transition-all duration-300 bg-[#161C27]">
       <div>
-        <h2
-          className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px]"
-          style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-        >
+        <h2 className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px] font-vietnam">
           Hỗ trợ kỹ thuật
         </h2>
-        <p
-          className="text-[12px] font-normal text-[#C1C6D6] mt-1 leading-[18px]"
-          style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-        >
-          Cần tăng luồng render, đổi thiết bị đột xuất hoặc khiếu nại tài khoản, hãy kết nối trực
-          tiếp với đội ngũ hỗ trợ:
+        <p className="text-[12px] font-normal text-[#C1C6D6] mt-1 leading-[18px] font-vietnam">
+          Cần tăng luồng render, đổi thiết bị đột xuất hoặc khiếu nại tài khoản, hãy kết nối trực tiếp với đội ngũ hỗ trợ:
         </p>
       </div>
 
@@ -46,27 +36,17 @@ export function ProfileSupportCard({
           href={telegramUrl}
           target="_blank"
           rel="noreferrer"
-          className="p-4 rounded-[12px] flex items-center justify-between border border-transparent hover:border-[#1877F2]/40 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0px_8px_20px_-4px_rgba(0,0,0,0.3)] group cursor-pointer"
-          style={{ background: "rgba(36, 42, 54, 0.6)" }}
+          className="p-4 rounded-[12px] flex items-center justify-between border border-transparent hover:border-[#1877F2]/40 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0px_8px_20px_-4px_rgba(0,0,0,0.3)] group cursor-pointer glass-panel"
         >
           <div className="flex items-center gap-3">
-            <div
-              className="p-2 rounded-[8px] flex items-center justify-center transition-transform duration-200 group-hover:scale-110"
-              style={{ background: "#242A36" }}
-            >
+            <div className="p-2 rounded-[8px] flex items-center justify-center transition-transform duration-200 group-hover:scale-110 bg-[#242A36]">
               <Send className="w-4 h-4 text-[#7BD0FF]" />
             </div>
             <div>
-              <h3
-                className="text-[13px] font-semibold text-[#DDE2F3] group-hover:text-white transition-colors"
-                style={{ fontFamily: "'Inter', sans-serif" }}
-              >
+              <h3 className="text-[13px] font-semibold text-[#DDE2F3] group-hover:text-white transition-colors font-inter">
                 Telegram CSKH
               </h3>
-              <span
-                className="text-[12px] text-[#C1C6D6]"
-                style={{ fontFamily: "'Inter', sans-serif" }}
-              >
+              <span className="text-[12px] text-[#C1C6D6] font-inter">
                 {telegramHandle}
               </span>
             </div>
@@ -77,27 +57,17 @@ export function ProfileSupportCard({
         {/* Hotline Card */}
         <a
           href={`tel:${phoneTel}`}
-          className="p-4 rounded-[12px] flex items-center justify-between border border-transparent hover:border-[#4EDEA3]/40 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0px_8px_20px_-4px_rgba(0,0,0,0.3)] group cursor-pointer"
-          style={{ background: "rgba(36, 42, 54, 0.6)" }}
+          className="p-4 rounded-[12px] flex items-center justify-between border border-transparent hover:border-[#4EDEA3]/40 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0px_8px_20px_-4px_rgba(0,0,0,0.3)] group cursor-pointer glass-panel"
         >
           <div className="flex items-center gap-3">
-            <div
-              className="p-2 rounded-[8px] flex items-center justify-center transition-transform duration-200 group-hover:scale-110"
-              style={{ background: "#242A36" }}
-            >
+            <div className="p-2 rounded-[8px] flex items-center justify-center transition-transform duration-200 group-hover:scale-110 bg-[#242A36]">
               <Phone className="w-4 h-4 text-[#4EDEA3]" />
             </div>
             <div>
-              <h3
-                className="text-[13px] font-semibold text-[#DDE2F3] group-hover:text-white transition-colors"
-                style={{ fontFamily: "'Inter', sans-serif" }}
-              >
+              <h3 className="text-[13px] font-semibold text-[#DDE2F3] group-hover:text-white transition-colors font-inter">
                 Hotline Kỹ thuật
               </h3>
-              <span
-                className="text-[12px] text-[#C1C6D6]"
-                style={{ fontFamily: "'Inter', sans-serif" }}
-              >
+              <span className="text-[12px] text-[#C1C6D6] font-inter">
                 {hotline}
               </span>
             </div>
@@ -108,3 +78,4 @@ export function ProfileSupportCard({
     </div>
   );
 }
+

@@ -1,4 +1,16 @@
 import { getAuthToken, getAuthUser } from "./auth";
+import { UserProfile, SupportInfo } from "@/types/auth";
+import { Account } from "@/types/account";
+import { CreatePageItem, CreatePageRequest } from "@/types/creator";
+
+export type {
+  Account,
+  CreatePageItem,
+  CreatePageRequest,
+  UserProfile,
+  SupportInfo,
+};
+
 
 function getVpsBase(): string {
   if (process.env.NEXT_PUBLIC_VPS_API_URL) return process.env.NEXT_PUBLIC_VPS_API_URL;
@@ -9,66 +21,6 @@ function getVpsBase(): string {
 }
 const LOCAL_ENGINE_BASE = "http://127.0.0.1:28129";
 
-export interface Account {
-  id?: number;
-  uid: string;
-  profile_name?: string;
-  password?: string;
-  two_fa?: string;
-  twofa_secret?: string;
-  cookie?: string;
-  token?: string;
-  email?: string;
-  pass_mail?: string;
-  passmail?: string;
-  mail_recovery?: string;
-  mailkhoiphuc?: string;
-  token_hotmail?: string;
-  tokenhotmail?: string;
-  client_id?: string;
-  proxy?: string;
-  status?: string;
-  created_pages_count?: number;
-}
-
-export interface CreatePageItem {
-  uid: string;
-  page_name: string;
-  phone?: string;
-  email?: string;
-  address?: string;
-}
-
-export interface CreatePageRequest {
-  pages: CreatePageItem[];
-  target_admin_uid: string;
-  threads?: number;
-  delay_min?: number;
-  delay_max?: number;
-  repeat_count?: number;
-  country_code?: string;
-}
-
-export interface UserProfile {
-  id: number;
-  username: string;
-  contact_info: string;
-  hwid?: string | null;
-  role: string;
-  status: string;
-  expired_at?: string | null;
-  created_at?: string | null;
-  days_remaining: number;
-  total_days: number;
-  used_days: number;
-  used_percent: number;
-}
-
-export interface SupportInfo {
-  telegram: string;
-  zalo: string;
-  hotline?: string;
-}
 
 function formatApiError(data: any): string {
   if (!data) return "Lỗi không xác định";
