@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { vpsApi } from "@/lib/api_client";
 import { UserProfile, SupportInfo } from "@/types/auth";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { ProfileAccountInfo } from "./_components/ProfileAccountInfo";
 import { ProfileSecurityAndLicense } from "./_components/ProfileSecurityAndLicense";
 import { ProfileSupportCard } from "./_components/ProfileSupportCard";
@@ -23,6 +24,7 @@ export default function ProfilePage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isConfirmOpen, setIsConfirmOpen] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -57,7 +59,8 @@ export default function ProfilePage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSavePassword = async (e: React.FormEvent) => {
+  // 1. Validate form fields before prompting confirmation dialog
+  const handleValidateAndPromptConfirm = (e: React.FormEvent) => {
     e.preventDefault();
     setMessage(null);
 
@@ -78,6 +81,12 @@ export default function ProfilePage() {
       return;
     }
 
+    // Mở ConfirmDialog
+    setIsConfirmOpen(true);
+  };
+
+  // 2. Thực hiện đổi mật khẩu khi người dùng bấm xác nhận trong ConfirmDialog
+  const handleExecuteChangePassword = async () => {
     setIsSubmitting(true);
     try {
       await vpsApi.changePassword(currentPassword, newPassword, username);
@@ -85,10 +94,12 @@ export default function ProfilePage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setIsConfirmOpen(false);
       setTimeout(() => setMessage(null), 5000);
     } catch (err: any) {
       const errMsg = err?.message || "Lỗi khi cập nhật mật khẩu. Vui lòng thử lại!";
       setMessage({ type: "error", text: errMsg });
+      setIsConfirmOpen(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -132,7 +143,7 @@ export default function ProfilePage() {
         setShowConfirmPassword={setShowConfirmPassword}
         message={message}
         isSubmitting={isSubmitting}
-        onSavePassword={handleSavePassword}
+        onSavePassword={handleValidateAndPromptConfirm}
         onResetForm={handleResetForm}
       />
 
@@ -142,6 +153,20 @@ export default function ProfilePage() {
         hotline={supportInfo?.hotline}
         zalo={supportInfo?.zalo}
       />
+
+      {/* 5. Popup Xác nhận Đổi Mật khẩu */}
+      <ConfirmDialog
+        isOpen={isConfirmOpen}
+        onClose={() => !isSubmitting && setIsConfirmOpen(false)}
+        onConfirm={handleExecuteChangePassword}
+        title="Xác nhận đổi mật khẩu"
+        description="Bạn có chắc chắn muốn đổi mật khẩu mới cho tài khoản không? Hãy lưu lại mật khẩu mới để đăng nhập cho các phiên tiếp theo."
+        confirmText="Đổi mật khẩu"
+        cancelText="Hủy bỏ"
+        variant="primary"
+        loading={isSubmitting}
+      />
     </div>
   );
 }
+

@@ -134,17 +134,11 @@ export default function ConfirmDialog({
             {icon ? icon : <IconComponent className="w-5 h-5" />}
           </div>
 
-          <div className="flex flex-col gap-1 pr-4">
-            <h3
-              className="text-[17px] font-bold text-[#DDE2F3] leading-[24px]"
-              style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-            >
+          <div className="flex-1 flex flex-col gap-1 pr-2">
+            <h3 className="text-[17px] font-bold text-[#DDE2F3] leading-[24px] font-vietnam">
               {title}
             </h3>
-            <p
-              className="text-[13px] font-normal text-[#C1C6D6] leading-[20px] mt-0.5"
-              style={{ fontFamily: "'Inter', sans-serif" }}
-            >
+            <p className="text-[13px] font-normal text-[#C1C6D6] leading-[20px] mt-0.5 text-justify font-inter">
               {description}
             </p>
           </div>
@@ -156,11 +150,7 @@ export default function ConfirmDialog({
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="px-4 py-2 rounded-[12px] text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 border border-[#242A36] transition-colors cursor-pointer disabled:opacity-50"
-            style={{
-              background: "#242A36",
-              fontFamily: "'Inter', sans-serif",
-            }}
+            className="px-4 py-2 rounded-[12px] text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 border border-[#242A36] transition-colors cursor-pointer disabled:opacity-50 bg-[#242A36] font-inter"
           >
             {cancelText}
           </button>
@@ -169,15 +159,13 @@ export default function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`px-5 py-2 rounded-[12px] text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 ${style.confirmBtn}`}
-            style={{
-              fontFamily: "'Inter', sans-serif",
-            }}
+            className={`px-5 py-2 rounded-[12px] text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 font-inter ${style.confirmBtn}`}
           >
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>{confirmText}</span>
           </button>
         </div>
+
       </div>
     </div>
   );

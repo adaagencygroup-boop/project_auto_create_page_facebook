@@ -288,24 +288,23 @@ export function DashboardLicenseCard({
         {/* 2 Sub-blocks Container */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-[16px] w-full pt-[8px]">
           {/* Sub-block 1: TÊN NGƯỜI DÙNG */}
-          <div className="flex flex-col items-start p-[16px] pt-[22px] gap-[4px] rounded-[12px] transition-all hover:bg-white/[0.04] glass-panel">
+          <div className="flex flex-col items-start justify-center p-[16px] gap-[6px] rounded-[12px] transition-all hover:bg-white/[0.04] glass-panel min-h-[80px]">
             <span className="text-[11px] font-semibold text-[#C1C6D6] tracking-[0.55px] leading-[16px] uppercase font-inter">
               TÊN NGƯỜI DÙNG
             </span>
-            <div className="flex flex-row items-center gap-[8px] pt-[2px]">
+            <div className="flex flex-row items-center gap-[8px] h-[26px]">
               <span className="text-[15px] font-semibold text-[#DDE2F3] leading-[24px] font-vietnam">
                 {username}
               </span>
-              <div className="w-[85.72px] h-[20px] rounded-[4px] bg-[#1A202B]" />
             </div>
           </div>
 
           {/* Sub-block 2: TRẠNG THÁI HỆ THỐNG */}
-          <div className="flex flex-col items-start p-[16px] pt-[22px] pb-[36px] gap-[4px] rounded-[12px] transition-all hover:bg-white/[0.04] glass-panel">
+          <div className="flex flex-col items-start justify-center p-[16px] gap-[6px] rounded-[12px] transition-all hover:bg-white/[0.04] glass-panel min-h-[80px]">
             <span className="text-[11px] font-semibold text-[#C1C6D6] tracking-[0.55px] leading-[16px] uppercase font-inter">
               TRẠNG THÁI HỆ THỐNG
             </span>
-            <div className="flex flex-row items-center pt-[2px]">
+            <div className="flex flex-row items-center h-[26px]">
               <div
                 className={`flex flex-row items-center px-[10px] py-[2px] gap-[6px] rounded-full ${
                   isApproved
@@ -339,6 +338,7 @@ export function DashboardLicenseCard({
             </div>
           </div>
         </div>
+
 
         {/* License Block Container */}
         <div className="flex flex-col items-start p-[16px] gap-[8px] w-full rounded-[12px] transition-all hover:bg-white/[0.04] glass-panel">
