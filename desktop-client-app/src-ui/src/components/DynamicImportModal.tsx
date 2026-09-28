@@ -92,7 +92,8 @@ export default function DynamicImportModal({ isOpen, onClose, onImport }: Props)
             <Upload className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="font-bold text-lg text-white">Import Nick Facebook Hàng Loạt (Hỗ Trợ Đầy Đủ 10 Trường)</h3>
+            {/* Import Nick Facebook Hàng Loạt (Hỗ Trợ Đầy Đủ 10 Trường) */}
+            <h3 className="font-bold text-lg text-white">Nhập tài khoản Facebook</h3>
             <p className="text-xs text-gray-400">
               Uid | Pass | 2FA | Cookie | Token | Email | PassMail | MailKhoiPhuc | TokenHotmail | ClientID
             </p>
