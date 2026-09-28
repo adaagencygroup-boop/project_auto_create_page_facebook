@@ -53,8 +53,8 @@ export function DashboardLicenseCard({
   }, [isRenewModalOpen]);
 
   const displayId = profile?.id
-    ? `#USR-${profile.id.toString().padStart(6, "0")}`
-    : "#USR-882914";
+    ? `#${profile.id.toString().padStart(5, "0")}`
+    : null;
 
   const isApproved = profile?.status === "approved" || !profile?.status;
   const statusText = isApproved
@@ -280,9 +280,11 @@ export function DashboardLicenseCard({
             </h3>
           </div>
 
-          <span className="text-[12px] font-medium text-[#C1C6D6] tracking-[0.24px] leading-[16px] font-inter">
-            ID: {displayId}
-          </span>
+          {displayId ? (
+            <span className="text-[12px] font-medium text-[#C1C6D6] tracking-[0.24px] font-inter">
+              Profile ID: {displayId}
+            </span>
+          ) : null}
         </div>
 
         {/* 2 Sub-blocks Container */}
