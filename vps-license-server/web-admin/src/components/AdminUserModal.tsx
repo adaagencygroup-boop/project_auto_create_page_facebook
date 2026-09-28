@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
-import { UserPlus, Edit3, X, Check, Lock, Mail, Clock, Shield } from "lucide-react";
+import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check } from "lucide-react";
+import "./AdminUserModal.css";
 
 interface Props {
   user: User | null; // If null => Add mode, if User => Edit mode
@@ -15,31 +16,81 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [contactInfo, setContactInfo] = useState("");
+  const [hwid, setHwid] = useState("");
   const [days, setDays] = useState(30);
-  const [status, setStatus] = useState("approved");
+  const [isCustomDays, setIsCustomDays] = useState(false);
+  const [customDaysInput, setCustomDaysInput] = useState("30");
+  const [status, setStatus] = useState<"approved" | "pending">("approved");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const PRESET_DURATIONS = [
+    { label: "7 ngày", sub: "Dùng thử", days: 7 },
+    { label: "30 ngày", sub: "1 tháng", days: 30 },
+    { label: "90 ngày", sub: "3 tháng", days: 90 },
+    { label: "365 ngày", sub: "1 năm", days: 365 },
+  ];
+
+  const generateRandomPassword = () => {
+    const randomNum = Math.floor(1000 + Math.random() * 9000);
+    const prefixes = ["FbTool", "AdaTool", "AutoFb", "PagePro"];
+    const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+    const pass = `${prefix}#${randomNum}@`;
+    setPassword(pass);
+  };
 
   useEffect(() => {
     if (isOpen) {
       setError("");
+      setShowPassword(false);
       if (user) {
         setUsername(user.username);
         setPassword("");
         setContactInfo(user.contact_info || "");
-        setDays(user.days_remaining && user.days_remaining > 0 ? user.days_remaining : 30);
-        setStatus(user.status || "approved");
+        setHwid(user.hwid || "");
+        const userDays = user.days_remaining && user.days_remaining > 0 ? user.days_remaining : 30;
+        setDays(userDays);
+        const isPreset = PRESET_DURATIONS.some((p) => p.days === userDays);
+        setIsCustomDays(!isPreset);
+        setCustomDaysInput(String(userDays));
+        setStatus(user.status === "pending" ? "pending" : "approved");
       } else {
         setUsername("");
-        setPassword("");
+        generateRandomPassword();
         setContactInfo("");
+        setHwid("");
         setDays(30);
+        setIsCustomDays(false);
+        setCustomDaysInput("30");
         setStatus("approved");
       }
     }
   }, [isOpen, user]);
 
   if (!isOpen) return null;
+
+  const handleSelectPresetDays = (selectedDays: number) => {
+    setIsCustomDays(false);
+    setDays(selectedDays);
+    setCustomDaysInput(String(selectedDays));
+  };
+
+  const handleSelectCustomDays = () => {
+    setIsCustomDays(true);
+    const parsed = parseInt(customDaysInput, 10);
+    if (!isNaN(parsed) && parsed > 0) {
+      setDays(parsed);
+    }
+  };
+
+  const handleCustomDaysChange = (val: string) => {
+    setCustomDaysInput(val);
+    const parsed = parseInt(val, 10);
+    if (!isNaN(parsed) && parsed > 0) {
+      setDays(parsed);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,119 +131,312 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
   };
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative">
-        <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-white">
-          <X className="w-5 h-5" />
-        </button>
+    <div className="aum-backdrop">
+      <div className="aum-modal">
+        {/* Modal Header */}
+        <div className="aum-header">
+          <div className="aum-header-left">
+            <div className="aum-icon-box">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M18 9V12M18 12V15M18 12H21M18 12H15M13 7C13 9.20766 11.2077 11 9 11C6.79234 11 5 9.20766 5 7C5 4.79234 6.79234 3 9 3C11.2077 3 13 4.79234 13 7L18 9M3 20C3 16.6885 5.68851 14 9 14C12.3115 14 15 16.6885 15 20V21H3V20V20"
+                  stroke="#2563EB"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div className="aum-header-info">
+              <h2 className="aum-title">
+                {user ? `Chỉnh sửa: ${user.username}` : "Thêm người dùng mới"}
+              </h2>
+              <p className="aum-subtitle">
+                {user
+                  ? "Cập nhật thông tin tài khoản, gia hạn bản quyền và trạng thái."
+                  : "Tạo tài khoản người dùng, cấp bản quyền (license) và phân bổ HWID thiết bị."}
+              </p>
+            </div>
+          </div>
 
-        <div className="flex items-center gap-3 mb-5">
-          <div className="p-2.5 rounded-xl bg-blue-600/10 text-blue-400 border border-blue-500/20">
-            {user ? <Edit3 className="w-6 h-6" /> : <UserPlus className="w-6 h-6" />}
-          </div>
-          <div>
-            <h3 className="font-bold text-lg text-white">
-              {user ? `Sửa Người Dùng: ${user.username}` : "Thêm Người Dùng Mới"}
-            </h3>
-            <p className="text-xs text-gray-400">
-              {user ? "Cập nhật ngày dùng, thông tin liên hệ hoặc mật khẩu" : "Tạo mới tài khoản và cấp số ngày sử dụng"}
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="aum-close-btn"
+            title="Đóng popup"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
         </div>
 
-        {error && (
-          <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-            {error}
-          </div>
-        )}
+        {/* Modal Form */}
+        <form onSubmit={handleSubmit} className="aum-form">
+          {error && <div className="aum-error">{error}</div>}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1">Tên Tài Khoản *</label>
-            <input
-              type="text"
-              required
-              disabled={Boolean(user)}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="user_pro_99"
-              className="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-50"
-            />
-          </div>
+          {/* SECTION 1: ACCOUNT & CONTACT INFO */}
+          <div className="aum-section-1">
+            <div className="aum-section-header">
+              <div className="aum-pill-bar" />
+              <h4 className="aum-section-title">1. THÔNG TIN TÀI KHOẢN & LIÊN HỆ</h4>
+            </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1">
-              {user ? "Mật Khẩu Mới (Để trống nếu không đổi)" : "Mật Khẩu *"}
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-2.5 w-4 h-4 text-gray-500" />
-              <input
-                type="password"
-                required={!user}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-gray-950 border border-gray-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
+            <div className="aum-row-grid">
+              {/* Username Input */}
+              <div className="aum-form-group">
+                <label className="aum-label">
+                  Tên đăng nhập (Username) <span className="aum-required">*</span>
+                </label>
+                <div className="aum-input-wrap">
+                  <span className="aum-input-icon">@</span>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(user)}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="ví dụ: user006"
+                    className="aum-input"
+                  />
+                </div>
+              </div>
+
+              {/* Phone Input */}
+              <div className="aum-form-group">
+                <label className="aum-label">
+                  Số điện thoại <span className="aum-required">*</span>
+                </label>
+                <div className="aum-input-wrap">
+                  <span className="aum-input-icon">
+                    <Phone className="w-3.5 h-3.5" />
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={contactInfo}
+                    onChange={(e) => setContactInfo(e.target.value)}
+                    placeholder="0988.123.456"
+                    className="aum-input"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Password Row */}
+            <div className="aum-form-group">
+              <div className="aum-pass-header">
+                <label className="aum-label">
+                  {user ? "Mật khẩu mới (để trống nếu không đổi)" : "Mật khẩu khởi tạo"}{" "}
+                  {!user && <span className="aum-required">*</span>}
+                </label>
+                <button
+                  type="button"
+                  onClick={generateRandomPassword}
+                  className="aum-gen-btn"
+                >
+                  Tạo ngẫu nhiên
+                </button>
+              </div>
+
+              <div className="aum-input-wrap">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required={!user}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="FbTool#9821@"
+                  className="aum-pass-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="aum-pass-toggle"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase mb-1">Thông Tin Liên Hệ (SĐT/Zalo)</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-2.5 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                value={contactInfo}
-                onChange={(e) => setContactInfo(e.target.value)}
-                placeholder="0987654321..."
-                className="w-full bg-gray-950 border border-gray-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
+          {/* SECTION 2: LICENSE & HWID BINDING */}
+          <div className="aum-section-2">
+            <div className="aum-section-header">
+              <div className="aum-pill-bar" />
+              <h4 className="aum-section-title">2. CẤP BẢN QUYỀN (LICENSE) & THIẾT BỊ HWID</h4>
+            </div>
+
+            <div className="aum-form-group">
+              <label className="aum-label">
+                Thời hạn bản quyền <span className="aum-required">*</span>
+              </label>
+
+              <div className="aum-durations-grid">
+                {PRESET_DURATIONS.map((preset) => {
+                  const isSelected = !isCustomDays && days === preset.days;
+                  return (
+                    <div
+                      key={preset.days}
+                      onClick={() => handleSelectPresetDays(preset.days)}
+                      className={`aum-duration-card ${isSelected ? "aum-duration-card--active" : ""}`}
+                    >
+                      {isSelected && (
+                        <div className="aum-duration-badge">
+                          <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                        </div>
+                      )}
+                      <div className="aum-duration-title">{preset.label}</div>
+                      <div className="aum-duration-sub">{preset.sub}</div>
+                    </div>
+                  );
+                })}
+
+                {/* Custom days */}
+                <div
+                  onClick={handleSelectCustomDays}
+                  className={`aum-duration-card aum-duration-card--custom ${
+                    isCustomDays ? "aum-duration-card--active" : ""
+                  }`}
+                >
+                  {isCustomDays && (
+                    <div className="aum-duration-badge">
+                      <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                    </div>
+                  )}
+                  <div className="aum-duration-title">Tùy chỉnh</div>
+                  <div className="aum-duration-sub">
+                    {isCustomDays ? `${days} ngày` : "Chọn ngày..."}
+                  </div>
+                </div>
+              </div>
+
+              {isCustomDays && (
+                <div className="aum-custom-input-row">
+                  <span className="aum-label" style={{ fontSize: "11px" }}>Nhập số ngày:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={customDaysInput}
+                    onChange={(e) => handleCustomDaysChange(e.target.value)}
+                    className="aum-custom-days-input"
+                    placeholder="Số ngày"
+                  />
+                  <span className="aum-label" style={{ fontSize: "11px" }}>ngày</span>
+                </div>
+              )}
+            </div>
+
+            {/* HWID Field */}
+            <div className="aum-form-group">
+              <div className="aum-hwid-header">
+                <label className="aum-label">Mã phần cứng máy tính (HWID)</label>
+                <span className="aum-hwid-optional">Không bắt buộc khi tạo mới</span>
+              </div>
+              <div className="aum-input-wrap">
+                <span className="aum-input-icon">
+                  <Monitor className="w-3.5 h-3.5" />
+                </span>
+                <input
+                  type="text"
+                  value={hwid}
+                  onChange={(e) => setHwid(e.target.value)}
+                  placeholder="Để trống nếu muốn tự động gán HWID khi user login lần đầu"
+                  className="aum-hwid-input"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-400 uppercase mb-1">Thời Hạn (Ngày)</label>
-              <input
-                type="number"
-                min={1}
-                value={days}
-                onChange={(e) => setDays(Number(e.target.value))}
-                className="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
+          {/* SECTION 3: INITIAL STATUS & APPROVAL */}
+          <div className="aum-section-3">
+            <div className="aum-section-header">
+              <div className="aum-pill-bar" />
+              <h4 className="aum-section-title">3. THIẾT LẬP TRẠNG THÁI BAN ĐẦU</h4>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-400 uppercase mb-1">Trạng Thái</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+            <div className="aum-status-grid">
+              {/* Option 1: Approved */}
+              <div
+                onClick={() => setStatus("approved")}
+                className={`aum-status-card ${
+                  status === "approved"
+                    ? "aum-status-card--approved-active"
+                    : "aum-status-card--approved-inactive"
+                }`}
               >
-                <option value="approved">Hoạt Động (Approved)</option>
-                <option value="pending">Chờ Duyệt (Pending)</option>
-                <option value="banned">Đã Khóa (Banned)</option>
-              </select>
+                {status === "approved" ? (
+                  <div className="aum-radio-checked-green">
+                    <div className="aum-radio-dot" />
+                  </div>
+                ) : (
+                  <div className="aum-radio-unchecked" />
+                )}
+                <div className="aum-status-info">
+                  <div className="aum-status-title-green">Đã duyệt & Kích hoạt ngay</div>
+                  <p className="aum-status-desc-green">
+                    Tài khoản có thể đăng nhập vào Tool và sử dụng ngay lập tức.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 2: Pending */}
+              <div
+                onClick={() => setStatus("pending")}
+                className={`aum-status-card ${
+                  status === "pending"
+                    ? "aum-status-card--pending-active"
+                    : "aum-status-card--pending-inactive"
+                }`}
+              >
+                {status === "pending" ? (
+                  <div className="aum-radio-checked-dark">
+                    <div className="aum-radio-dot" />
+                  </div>
+                ) : (
+                  <div className="aum-radio-unchecked" />
+                )}
+                <div className="aum-status-info">
+                  <div className="aum-status-title-dark">Chờ duyệt (Pending)</div>
+                  <p className="aum-status-desc-dark">
+                    Tài khoản ở chế độ tạm dừng, cần Admin mở khóa thủ công sau.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="mt-6 flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 font-medium"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-600/20 disabled:opacity-50 flex items-center gap-1.5"
-            >
-              <Check className="w-4 h-4" />
-              <span>{loading ? "Đang xử lý..." : "Lưu Thông Tin"}</span>
-            </button>
+          {/* FOOTER ACTIONS */}
+          <div className="aum-footer">
+            <div className="aum-footer-left">
+              <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
+              <span className="aum-footer-text">Dữ liệu sẽ được ghi nhận vào nhật ký hệ thống</span>
+            </div>
+
+            <div className="aum-footer-right">
+              <button
+                type="button"
+                onClick={onClose}
+                className="aum-cancel-btn"
+              >
+                Hủy bỏ
+              </button>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="aum-submit-btn"
+              >
+                {loading ? (
+                  <span>Đang xử lý...</span>
+                ) : (
+                  <>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{user ? "Lưu thông tin" : "Tạo người dùng mới"}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>
