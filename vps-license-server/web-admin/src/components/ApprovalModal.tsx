@@ -9,9 +9,10 @@ interface Props {
   user: User | null;
   onClose: () => void;
   onSuccess: () => void;
+  mode?: "approve" | "extend";
 }
 
-export default function ApprovalModal({ user, onClose, onSuccess }: Props) {
+export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props) {
   const [days, setDays] = useState(30);
   const [customDaysInput, setCustomDaysInput] = useState("");
   const [loadingApprove, setLoadingApprove] = useState(false);
@@ -19,6 +20,8 @@ export default function ApprovalModal({ user, onClose, onSuccess }: Props) {
   const [error, setError] = useState("");
   const [copiedHwid, setCopiedHwid] = useState(false);
   const datePickerRef = React.useRef<HTMLInputElement>(null);
+
+  const isExtend = mode === "extend" || (user && user.status === "approved");
 
   useEffect(() => {
     if (user) {
@@ -61,15 +64,19 @@ export default function ApprovalModal({ user, onClose, onSuccess }: Props) {
     }
   };
 
-  const handleApprove = async () => {
+  const handleConfirm = async () => {
     setLoadingApprove(true);
     setError("");
     try {
-      await api.approveUser(user.id, days);
+      if (isExtend) {
+        await api.extendUser(user.id, days);
+      } else {
+        await api.approveUser(user.id, days);
+      }
       onSuccess();
       onClose();
     } catch (e: any) {
-      setError(e.message || "Phê duyệt thất bại");
+      setError(e.message || (isExtend ? "Gia hạn thất bại" : "Phê duyệt thất bại"));
     } finally {
       setLoadingApprove(false);
     }
@@ -96,21 +103,27 @@ export default function ApprovalModal({ user, onClose, onSuccess }: Props) {
     setTimeout(() => setCopiedHwid(false), 2000);
   };
 
-  // Tính ngày hết hạn dự kiến từ số ngày được chọn
-  const calcExpiryDate = () => {
-    const exp = new Date();
-    exp.setDate(exp.getDate() + (days || 0));
-    const d = String(exp.getDate()).padStart(2, "0");
-    const m = String(exp.getMonth() + 1).padStart(2, "0");
-    const y = exp.getFullYear();
-    return `${d}/${m}/${y}`;
-  };
-
   const parseUtcDate = (dateStr: string | null) => {
     if (!dateStr) return null;
     const isoStr = dateStr.endsWith("Z") || dateStr.includes("+") ? dateStr : `${dateStr}Z`;
     const d = new Date(isoStr);
     return isNaN(d.getTime()) ? new Date(dateStr) : d;
+  };
+
+  // Tính ngày hết hạn dự kiến từ số ngày được chọn
+  const calcExpiryDate = () => {
+    let exp = new Date();
+    if (isExtend && user.expired_at) {
+      const curExp = parseUtcDate(user.expired_at);
+      if (curExp && curExp > new Date()) {
+        exp = new Date(curExp);
+      }
+    }
+    exp.setDate(exp.getDate() + (days || 0));
+    const d = String(exp.getDate()).padStart(2, "0");
+    const m = String(exp.getMonth() + 1).padStart(2, "0");
+    const y = exp.getFullYear();
+    return `${d}/${m}/${y}`;
   };
 
   const formattedCreatedAt = (() => {
@@ -255,7 +268,7 @@ export default function ApprovalModal({ user, onClose, onSuccess }: Props) {
                       />
                     </svg>
                   </div>
-                  <h3 className="apm-right-title">Cấp license</h3>
+                  <h3 className="apm-right-title">{isExtend ? "Gia hạn license" : "Cấp license"}</h3>
                 </div>
                 <span className="apm-tier-badge">PRO TIER</span>
               </div>
@@ -356,23 +369,43 @@ export default function ApprovalModal({ user, onClose, onSuccess }: Props) {
             <div className="apm-actions-grid">
               <button
                 type="button"
-                onClick={handleApprove}
+                onClick={handleConfirm}
                 disabled={loadingApprove || loadingReject}
                 className="apm-approve-btn"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{loadingApprove ? "Đang duyệt..." : "Duyệt"}</span>
+                <span>
+                  {loadingApprove
+                    ? isExtend
+                      ? "Đang gia hạn..."
+                      : "Đang duyệt..."
+                    : isExtend
+                    ? "Gia hạn"
+                    : "Duyệt"}
+                </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleReject}
-                disabled={loadingApprove || loadingReject}
-                className="apm-reject-btn"
-              >
-                <XCircle className="w-4 h-4" />
-                <span>{loadingReject ? "Đang xử lý..." : "Từ chối"}</span>
-              </button>
+              {isExtend ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={loadingApprove}
+                  className="apm-cancel-btn"
+                >
+                  <X className="w-4 h-4" />
+                  <span>Hủy</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleReject}
+                  disabled={loadingApprove || loadingReject}
+                  className="apm-reject-btn"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>{loadingReject ? "Đang xử lý..." : "Từ chối"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
