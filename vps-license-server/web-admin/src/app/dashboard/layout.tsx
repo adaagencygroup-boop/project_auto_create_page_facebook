@@ -8,7 +8,7 @@ import "./dashboard-layout.css";
 
 const NAV = [
   { href: "/dashboard/users", label: "Quản lý người dùng" },
-  { href: "/dashboard", label: "Quản lý Admin" },
+  { href: "/dashboard/admins", label: "Quản lý Admin" },
   { href: "/dashboard/notifications", label: "Nhật ký hoạt động" },
 ];
 

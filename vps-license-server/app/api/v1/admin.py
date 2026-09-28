@@ -63,8 +63,38 @@ async def list_users(
     status_filter: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
-    """Lấy danh sách user, tùy chọn lọc theo status."""
-    query = db.query(User)
+    """Lấy danh sách user người dùng thường (loại trừ admin/superadmin), tùy chọn lọc theo status."""
+    query = db.query(User).filter(
+        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
+    )
+    if status_filter:
+        query = query.filter(User.status == status_filter)
+    users = query.order_by(User.created_at.desc()).all()
+
+    result = []
+    for u in users:
+        r = UserResponse(
+            id=u.id,
+            username=u.username,
+            contact_info=u.contact_info,
+            hwid=u.hwid,
+            role=u.role,
+            status=u.status,
+            expired_at=u.expired_at,
+            created_at=u.created_at,
+            days_remaining=_days_remaining(u),
+        )
+        result.append(r)
+    return result
+
+
+@router.get("/admins", response_model=List[UserResponse])
+async def list_admins(
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    """Lấy danh sách các tài khoản quản trị viên (admin, superadmin)."""
+    query = db.query(User).filter(User.role.in_(["admin", "superadmin"]))
     if status_filter:
         query = query.filter(User.status == status_filter)
     users = query.order_by(User.created_at.desc()).all()
@@ -91,7 +121,7 @@ async def create_user_by_admin(
     payload: UserCreatePayload,
     db: Session = Depends(get_db)
 ):
-    """Admin tạo thủ công tài khoản người dùng mới."""
+    """Admin tạo thủ công tài khoản người dùng hoặc admin mới."""
     existing = db.query(User).filter(User.username == payload.username).first()
     if existing:
         raise HTTPException(status_code=409, detail="Username already exists")
@@ -103,13 +133,13 @@ async def create_user_by_admin(
         contact_info=payload.contact_info,
         status=payload.status,
         expired_at=expired_at,
-        role="user",
+        role=payload.role or "user",
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    logger.info(f"Admin created user {user.username} with {payload.days} days")
+    logger.info(f"Admin created user {user.username} with role={user.role} and {payload.days} days")
     return UserResponse(
         id=user.id,
         username=user.username,
@@ -129,7 +159,7 @@ async def edit_user_by_admin(
     payload: UserEditPayload,
     db: Session = Depends(get_db)
 ):
-    """Admin chỉnh sửa thông tin tài khoản người dùng."""
+    """Admin chỉnh sửa thông tin tài khoản người dùng / admin."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -138,6 +168,8 @@ async def edit_user_by_admin(
         user.contact_info = payload.contact_info
     if payload.status is not None:
         user.status = payload.status
+    if payload.role is not None:
+        user.role = payload.role
     if payload.password:
         user.password_hash = hash_password(payload.password)
     if payload.days is not None:
@@ -342,13 +374,16 @@ async def reset_hwid(
 
 @router.get("/stats")
 async def dashboard_stats(db: Session = Depends(get_db)):
-    """Thống kê tổng quan cho Admin Dashboard."""
-    total = db.query(User).count()
-    pending = db.query(User).filter(User.status == "pending").count()
-    approved = db.query(User).filter(User.status == "approved").count()
-    banned = db.query(User).filter(User.status == "banned").count()
+    """Thống kê tổng quan cho Admin Dashboard (chỉ tính người dùng phần mềm)."""
+    user_q = db.query(User).filter(
+        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
+    )
+    total = user_q.count()
+    pending = user_q.filter(User.status == "pending").count()
+    approved = user_q.filter(User.status == "approved").count()
+    banned = user_q.filter(User.status == "banned").count()
 
-    soon_expire = db.query(User).filter(
+    soon_expire = user_q.filter(
         User.status == "approved",
         User.expired_at <= datetime.utcnow() + timedelta(days=7),
         User.expired_at > datetime.utcnow()
@@ -426,10 +461,24 @@ async def notifications_sse():
 # ─────────────── ADMIN AUTH ───────────────
 
 @router.post("/login")
-async def admin_login(username: str, password: str):
-    """Đăng nhập Admin — trả về token đơn giản."""
+async def admin_login(
+    username: str,
+    password: str,
+    db: Session = Depends(get_db)
+):
+    """Đăng nhập Admin — chấp nhận Super Admin (.env) HOẶC tài khoản admin trong DB."""
     from app.core.security import create_access_token
-    if username != settings.ADMIN_USERNAME or password != settings.ADMIN_PASSWORD:
-        raise HTTPException(status_code=401, detail="Invalid admin credentials")
-    token = create_access_token({"sub": username, "role": "admin"})
-    return {"access_token": token, "token_type": "bearer"}
+    # 1. Super Admin từ settings (.env)
+    if username == settings.ADMIN_USERNAME and password == settings.ADMIN_PASSWORD:
+        token = create_access_token({"sub": username, "role": "superadmin"})
+        return {"access_token": token, "token_type": "bearer", "role": "superadmin"}
+
+    # 2. Admin trong database
+    user = db.query(User).filter(User.username == username).first()
+    if user and user.role in ("admin", "superadmin") and verify_password(password, user.password_hash):
+        if user.status != "approved":
+            raise HTTPException(status_code=403, detail="Tài khoản admin đang bị khóa hoặc chưa được duyệt")
+        token = create_access_token({"sub": user.username, "role": user.role})
+        return {"access_token": token, "token_type": "bearer", "role": user.role}
+
+    raise HTTPException(status_code=401, detail="Invalid admin credentials")

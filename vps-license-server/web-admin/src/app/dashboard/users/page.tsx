@@ -28,7 +28,10 @@ function UsersPageContent() {
         api.getUsers(filterStatus === "all" ? undefined : filterStatus),
         api.getStats().catch(() => null),
       ]);
-      setUsers(data);
+      const regularUsers = (data || []).filter(
+        (u) => u.role !== "admin" && u.role !== "superadmin"
+      );
+      setUsers(regularUsers);
       if (s) setStats(s);
     } catch (e) {
       console.error(e);

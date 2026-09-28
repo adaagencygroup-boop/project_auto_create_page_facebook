@@ -24,6 +24,7 @@ class UserCreatePayload(BaseModel):
     contact_info: str
     days: int = 30
     status: str = "approved"
+    role: Optional[str] = "user"
 
 
 class UserEditPayload(BaseModel):
@@ -31,6 +32,7 @@ class UserEditPayload(BaseModel):
     days: Optional[int] = None
     password: Optional[str] = None
     status: Optional[str] = None
+    role: Optional[str] = None
 
 
 
