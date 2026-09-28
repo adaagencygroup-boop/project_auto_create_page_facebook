@@ -161,14 +161,22 @@ export const localApi = {
     fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then((r) => r.json()),
 
   deleteAccount: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then((r) => r.json()),
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   bulkDeleteAccounts: (uids: string[]) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/bulk-delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uids }),
-    }).then((r) => r.json()),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   openLiveBrowser: (uid: string) =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/open-browser`, {

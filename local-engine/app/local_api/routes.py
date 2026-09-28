@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.database.local_db import get_db, AccountRepo, PageRepo, SettingRepo, init_db
 from app.database.encryption import encrypt, decrypt
 from app.utils.hwid_collector import get_hwid
+from app.utils.profile_storage import delete_profiles_by_uid
 from app.local_api.sse_broadcaster import broadcast, event_stream
 
 logger = logging.getLogger(__name__)
@@ -307,23 +308,54 @@ async def get_account_detail(uid: str, db: Session = Depends(get_db)):
 
 @router.post("/accounts/bulk-delete")
 async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get_db)):
-    """Xóa nhiều tài khoản đã chọn."""
+    """Xóa nhiều tài khoản và các browser profile có UID tương ứng."""
     deleted_count = 0
+    deleted_profile_count = 0
+    errors = []
+
     for uid in req.uids:
+        if not AccountRepo.get_by_uid(db, uid):
+            errors.append({"uid": uid, "error": "Không tìm thấy tài khoản"})
+            continue
+
+        try:
+            deleted_profile_count += len(delete_profiles_by_uid(uid))
+        except (ValueError, RuntimeError) as exc:
+            errors.append({"uid": uid, "error": str(exc)})
+            continue
+
         if AccountRepo.delete(db, uid):
             deleted_count += 1
+
     broadcast("info", f"🗑️ Đã xóa {deleted_count} tài khoản khỏi danh sách")
-    return {"deleted": deleted_count}
+    return {
+        "deleted": deleted_count,
+        "profiles_deleted": deleted_profile_count,
+        "errors": errors,
+    }
 
 
 @router.delete("/accounts/{uid}")
 async def delete_account(uid: str, db: Session = Depends(get_db)):
-    """Xóa tài khoản khỏi local DB."""
+    """Xóa tài khoản và folder UID tại cả hai nơi lưu browser profile."""
+    if not AccountRepo.get_by_uid(db, uid):
+        raise HTTPException(status_code=404, detail="Account not found")
+
+    try:
+        deleted_profiles = delete_profiles_by_uid(uid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Không thể xóa folder profile của UID {uid}: {exc}",
+        ) from exc
+
     deleted = AccountRepo.delete(db, uid)
     if not deleted:
         raise HTTPException(status_code=404, detail="Account not found")
     broadcast("info", f"🗑️ Đã xóa tài khoản UID: {uid}")
-    return {"deleted": True}
+    return {"deleted": True, "profiles_deleted": deleted_profiles}
 
 
 # ── Nút Auto-Login (Mở Live Chrome Browser) ──

@@ -46,7 +46,15 @@ export default function AccountsPage() {
   };
   const handleBulkDelete = async () => {
     if (!selectedUids.length || !confirm(`Xóa ${selectedUids.length} tài khoản đã chọn?`)) return;
-    try { await localApi.bulkDeleteAccounts(selectedUids); setSelectedUids([]); await fetchAccounts(); }
+    try {
+      const result = await localApi.bulkDeleteAccounts(selectedUids);
+      const failedUids = (result.errors || []).map((item: { uid: string }) => item.uid);
+      setSelectedUids(failedUids);
+      await fetchAccounts();
+      if (result.errors?.length) {
+        alert(`Không thể xóa profile của UID: ${failedUids.join(", ")}. Hãy đóng Chrome của các tài khoản này rồi thử lại.`);
+      }
+    }
     catch (error: any) { alert("Lỗi khi xóa danh sách: " + error.message); }
   };
   const handleOpenBrowser = async (uid: string) => {
