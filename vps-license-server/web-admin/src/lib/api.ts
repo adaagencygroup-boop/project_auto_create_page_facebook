@@ -63,6 +63,9 @@ export const api = {
   getUsers: (status?: string): Promise<User[]> =>
     fetchApi(`/api/v1/admin/users${status ? `?status_filter=${status}` : ""}`),
 
+  getAdmins: (status?: string): Promise<User[]> =>
+    fetchApi(`/api/v1/admin/admins${status ? `?status_filter=${status}` : ""}`),
+
   approveUser: (id: number, days: number) =>
     fetchApi(`/api/v1/admin/users/${id}/approve`, { method: "PUT", body: JSON.stringify({ days }) }),
 
@@ -72,10 +75,10 @@ export const api = {
   banUser: (id: number) =>
     fetchApi(`/api/v1/admin/users/${id}/ban`, { method: "PUT" }),
 
-  createUser: (payload: { username: string; password: string; contact_info: string; days: number; status: string }) =>
+  createUser: (payload: { username: string; password: string; contact_info: string; days: number; status: string; role?: string }) =>
     fetchApi("/api/v1/admin/users", { method: "POST", body: JSON.stringify(payload) }),
 
-  editUser: (id: number, payload: { contact_info?: string; days?: number; password?: string; status?: string }) =>
+  editUser: (id: number, payload: { contact_info?: string; days?: number; password?: string; status?: string; role?: string }) =>
     fetchApi(`/api/v1/admin/users/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
 
   unbanUser: (id: number) =>

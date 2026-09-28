@@ -148,6 +148,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
           contact_info: contactInfo.trim(),
           days,
           status,
+          role: "user",
         });
       }
       onSuccess();
