@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
-import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check } from "lucide-react";
+import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check, AlertCircle } from "lucide-react";
 import "./AdminUserModal.css";
 
 interface Props {
@@ -24,6 +24,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ username?: boolean; contactInfo?: boolean; password?: boolean }>({});
 
   const PRESET_DURATIONS = [
     { label: "7 ngày", sub: "Dùng thử", days: 7 },
@@ -38,11 +39,15 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
     const pass = `${prefix}#${randomNum}@`;
     setPassword(pass);
+    if (fieldErrors.password) {
+      setFieldErrors((prev) => ({ ...prev, password: false }));
+    }
   };
 
   useEffect(() => {
     if (isOpen) {
       setError("");
+      setFieldErrors({});
       setShowPassword(false);
       if (user) {
         setUsername(user.username);
@@ -94,8 +99,37 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError("");
+
+    // Custom Validation
+    const errors: { username?: boolean; contactInfo?: boolean; password?: boolean } = {};
+
+    if (!username.trim()) {
+      errors.username = true;
+    }
+    if (!contactInfo.trim()) {
+      errors.contactInfo = true;
+    }
+    if (!user && !password.trim()) {
+      errors.password = true;
+    }
+
+    setFieldErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      if (errors.username) {
+        setError("Vui lòng nhập Tên đăng nhập!");
+      } else if (errors.contactInfo) {
+        setError("Vui lòng nhập Số điện thoại!");
+      } else if (errors.password) {
+        setError("Vui lòng nhập Mật khẩu khởi tạo!");
+      } else {
+        setError("Vui lòng điền đầy đủ các thông tin bắt buộc (*)");
+      }
+      return;
+    }
+
+    setLoading(true);
 
     try {
       if (user) {
@@ -108,11 +142,6 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
         });
       } else {
         // Add mode
-        if (!username.trim() || !password.trim()) {
-          setError("Vui lòng nhập tên tài khoản và mật khẩu!");
-          setLoading(false);
-          return;
-        }
         await api.createUser({
           username: username.trim(),
           password: password.trim(),
@@ -173,8 +202,13 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="aum-form">
-          {error && <div className="aum-error">{error}</div>}
+        <form noValidate onSubmit={handleSubmit} className="aum-form">
+          {error && (
+            <div className="aum-error flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
           {/* SECTION 1: ACCOUNT & CONTACT INFO */}
           <div className="aum-section-1">
@@ -193,12 +227,16 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                   <span className="aum-input-icon">@</span>
                   <input
                     type="text"
-                    required
                     disabled={Boolean(user)}
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (fieldErrors.username) {
+                        setFieldErrors((prev) => ({ ...prev, username: false }));
+                      }
+                    }}
                     placeholder="ví dụ: user006"
-                    className="aum-input"
+                    className={`aum-input ${fieldErrors.username ? "aum-input-error" : ""}`}
                   />
                 </div>
               </div>
@@ -214,11 +252,15 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                   </span>
                   <input
                     type="text"
-                    required
                     value={contactInfo}
-                    onChange={(e) => setContactInfo(e.target.value)}
+                    onChange={(e) => {
+                      setContactInfo(e.target.value);
+                      if (fieldErrors.contactInfo) {
+                        setFieldErrors((prev) => ({ ...prev, contactInfo: false }));
+                      }
+                    }}
                     placeholder="0988.123.456"
-                    className="aum-input"
+                    className={`aum-input ${fieldErrors.contactInfo ? "aum-input-error" : ""}`}
                   />
                 </div>
               </div>
@@ -243,11 +285,15 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
               <div className="aum-input-wrap">
                 <input
                   type={showPassword ? "text" : "password"}
-                  required={!user}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) {
+                      setFieldErrors((prev) => ({ ...prev, password: false }));
+                    }
+                  }}
                   placeholder="FbTool#9821@"
-                  className="aum-pass-input"
+                  className={`aum-pass-input ${fieldErrors.password ? "aum-input-error" : ""}`}
                 />
                 <button
                   type="button"
