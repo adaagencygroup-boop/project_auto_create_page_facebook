@@ -10,6 +10,7 @@ import logging
 import os
 import threading
 from datetime import timezone
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
@@ -72,8 +73,8 @@ class CreatePageRequest(BaseModel):
     pages: List[CreatePageItem]
     target_admin_uid: str
     threads: int = 2
-    delay_min: int = 5
-    delay_max: int = 15
+    delay_min: int = 120
+    delay_max: int = 240
     repeat_count: int = 1
     country_code: str = "+84"
 
@@ -478,10 +479,19 @@ async def login_accounts(req: LoginRequest, background_tasks: BackgroundTasks):
     return {"started": True, "count": len(req.uids)}
 
 
-# ── Bù biến cờ dừng tác vụ toàn cục & Quản lý Webdriver ──
+# ── Bù biến cờ dừng & tạm dừng tác vụ toàn cục & Quản lý Webdriver ──
 stop_task_requested = False
+pause_task_requested = False
 active_drivers = []
 active_drivers_lock = threading.Lock()
+
+
+def wait_if_paused():
+    """Chờ nếu tiến trình đang ở trạng thái Tạm dừng (Pause). Thoát ngay nếu Dừng khẩn cấp."""
+    global pause_task_requested, stop_task_requested
+    import time
+    while pause_task_requested and not stop_task_requested:
+        time.sleep(0.5)
 
 
 def register_active_driver(driver):
@@ -512,14 +522,14 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
     uid = item["uid"]
     page_name = item["page_name"]
-    broadcast("info", f"🤖 [{uid}] Bắt đầu xử lý page: '{page_name}' (Mã QG: {country_code})", uid=uid)
+    broadcast("info", f"🤖 [{uid}] Bắt đầu xử lý page: '{page_name}' (Mã QG: {country_code})", uid=uid, extra={"action": "step", "page_name": page_name, "step": "Bước 1/5: Bắt đầu xử lý & kết nối nick", "subStage": "Khởi tạo môi trường", "percent": 15})
 
     db = SessionLocal()
     driver = None
     try:
         account = AccountRepo.get_by_uid(db, uid)
         if not account:
-            broadcast("error", f"❌ [{uid}] Không tìm thấy tài khoản", uid=uid)
+            broadcast("error", f"❌ [{uid}] Không tìm thấy tài khoản", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             return
 
         password = decrypt(account.password, HWID)
@@ -532,11 +542,11 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         # ── Bước AI: Gọi Gemini ──
         gemini_key = SettingRepo.get(db, "gemini_api_key")
-        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-1.5-flash"
+        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-3.8-flash"
         ai_data = {}
         if gemini_key and not stop_task_requested:
             try:
-                broadcast("info", f"🧠 [{uid}] Đang gọi Gemini AI (Model: {gemini_model}) cho Page '{page_name}'...", uid=uid)
+                broadcast("info", f"🧠 [{uid}] Đang gọi Gemini AI (Model: {gemini_model}) cho Page '{page_name}'...", uid=uid, extra={"action": "step", "page_name": page_name, "step": "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt", "subStage": "Sinh nội dung AI", "percent": 35})
                 client = GeminiClient(gemini_key)
                 ai_data = client.generate_page_content(page_name, preferred_model=gemini_model)
                 used_model = ai_data.get("_used_model", gemini_model)
@@ -563,7 +573,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         post_image_prompt = ai_data.get("post_image_prompt", f"High quality promotional poster illustration for {page_name} matching {category} concept")
 
         # ── Sinh/Tải ảnh AI chuyên nghiệp chuẩn tỉ lệ FB (Avatar 800x800, Cover Banner 1640x624, Post Banner 1080x1080) ──
-        broadcast("info", f"🎨 [{uid}] Đang khởi tạo bộ nhận diện thương hiệu AI (Avatar Emblem Logo 800x800, Cover Banner 1640x624 & Post Image 1080x1080)...", uid=uid)
+        broadcast("info", f"🎨 [{uid}] Đang khởi tạo bộ nhận diện thương hiệu AI (Avatar Emblem Logo 800x800, Cover Banner 1640x624 & Post Image 1080x1080)...", uid=uid, extra={"action": "step", "page_name": page_name, "step": "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI", "subStage": "Media Branding AI", "percent": 55})
         avatar_path = generate_ai_page_media(
             uid=uid,
             kind="avatar",
@@ -589,6 +599,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             cover_path = create_placeholder_image(uid, "cover", page_name)
 
         # ── Mở Chrome & Tạo Page ──
+        broadcast("info", f"🌐 [{uid}] Mở Chrome & Tạo Page '{page_name}'...", uid=uid, extra={"action": "step", "page_name": page_name, "step": "Bước 4/5: Mở Chromium Headless & Điền Form Page", "subStage": "Đang ghi đè Bio", "percent": 75})
         driver = create_driver(uid, proxy=account.proxy if account else None)
         register_active_driver(driver)
 
@@ -609,12 +620,13 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             country_code=country_code,
         )
 
+        wait_if_paused()
         if stop_task_requested:
             broadcast("warning", f"⏹️ [{uid}] Tiến trình bị ngắt bởi lệnh dừng khẩn cấp.", uid=uid)
             return
 
         if not page_result["success"]:
-            broadcast("error", f"❌ [{uid}] Tạo page thất bại: {page_result['error']}", uid=uid)
+            broadcast("error", f"❌ [{uid}] Tạo page thất bại: {page_result['error']}", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             PageRepo.create(db, {
                 "creator_fb_uid": uid,
                 "shared_admin_uid": target_admin_uid,
@@ -626,8 +638,9 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         # Hoàn tất (Skip WhatsApp, Done)
         finalize_page(driver)
-        broadcast("info", f"📄 [{uid}] Page tạo xong. Tiến hành cấp quyền Admin...", uid=uid)
+        broadcast("info", f"📄 [{uid}] Page tạo xong. Tiến hành cấp quyền Admin...", uid=uid, extra={"action": "step", "page_name": page_name, "step": "Bước 5/5: Phân quyền Quản trị viên Full Control", "subStage": "Final Handshake", "percent": 90})
 
+        wait_if_paused()
         if stop_task_requested:
             broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng trước khi cấp quyền admin.", uid=uid)
             return
@@ -655,7 +668,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             "log_detail": log,
         })
 
-        broadcast("success", f"🎉 [{uid}] Hoàn tất! Page '{page_name}' - Status: {status}", uid=uid)
+        broadcast("success", f"🎉 [{uid}] Hoàn tất! Page '{page_name}' - Status: {status}", uid=uid, extra={"action": "completed", "page_name": page_name, "page_url": page_result.get("page_url", ""), "percent": 100})
 
     except Exception as e:
         if stop_task_requested:
@@ -684,11 +697,54 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         db.close()
 
 
+@router.post("/tasks/pause")
+async def pause_tasks():
+    """API tạm dừng tất cả tác vụ đang chạy."""
+    global pause_task_requested
+    pause_task_requested = True
+    broadcast("warning", "⏸️ ĐÃ TẠM DỪNG TIẾN TRÌNH! Bấm 'Tiếp tục chạy' để tiến trình chạy tiếp.")
+    return {"paused": True}
+
+
+@router.post("/tasks/resume")
+async def resume_tasks():
+    """API tiếp tục chạy tất cả tác vụ đang tạm dừng."""
+    global pause_task_requested
+    pause_task_requested = False
+    broadcast("info", "▶️ ĐÃ TIẾP TỤC CHẠY TIẾN TRÌNH!")
+    return {"resumed": True}
+
+
+# ── Biến theo dõi trạng thái tác vụ toàn cục ──
+current_task_status = {
+    "running": False,
+    "total_pages": 0,
+    "repeat_count": 1,
+    "threads": 2,
+    "target_admin_uid": "",
+    "pages": [],
+    "start_time": 0,
+}
+
+
+@router.get("/tasks/status")
+async def get_task_status():
+    """Lấy trạng thái thực thi hiện tại của Local Engine."""
+    global current_task_status, pause_task_requested, stop_task_requested
+    return {
+        **current_task_status,
+        "paused": pause_task_requested,
+        "stopped": stop_task_requested,
+    }
+
+
 @router.post("/tasks/stop")
 async def stop_tasks():
     """API dừng khẩn cấp tất cả tác vụ tạo Page đang chạy."""
-    global stop_task_requested
+    global stop_task_requested, pause_task_requested, current_task_status
     stop_task_requested = True
+    pause_task_requested = False
+    current_task_status["running"] = False
     broadcast("warning", "🛑 ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP! Đang đóng toàn bộ trình duyệt & dừng tất cả tiến trình...")
 
     # Đóng tất cả trình duyệt Selenium đang active ngay lập tức
@@ -706,10 +762,20 @@ async def stop_tasks():
 @router.post("/tasks/start")
 async def start_create_pages(req: CreatePageRequest, background_tasks: BackgroundTasks):
     """Bắt đầu tạo Page hàng loạt trong background với hỗ trợ dừng, delay ngẫu nhiên & số lần lặp."""
-    global stop_task_requested
+    global stop_task_requested, pause_task_requested, current_task_status
     stop_task_requested = False
+    pause_task_requested = False
 
+    req.threads = max(1, min(10, req.threads))
     total_pages_per_run = len(req.pages)
+    current_task_status["running"] = True
+    current_task_status["total_pages"] = total_pages_per_run
+    current_task_status["repeat_count"] = req.repeat_count
+    current_task_status["threads"] = req.threads
+    current_task_status["target_admin_uid"] = req.target_admin_uid
+    current_task_status["pages"] = [p.dict() for p in req.pages]
+    current_task_status["start_time"] = int(time.time() * 1000)
+
     broadcast("info", f"🚀 Bắt đầu tạo {total_pages_per_run} Page x {req.repeat_count} lần lặp ({req.threads} luồng, Delay random: {req.delay_min}-{req.delay_max}s)...")
 
     async def run():
@@ -717,12 +783,20 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
         loop = asyncio.get_event_loop()
         semaphore = asyncio.Semaphore(req.threads)
 
-        async def process_page(page_item):
+        async def process_page(page_item, idx, total):
             if stop_task_requested:
                 return
+            while pause_task_requested and not stop_task_requested:
+                await asyncio.sleep(0.5)
+            if stop_task_requested:
+                return
+
             async with semaphore:
+                while pause_task_requested and not stop_task_requested:
+                    await asyncio.sleep(0.5)
                 if stop_task_requested:
                     return
+
                 await loop.run_in_executor(
                     executor,
                     _create_page_worker,
@@ -730,6 +804,16 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
                     req.target_admin_uid,
                     req.country_code,
                 )
+                if not stop_task_requested and idx < total - 1:
+                    delay_sec = round(random.uniform(req.delay_min, req.delay_max), 1)
+                    broadcast("info", f"⏳ Nick [{page_item.uid}] tạm nghỉ {delay_sec}s trước trang tiếp theo...")
+                    slept = 0.0
+                    while slept < delay_sec and not stop_task_requested:
+                        while pause_task_requested and not stop_task_requested:
+                            await asyncio.sleep(0.5)
+                        step_sleep = min(0.5, delay_sec - slept)
+                        await asyncio.sleep(step_sleep)
+                        slept += step_sleep
 
         for rep in range(req.repeat_count):
             if stop_task_requested:
@@ -739,22 +823,19 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
             if req.repeat_count > 1:
                 broadcast("info", f"🔄 ─── Bắt đầu Vòng Lặp {rep + 1} / {req.repeat_count} ───")
 
-            for idx, p in enumerate(req.pages):
-                if stop_task_requested:
-                    break
-
-                await process_page(p)
-
-                # Delay ngẫu nhiên giữa các lần tạo Page
-                if (idx < total_pages_per_run - 1 or rep < req.repeat_count - 1) and not stop_task_requested:
-                    delay_sec = round(random.uniform(req.delay_min, req.delay_max), 1)
-                    broadcast("info", f"⏳ Dừng nghỉ ngẫu nhiên {delay_sec}s trước khi xử lý tiếp...")
-                    await asyncio.sleep(delay_sec)
+            # Chạy song song tối đa theo req.threads luồng
+            tasks = [
+                process_page(p, idx, total_pages_per_run)
+                for idx, p in enumerate(req.pages)
+            ]
+            await asyncio.gather(*tasks)
 
         if stop_task_requested:
             broadcast("warning", "🛑 TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN.")
         else:
             broadcast("success", "🏁 Hoàn tất tất cả tác vụ tạo Page!")
+
+        current_task_status["running"] = False
 
     background_tasks.add_task(run)
     return {"started": True, "count": total_pages_per_run, "repeat_count": req.repeat_count}
