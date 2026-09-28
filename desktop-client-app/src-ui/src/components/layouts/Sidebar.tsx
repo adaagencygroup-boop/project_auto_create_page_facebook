@@ -200,10 +200,22 @@ export default function Sidebar({ className = "" }: SidebarProps) {
 
             <div className="flex flex-row items-center gap-[4px] shrink-0">
               {/* Button Bell (width: 31.76px, height: 34px, padding: 8px) */}
-              <div className="relative w-[31.76px] h-[34px] p-[8px] flex items-center justify-center">
-                <Bell className="w-[15.76px] h-[18px] text-[#64748B] hover:text-[#DDE2F3] transition-colors cursor-pointer" />
+              <Link
+                href="/notification"
+                className={`relative w-[31.76px] h-[34px] p-[8px] flex items-center justify-center rounded-[8px] transition-colors ${
+                  pathname === "/notification"
+                    ? "bg-white/15 text-[#ADC6FF]"
+                    : "hover:bg-white/10 text-[#64748B] hover:text-[#DDE2F3]"
+                }`}
+                title="Xem thông báo"
+              >
+                <Bell
+                  className={`w-[15.76px] h-[18px] transition-colors ${
+                    pathname === "/notification" ? "text-[#ADC6FF]" : "currentColor"
+                  }`}
+                />
                 <span className="absolute top-[6px] right-[6px] w-[8px] h-[8px] rounded-full bg-[#F43F5E] shadow-[0px_0px_0px_2px_#FFFFFF]"></span>
-              </div>
+              </Link>
 
               {/* Button Settings (width: 27.08px, height: 33px) */}
               <button
