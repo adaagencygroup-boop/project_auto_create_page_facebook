@@ -27,44 +27,42 @@ FB_ME = "https://www.facebook.com/me"
 
 
 def _check_logged_in(driver: webdriver.Chrome) -> bool:
-    """
-    Kiểm tra xem đã đăng nhập chưa bằng nhiều cơ chế:
-    1. Kiểm tra cookie 'c_user' hợp lệ trong browser
-    2. Kiểm tra URL không phải màn hình login/checkpoint
-    3. Tìm kiếm các UI element đặc trưng của Facebook khi đã đăng nhập
+    Kiểm tra phiên đăng nhập bằng cookie c_user trước, sau đó mới dùng
+    các dấu hiệu giao diện. Cookie ổn định hơn XPath của Facebook.
     """
     try:
-        # 1. Kiểm tra cookie c_user
-        c_user = driver.get_cookie("c_user")
-        if c_user and c_user.get("value"):
-            url = driver.current_url.lower()
-            if "login" not in url and "checkpoint" not in url:
+        has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in driver.get_cookies())
+        current_url = (driver.current_url or "").lower()
+        blocked_paths = ("/login", "checkpoint", "two_step", "approvals", "two_factor")
+        has_login_form = bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
+        if has_user_cookie and not has_login_form and not any(path in current_url for path in blocked_paths):
+            return True
+    except Exception as cookie_error:
+        logger.debug(f"Could not inspect Facebook cookies: {cookie_error}")
+
+    logged_in_markers = [
+        '//div[@aria-label="Facebook" and @role="navigation"]',
+        '//div[@role="navigation"]',
+        '//div[@role="banner"]',
+        '//*[@aria-label="Tài khoản" or @aria-label="Account" or @aria-label="Your profile"]',
+        '//a[contains(@href, "/me/") or contains(@href, "/profile.php") or @aria-label="Trang cá nhân"]',
+        '//input[@aria-label="Tìm kiếm trên Facebook" or @aria-label="Search Facebook"]',
+    ]
+
+    try:
+        for marker in logged_in_markers:
+            if driver.find_elements(By.XPATH, marker):
                 return True
-    except Exception:
-        pass
+    except Exception as marker_error:
+        logger.debug(f"Could not inspect Facebook logged-in markers: {marker_error}")
 
-    try:
-        url = driver.current_url.lower()
-        if "login" in url or "checkpoint" in url:
-            return False
-
-        # 2. Tìm kiếm các UI element khi đã đăng nhập
-        logged_in_selectors = [
-            '//div[@aria-label="Facebook" and @role="navigation"]',
-            '//div[@role="navigation"]',
-            '//div[@role="banner"]',
-            '//a[contains(@href, "/me") or contains(@href, "/profile.php")]',
-            '//input[@aria-label="Tìm kiếm trên Facebook" or @aria-label="Search Facebook"]',
-            '//div[@aria-label="Tài khoản của bạn" or @aria-label="Your profile" or contains(@aria-label, "Cá nhân") or contains(@aria-label, "Account")]',
-            '//div[@data-pagelet="LeftRail"]',
-        ]
-        for sel in logged_in_selectors:
-            elements = driver.find_elements(By.XPATH, sel)
-            for el in elements:
-                if el.is_displayed():
-                    return True
-    except Exception:
-        pass
+    current_url = (driver.current_url or "").lower()
+    blocked_paths = ("/login", "checkpoint", "two_step", "approvals", "two_factor")
+    if "facebook.com" in current_url and not any(path in current_url for path in blocked_paths):
+        try:
+            return not bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
+        except Exception:
+            pass
 
     return False
 

@@ -89,7 +89,14 @@ class GeminiClient:
         prompt = USER_PROMPT_TEMPLATE.format(page_name=page_name, tag=tag)
 
         # Danh sách các model chính thức hỗ trợ thế hệ Gemini 2.5 / 3.5 / 3.8 mới nhất
-        official_defaults = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-flash-latest"]
+        official_defaults = [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-flash-latest",
+        ]
 
         # Xây dựng danh sách ưu tiên thử
         candidate_models = []

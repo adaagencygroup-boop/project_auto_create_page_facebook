@@ -63,10 +63,13 @@ LOGIN = {
         '//span[contains(text(), "Continue") or contains(text(), "Tiếp tục")]',
         '//div[@aria-label="Continue" or @aria-label="Tiếp tục" and @role="button"]',
     ],
-    "profile_name_h1": [
-        '//h1[contains(@class, "x1heor9g")]',
-        '//h1',
-        '//*[@role="main"]//h1',
+    "profile_name_span": [
+        '//span[contains(@class, "x1lliihq")]',
+        '//span[contains(@class, "x6ikm8r")]',
+        '//span[contains(@class, "x10wlt62")]',
+        '//span[contains(@class, "x1n2onr6")]',
+        '//span',
+        '//*[@role="main"]//span',
     ],
 }
 

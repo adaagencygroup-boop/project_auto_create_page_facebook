@@ -75,6 +75,6 @@ if __name__ == "__main__":
         "local_engine:app",
         host="127.0.0.1",
         port=28129,
-        reload=False,
+        reload=True,
         log_level="info",
     )

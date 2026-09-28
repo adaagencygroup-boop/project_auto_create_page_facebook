@@ -25,16 +25,6 @@ const FIELD_OPTIONS = [
   { value: "proxy", label: "11. Proxy (ip:port...)" },
 ];
 
-const PRESET_VIA_7 = [
-  "uid",
-  "password",
-  "two_fa",
-  "email",
-  "pass_mail",
-  "cookie",
-  "token",
-];
-
 const PRESET_10_FIELDS = [
   "uid",
   "password",
@@ -51,7 +41,7 @@ const PRESET_10_FIELDS = [
 export default function DynamicImportModal({ isOpen, onClose, onImport }: Props) {
   const [rawText, setRawText] = useState("");
   const [delimiter, setDelimiter] = useState("|");
-  const [columnMap, setColumnMap] = useState<string[]>(PRESET_VIA_7);
+  const [columnMap, setColumnMap] = useState<string[]>(PRESET_10_FIELDS);
   const [previewAccounts, setPreviewAccounts] = useState<Account[]>([]);
 
   if (!isOpen) return null;
@@ -75,11 +65,6 @@ export default function DynamicImportModal({ isOpen, onClose, onImport }: Props)
     });
 
     setPreviewAccounts(parsed);
-  };
-
-  const handleApplyPresetVia7 = () => {
-    setDelimiter("|");
-    setColumnMap(PRESET_VIA_7);
   };
 
   const handleApplyPreset10 = () => {
@@ -107,9 +92,10 @@ export default function DynamicImportModal({ isOpen, onClose, onImport }: Props)
             <Upload className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="font-bold text-lg text-white">Import Nick Facebook Hàng Loạt</h3>
+            {/* Import Nick Facebook Hàng Loạt (Hỗ Trợ Đầy Đủ 10 Trường) */}
+            <h3 className="font-bold text-lg text-white">Nhập tài khoản Facebook</h3>
             <p className="text-xs text-gray-400">
-              Hỗ trợ tùy biến thứ tự các cột: UID, Pass, 2FA, Email, PassMail, Cookie, Token...
+              Uid | Pass | 2FA | Cookie | Token | Email | PassMail | MailKhoiPhuc | TokenHotmail | ClientID
             </p>
           </div>
         </div>
@@ -117,7 +103,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport }: Props)
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0d1117] p-3 rounded-xl border border-[#21262d]">
             <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase">Phân cách:</label>
+              <label className="text-xs font-semibold text-gray-400 uppercase">Ký tự phân cách (Delimiter):</label>
               <div className="flex gap-1.5">
                 {["|", ":", ",", "TAB"].map((d) => (
                   <button
@@ -136,25 +122,14 @@ export default function DynamicImportModal({ isOpen, onClose, onImport }: Props)
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleApplyPresetVia7}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/40 text-blue-400 border border-blue-500/30 text-xs font-semibold transition-colors shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Preset Via (UID|Pass|2FA|Mail|PassMail|Cookie|Token)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleApplyPreset10}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-colors shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Preset 10 Trường (UID|Pass|2FA|Cookie|Token...)</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleApplyPreset10}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-colors shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Nạp Định Dạng Chuẩn 10 Trường (Preset)</span>
+            </button>
           </div>
 
           <div>

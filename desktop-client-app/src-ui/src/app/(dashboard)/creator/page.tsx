@@ -1,24 +1,130 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { localApi, Account, CreatePageItem } from "@/lib/api_client";
-import { useLocalSSE } from "@/hooks/useLocalSSE";
-import RealtimeTerminal from "@/components/RealtimeTerminal";
 import {
-  Play,
-  Users,
+  Rocket,
+  Shield,
+  ShieldCheck,
+  Search,
   Sparkles,
   Sliders,
   FileText,
   Upload,
-  X,
+  Download,
+  Trash2,
   Eye,
   CheckCircle2,
-  Clock,
+  AlertCircle,
   RotateCw,
   Square,
-  Globe,
+  Key,
+  Layers,
+  X,
+  Loader2,
+  Check,
+  Minus,
+  Plus,
+  ChevronDown,
 } from "lucide-react";
+import UploadDropzoneSvg from "@/components/UploadDropzoneSvg";
+import CreatorRunningView from "@/components/CreatorRunningView";
+import CustomSelect, { SelectOption } from "@/components/common/CustomSelect";
+import { clearAllLogs } from "@/hooks/useLocalSSE";
+
+const COUNTRY_LIST = [
+  {
+    code: "+84",
+    label: "VN (+84) - Việt Nam",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10">
+        <rect width="30" height="20" fill="#DA251D" />
+        <polygon
+          points="15,4 16.5,8.8 21.5,8.8 17.5,11.8 19,16.5 15,13.5 11,16.5 12.5,11.8 8.5,8.8 13.5,8.8"
+          fill="#FFFF00"
+        />
+      </svg>
+    ),
+  },
+  {
+    code: "+1",
+    label: "US (+1) - Hoa Kỳ",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10">
+        <rect width="30" height="20" fill="#B22234" />
+        <path d="M0,3.08h30M0,6.15h30M0,9.23h30M0,12.31h30M0,15.38h30M0,18.46h30" stroke="#FFF" strokeWidth="1.54" />
+        <rect width="12" height="10.8" fill="#3C3B6E" />
+      </svg>
+    ),
+  },
+  {
+    code: "+63",
+    label: "PH (+63) - Philippines",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10">
+        <rect width="30" height="10" fill="#0038A8" />
+        <rect y="10" width="30" height="10" fill="#CE1126" />
+        <polygon points="0,0 12,10 0,20" fill="#FFFFFF" />
+        <circle cx="4" cy="10" r="2" fill="#FCD116" />
+      </svg>
+    ),
+  },
+  {
+    code: "+62",
+    label: "ID (+62) - Indonesia",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10">
+        <rect width="30" height="10" fill="#FF0000" />
+        <rect y="10" width="30" height="10" fill="#FFFFFF" />
+      </svg>
+    ),
+  },
+  {
+    code: "+66",
+    label: "TH (+66) - Thái Lan",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10">
+        <rect width="30" height="20" fill="#A51931" />
+        <rect y="3.33" width="30" height="13.34" fill="#F4F5F8" />
+        <rect y="6.67" width="30" height="6.66" fill="#2D2A4A" />
+      </svg>
+    ),
+  },
+  {
+    code: "+81",
+    label: "JP (+81) - Nhật Bản",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10 bg-white">
+        <rect width="30" height="20" fill="#FFFFFF" />
+        <circle cx="15" cy="10" r="6" fill="#BC002D" />
+      </svg>
+    ),
+  },
+  {
+    code: "+82",
+    label: "KR (+82) - Hàn Quốc",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10 bg-white">
+        <rect width="30" height="20" fill="#FFFFFF" />
+        <circle cx="15" cy="10" r="5" fill="#CD2E3A" />
+        <path d="M15,10 a2.5,2.5 0 0,0 0,-5 a2.5,2.5 0 0,1 0,5 a2.5,2.5 0 0,1 0,5 a2.5,2.5 0 0,0 0,-5" fill="#0047A0" />
+      </svg>
+    ),
+  },
+  {
+    code: "+44",
+    label: "GB (+44) - Vương Quốc Anh",
+    flag: (
+      <svg viewBox="0 0 30 20" className="w-5 h-3.5 rounded-[2px] overflow-hidden shrink-0 shadow-sm border border-white/10">
+        <rect width="30" height="20" fill="#012169" />
+        <path d="M0,0 L30,20 M30,0 L0,20" stroke="#FFF" strokeWidth="3" />
+        <path d="M0,0 L30,20 M30,0 L0,20" stroke="#C8102E" strokeWidth="1.5" />
+        <path d="M15,0 V20 M0,10 H30" stroke="#FFF" strokeWidth="5" />
+        <path d="M15,0 V20 M0,10 H30" stroke="#C8102E" strokeWidth="3" />
+      </svg>
+    ),
+  },
+];
 
 interface ParsedPageData {
   page_name: string;
@@ -39,20 +145,58 @@ function cleanFieldPrefix(val: string, type: "phone" | "email" | "address"): str
   return cleaned;
 }
 
+function detectDelimiter(rawText: string): string {
+  if (!rawText || !rawText.trim()) return "|";
+  const lines = rawText.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20);
+  if (lines.length === 0) return "|";
+
+  let countPipe = 0;
+  let countTab = 0;
+  let countSemicolon = 0;
+  let countComma = 0;
+
+  for (const line of lines) {
+    countPipe += (line.match(/\|/g) || []).length;
+    countTab += (line.match(/\t/g) || []).length;
+    countSemicolon += (line.match(/;/g) || []).length;
+    countComma += (line.match(/,/g) || []).length;
+  }
+
+  // Pipe has highest priority in Facebook tool workflows
+  if (countPipe > 0 && countPipe >= countTab && countPipe >= countSemicolon) return "|";
+  if (countTab > 0 && countTab >= countPipe && countTab >= countSemicolon) return "\\t";
+  if (countSemicolon > 0 && countSemicolon >= countComma) return ";";
+  if (countComma > 0) return ",";
+
+  return "|";
+}
+
 function parsePageLines(rawText: string, sep: string): ParsedPageData[] {
+  const effectiveSep = !sep || sep.trim() === "" ? "|" : sep;
   const lines = rawText.split("\n").map((l) => l.trim()).filter(Boolean);
   const items: ParsedPageData[] = [];
 
   for (const line of lines) {
     let parts: string[] = [];
-    if (sep === "\\t" || sep === "\t") {
+    if (effectiveSep === "\\t" || effectiveSep === "\t") {
       parts = line.split("\t");
     } else {
-      parts = line.split(sep);
+      parts = line.split(effectiveSep);
     }
     parts = parts.map((p) => p.trim());
 
     if (parts.length === 0 || !parts[0]) continue;
+
+    // Skip CSV / table header rows if present
+    const firstColLower = parts[0].toLowerCase();
+    if (
+      firstColLower === "tên page" ||
+      firstColLower === "page name" ||
+      firstColLower === "ten page" ||
+      firstColLower === "name"
+    ) {
+      continue;
+    }
 
     const page_name = parts[0];
     const phone = parts[1] ? cleanFieldPrefix(parts[1], "phone") : undefined;
@@ -70,32 +214,486 @@ function parsePageLines(rawText: string, sep: string): ParsedPageData[] {
   return items;
 }
 
+interface PageValidationResult {
+  isValid: boolean;
+  errors: string[];
+  isPhoneMissing: boolean;
+  isPhoneInvalid: boolean;
+  isEmailInvalid: boolean;
+}
+
+function validatePageItem(item: ParsedPageData): PageValidationResult {
+  const errors: string[] = [];
+
+  // 1. Tên Page: bắt buộc
+  if (!item.page_name || item.page_name.trim().length === 0) {
+    errors.push("Thiếu tên Fanpage");
+  }
+
+  // 2. Số điện thoại: bắt buộc và phải là định dạng số (8 - 15 chữ số)
+  const rawPhone = (item.phone || "").trim();
+  const isPhoneMissing = rawPhone.length === 0;
+  let isPhoneInvalid = false;
+  if (isPhoneMissing) {
+    errors.push("Thiếu số điện thoại");
+  } else {
+    const cleanDigits = rawPhone.replace(/[\s\-\.\(\)]/g, "");
+    if (!/^\+?[0-9]{8,15}$/.test(cleanDigits)) {
+      isPhoneInvalid = true;
+      errors.push("Số điện thoại không hợp lệ (cần 8 - 15 chữ số)");
+    }
+  }
+
+  // 3. Email: nếu có nhập thì phải chứa @ và tên miền hợp lệ
+  const rawEmail = (item.email || "").trim();
+  let isEmailInvalid = false;
+  if (rawEmail.length > 0) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      isEmailInvalid = true;
+      errors.push("Email không đúng cấu trúc (thiếu @ hoặc tên miền)");
+    }
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+    isPhoneMissing,
+    isPhoneInvalid,
+    isEmailInvalid,
+  };
+}
+
+// Generate Avatar initials & color
+function getAvatarInfo(name?: string, uid?: string) {
+  const display = name?.trim() || uid || "FB";
+  const words = display.split(" ").filter(Boolean);
+  let initials = "FB";
+  if (words.length >= 2) {
+    initials = (words[0][0] + words[words.length - 1][0]).toUpperCase();
+  } else if (words.length === 1 && words[0].length >= 2) {
+    initials = words[0].substring(0, 2).toUpperCase();
+  } else if (uid) {
+    initials = uid.substring(uid.length - 2).toUpperCase();
+  }
+
+  const colors = [
+    "bg-blue-600 text-blue-100",
+    "bg-indigo-600 text-indigo-100",
+    "bg-cyan-600 text-cyan-100",
+    "bg-sky-600 text-sky-100",
+    "bg-violet-600 text-violet-100",
+    "bg-teal-600 text-teal-100",
+  ];
+  const charCode = initials.charCodeAt(0) + (initials.charCodeAt(1) || 0);
+  const colorClass = colors[charCode % colors.length];
+
+  return { initials, colorClass };
+}
+
+function getAccountBadge(account: Account) {
+  const rawStatus = String(account.status || "live").toLowerCase();
+  if (rawStatus === "die" || rawStatus === "dead") {
+    return {
+      label: "Die",
+      className: "bg-[#481D27] border border-[#743A45] text-[#FFAAA9]",
+      dot: "bg-[#FF7B7B]",
+    };
+  }
+  if (rawStatus === "checkpoint") {
+    return {
+      label: "Checkpoint",
+      className: "bg-[#4B351E] border border-[#8C5E28] text-[#FFC977]",
+      dot: "bg-[#FFB95C]",
+    };
+  }
+  return {
+    label: "Sống",
+    className: "bg-emerald-950/70 border border-emerald-800/70 text-emerald-400",
+    dot: "bg-emerald-400",
+  };
+}
+
+function getLoginBadge(account: Account) {
+  const status = account.login_status || (account.cookie ? "logged_in" : "not_logged_in");
+  if (status === "failed") {
+    return {
+      label: "Đăng nhập lỗi",
+      className: "bg-[#481D27] border border-[#743A45] text-[#FFAAA9]",
+      dot: "bg-[#FF7B7B]",
+    };
+  }
+  if (status === "logged_in") {
+    return {
+      label: "Đã đăng nhập",
+      className: "bg-emerald-950/70 border border-emerald-800/70 text-emerald-400",
+      dot: "bg-emerald-400",
+    };
+  }
+  return {
+    label: "Chưa đăng nhập",
+    className: "bg-[#252E3E] border border-[#37445A] text-[#AEB6C7]",
+    dot: "bg-[#8992A3]",
+  };
+}
+
 export default function PageCreatorRunnerPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const [searchTerm, setSearchTerm] = useState<string>("");
   const [pageNamesText, setPageNamesText] = useState<string>("");
-  const [delimiter, setDelimiter] = useState<string>("|");
+  const [inputTab, setInputTab] = useState<"paste" | "upload">("paste");
+  const [delimiter, setDelimiter] = useState<string>("auto");
+  const [customDelimiter, setCustomDelimiter] = useState<string>("");
   const [targetAdminUid, setTargetAdminUid] = useState<string>("");
-  const [maxThreads, setMaxThreads] = useState<number>(2);
-  const [delayMin, setDelayMin] = useState<number>(5);
-  const [delayMax, setDelayMax] = useState<number>(15);
+  const [maxThreads, setMaxThreads] = useState<number>(3);
+  const [delayMin, setDelayMin] = useState<number>(120);
+  const [delayMax, setDelayMax] = useState<number>(240);
   const [repeatCount, setRepeatCount] = useState<number>(1);
   const [countryCode, setCountryCode] = useState<string>("+84");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
-  const [geminiModel, setGeminiModel] = useState<string>("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState<string>("gemini-3.8-flash");
+  const [checkingKey, setCheckingKey] = useState<boolean>(false);
+  const [keyStatus, setKeyStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [running, setRunning] = useState<boolean>(false);
-  const [showPreview, setShowPreview] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<"setup" | "running">("setup");
+  const [launchedPages, setLaunchedPages] = useState<CreatePageItem[]>([]);
+  const [taskStartTime, setTaskStartTime] = useState<number>(0);
+  const [isMounted, setIsMounted] = useState<boolean>(false);
+  const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
+  const [refreshingProxy, setRefreshingProxy] = useState<boolean>(false);
+  const [isCustomThreads, setIsCustomThreads] = useState<boolean>(false);
+  const [isCustomRepeat, setIsCustomRepeat] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [uploadedFile, setUploadedFile] = useState<{
+    name: string;
+    size: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tablePreviewRef = useRef<HTMLDivElement>(null);
 
-  const { logs, connected, clearLogs } = useLocalSSE(true);
-
+  // Restore stored inputs from localStorage on client mount
   useEffect(() => {
-    localApi.getAccounts().then(setAccounts).catch(console.error);
+    setIsMounted(true);
+    try {
+      const savedPageNames = localStorage.getItem("pageforge_creator_page_names");
+      if (savedPageNames !== null) setPageNamesText(savedPageNames);
+
+      const savedDelimiter = localStorage.getItem("pageforge_creator_delimiter");
+      if (savedDelimiter) setDelimiter(savedDelimiter);
+
+      const savedCustomDelim = localStorage.getItem("pageforge_creator_custom_delimiter");
+      if (savedCustomDelim) setCustomDelimiter(savedCustomDelim);
+
+      const savedAdminUid = localStorage.getItem("pageforge_creator_admin_uid");
+      if (savedAdminUid) setTargetAdminUid(savedAdminUid);
+
+      const savedPages = localStorage.getItem("pageforge_creator_launched_pages");
+      if (savedPages) {
+        const parsed = JSON.parse(savedPages);
+        if (Array.isArray(parsed) && parsed.length > 0) setLaunchedPages(parsed);
+      }
+
+      const savedStartTime = sessionStorage.getItem("pageforge_creator_start_time");
+      if (savedStartTime) setTaskStartTime(Number(savedStartTime));
+    } catch (e) {
+      console.error("Error restoring creator state from storage:", e);
+    }
   }, []);
 
-  const parsedItems = parsePageLines(pageNamesText, delimiter);
+  // Compute maximum threads allowed (never exceed selected accounts count, hard-capped at 10)
+  const HARD_MAX_THREADS = 10;
+  const maxAllowedThreads = Math.min(
+    HARD_MAX_THREADS,
+    Math.max(1, selectedUids.length || accounts.length || 1)
+  );
 
-  // Build pages[] with round-robin assignment mapping UIDs to parsed items
+  const handleUpdateThreads = (val: number) => {
+    const safe = Math.max(1, Math.min(val, maxAllowedThreads));
+    setMaxThreads(safe);
+    localApi.saveSetting("threads", String(safe)).catch(() => {});
+  };
+
+  const handleUpdateRepeatCount = (val: number) => {
+    const safe = Math.max(1, Math.min(val, 100));
+    setRepeatCount(safe);
+    localApi.saveSetting("repeat_count", String(safe)).catch(() => {});
+  };
+
+  const handleUpdateDelayMin = (val: number) => {
+    const safe = Math.max(1, val);
+    setDelayMin(safe);
+    localApi.saveSetting("delay_min", String(safe)).catch(() => {});
+  };
+
+  const handleUpdateDelayMax = (val: number) => {
+    const safe = Math.max(1, val);
+    setDelayMax(safe);
+    localApi.saveSetting("delay_max", String(safe)).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (selectedUids.length > 0 && maxThreads > selectedUids.length) {
+      handleUpdateThreads(selectedUids.length);
+    }
+  }, [selectedUids.length]);
+
+  // Load accounts, settings, and active engine task status
+  const loadData = async () => {
+    try {
+      const [accs, settings, taskStatus]: [any, any, any] = await Promise.all([
+        localApi.getAccounts(),
+        localApi.getSettings ? localApi.getSettings() : Promise.resolve({}),
+        localApi.getTaskStatus ? localApi.getTaskStatus() : Promise.resolve({ running: false }),
+      ]);
+      setAccounts(accs);
+
+      // Restore selected UIDs from localStorage if saved, else default to all accounts
+      let savedUids: string[] = [];
+      try {
+        const raw = localStorage.getItem("pageforge_creator_selected_uids");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const accUidSet = new Set(accs.map((a: Account) => a.uid));
+            savedUids = parsed.filter((id) => accUidSet.has(id));
+          }
+        }
+      } catch (e) {}
+
+      if (savedUids.length > 0) {
+        setSelectedUids(savedUids);
+      } else {
+        setSelectedUids((prev) => (prev.length === 0 ? accs.map((a: Account) => a.uid) : prev));
+      }
+
+      if (settings) {
+        if (settings["gemini_api_key"]) setGeminiApiKey(settings["gemini_api_key"]);
+        if (settings["gemini_model"]) setGeminiModel(settings["gemini_model"]);
+        if (settings["target_admin_uid"]) {
+          setTargetAdminUid((prev) => prev || settings["target_admin_uid"]);
+        }
+        if (settings["threads"]) {
+          const loadedThreads = Number(settings["threads"]) || 3;
+          setMaxThreads(loadedThreads);
+        }
+        if (settings["repeat_count"]) {
+          const loadedRepeat = Number(settings["repeat_count"]) || 1;
+          setRepeatCount(loadedRepeat);
+        }
+        if (settings["country_code"]) setCountryCode(settings["country_code"]);
+        if (settings["delay_min"]) setDelayMin(Number(settings["delay_min"]) || 120);
+        if (settings["delay_max"]) setDelayMax(Number(settings["delay_max"]) || 240);
+      }
+
+      // Check running tasks state from engine
+      if (taskStatus && taskStatus.running) {
+        setRunning(true);
+        if (taskStatus.pages && taskStatus.pages.length > 0) {
+          setLaunchedPages(taskStatus.pages);
+          try {
+            localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(taskStatus.pages));
+          } catch (e) {}
+        }
+        if (taskStatus.target_admin_uid) {
+          setTargetAdminUid(taskStatus.target_admin_uid);
+        }
+        if (taskStatus.threads) {
+          setMaxThreads(taskStatus.threads);
+        }
+        if (taskStatus.start_time) {
+          setTaskStartTime(taskStatus.start_time);
+          try {
+            sessionStorage.setItem("pageforge_creator_start_time", String(taskStatus.start_time));
+          } catch (e) {}
+        }
+
+        const savedMode = localStorage.getItem("pageforge_creator_view_mode");
+        if (savedMode !== "setup") {
+          setViewMode("running");
+        }
+      } else {
+        setRunning(false);
+        const savedMode = localStorage.getItem("pageforge_creator_view_mode");
+        if (savedMode === "running") {
+          setViewMode("running");
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load initial data:", err);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  // ── Auto-save inputs & options to localStorage ──
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_page_names", pageNamesText);
+    } catch (e) {}
+  }, [pageNamesText, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_selected_uids", JSON.stringify(selectedUids));
+    } catch (e) {}
+  }, [selectedUids, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_delimiter", delimiter);
+    } catch (e) {}
+  }, [delimiter, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_custom_delimiter", customDelimiter);
+    } catch (e) {}
+  }, [customDelimiter, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_admin_uid", targetAdminUid);
+    } catch (e) {}
+  }, [targetAdminUid, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_view_mode", viewMode);
+    } catch (e) {}
+  }, [viewMode, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(launchedPages));
+    } catch (e) {}
+  }, [launchedPages, isMounted]);
+
+  // Filter accounts by search query
+  const filteredAccounts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return accounts;
+    return accounts.filter(
+      (a) =>
+        a.uid.toLowerCase().includes(q) ||
+        (a.profile_name && a.profile_name.toLowerCase().includes(q)) ||
+        (a.proxy && a.proxy.toLowerCase().includes(q))
+    );
+  }, [accounts, searchTerm]);
+
+  // Proxy status computation from real accounts
+  const proxyStats = useMemo(() => {
+    const total = accounts.length;
+    if (total === 0) return { live: 0, total: 0, percent: 100 };
+    const withProxy = accounts.filter((a) => a.proxy && a.proxy.trim().length > 0).length;
+    const percent = Math.round((withProxy / total) * 100);
+    return { live: withProxy, total, percent };
+  }, [accounts]);
+
+  const handleRefreshProxy = async () => {
+    setRefreshingProxy(true);
+    await loadData();
+    setTimeout(() => setRefreshingProxy(false), 500);
+  };
+
+  const detectedDelimiter = useMemo(
+    () => detectDelimiter(pageNamesText),
+    [pageNamesText]
+  );
+
+  const effectiveDelimiter = useMemo(() => {
+    if (delimiter === "auto") {
+      return detectedDelimiter;
+    }
+    if (delimiter === "custom") {
+      return customDelimiter.trim() || "|";
+    }
+    return delimiter;
+  }, [delimiter, detectedDelimiter, customDelimiter]);
+
+  const sepDisplay = useMemo(() => {
+    if (effectiveDelimiter === "\\t" || effectiveDelimiter === "\t") {
+      return "Tab";
+    }
+    return effectiveDelimiter;
+  }, [effectiveDelimiter]);
+
+  const delimiterOptions = useMemo<SelectOption<string>[]>(
+    () => [
+      { value: "auto", label: `⚡ Tự động phát hiện (${sepDisplay})` },
+      { value: "|", label: "| (Dấu gạch đứng)" },
+      { value: ",", label: ", (Dấu phẩy - CSV)" },
+      { value: "\\t", label: "Tab (Ký tự Tab - TSV)" },
+      { value: ";", label: "; (Dấu chấm phẩy)" },
+      { value: "custom", label: "Tùy chỉnh khác..." },
+    ],
+    [sepDisplay]
+  );
+
+  const threadOptions = useMemo<SelectOption<string>[]>(() => {
+    return [
+      { value: "all", label: `⚡ Tối đa theo nick (${maxAllowedThreads} luồng)` },
+      { value: "1", label: "1 luồng (tuần tự)" },
+      { value: "2", label: "2 luồng song song" },
+      { value: "3", label: "3 luồng song song" },
+      { value: "5", label: "5 luồng song song" },
+      { value: "8", label: "8 luồng song song" },
+      { value: "10", label: "10 luồng song song (Tối đa)" },
+      { value: "custom", label: "Tùy chỉnh khác (1 - 10)..." },
+    ].filter(
+      (opt) =>
+        opt.value === "all" ||
+        opt.value === "custom" ||
+        Number(opt.value) <= maxAllowedThreads
+    );
+  }, [maxAllowedThreads]);
+
+  const repeatOptions = useMemo<SelectOption<string>[]>(
+    () => [
+      { value: "1", label: "1 vòng (Mặc định)" },
+      { value: "2", label: "2 vòng lặp" },
+      { value: "3", label: "3 vòng lặp" },
+      { value: "5", label: "5 vòng lặp" },
+      { value: "10", label: "10 vòng lặp" },
+      { value: "custom", label: "Tùy chỉnh khác..." },
+    ],
+    []
+  );
+
+  const countryOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      COUNTRY_LIST.map((c) => ({
+        value: c.code,
+        label: c.label,
+        icon: c.flag,
+      })),
+    []
+  );
+
+  const geminiModelOptions = useMemo<SelectOption<string>[]>(
+    () => [
+      { value: "gemini-3.8-flash", label: "⚡ Gemini 3.8 Flash (Mới nhất)", badge: "Khuyên dùng" },
+      { value: "gemini-3.5-flash", label: "🚀 Gemini 3.5 Flash (Frontier Siêu tốc)" },
+      { value: "gemini-2.5-flash", label: "✨ Gemini 2.5 Flash" },
+      { value: "gemini-2.5-pro", label: "🌟 Gemini 2.5 Pro" },
+    ],
+    []
+  );
+
+  const parsedItems = useMemo(
+    () => parsePageLines(pageNamesText, effectiveDelimiter),
+    [pageNamesText, effectiveDelimiter]
+  );
+
+  // Build pages[] with round-robin mapping to selected UIDs
   const buildPages = (): CreatePageItem[] => {
     if (parsedItems.length === 0 || selectedUids.length === 0) return [];
     return parsedItems.map((item, idx) => ({
@@ -109,45 +707,155 @@ export default function PageCreatorRunnerPage() {
 
   const previewPages = buildPages();
 
-  // Handle CSV/TXT/TSV file upload
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  // Handle template download
+  const handleDownloadTemplate = () => {
+    const content =
+      "Tên Page|SĐT|Email|Địa Chỉ\n" +
+      "Luna Coffee Premium|0988888888|contact@lunacoffee.com|Hoàn Kiếm, Hà Nội\n" +
+      "Nội Thất Hiện Đại SkyHome|0977123456|support@skyhome.vn|Ba Đình, Hà Nội\n" +
+      "Thời Trang Trẻ GenZ|0912345678|sales@genzstyle.com|Quận 1, TP Hồ Chí Minh\n";
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", "template_tao_fanpage.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Process CSV/TXT file content
+  const processFile = (file: File) => {
     if (!file) return;
+    const sizeStr =
+      file.size < 1024 * 1024
+        ? `${(file.size / 1024).toFixed(1)} KB`
+        : `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+    setUploadedFile({ name: file.name, size: sizeStr });
 
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = ev.target?.result as string;
       if (!text) return;
       setPageNamesText(text);
+      setInputTab("paste");
     };
     reader.readAsText(file, "utf-8");
+  };
 
+  // Handle CSV/TXT file upload
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) processFile(file);
+  };
+
+  // Test Gemini API key directly
+  const handleTestGeminiKey = async () => {
+    const key = geminiApiKey.trim();
+    if (!key) {
+      alert("Vui lòng nhập Gemini API Key trước khi kiểm tra!");
+      return;
+    }
+
+    setCheckingKey(true);
+    setKeyStatus("idle");
+    try {
+      const targetModel = geminiModel.trim() || "gemini-3.8-flash";
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${key}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: "Hello, reply with OK" }] }],
+          }),
+        }
+      );
+
+      if (res.ok) {
+        setKeyStatus("valid");
+        await localApi.saveSetting("gemini_api_key", key);
+        alert("✅ Gemini API Key hợp lệ và đã được lưu vào hệ thống!");
+      } else {
+        const errorData = await res.json().catch(() => ({}));
+        setKeyStatus("invalid");
+        alert(
+          `❌ Gemini API Key không hợp lệ: ${
+            errorData?.error?.message || "Kiểm tra lại khóa API của bạn"
+          }`
+        );
+      }
+    } catch (err: any) {
+      setKeyStatus("invalid");
+      alert("❌ Lỗi khi kiểm tra kết nối Gemini API: " + (err.message || "Không thể kết nối"));
+    } finally {
+      setCheckingKey(false);
+    }
+  };
+
+  // Start automation task
   const handleStartTask = async () => {
     if (selectedUids.length === 0) {
-      alert("Vui lòng chọn ít nhất 1 nick Facebook để chạy tạo Page!");
+      alert("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!");
       return;
     }
     if (parsedItems.length === 0) {
-      alert("Vui lòng nhập ít nhất 1 dòng dữ liệu Page!");
+      alert("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!");
       return;
     }
     const adminUid = targetAdminUid.trim();
     if (!adminUid) {
-      alert("Vui lòng nhập UID Admin sẽ nhận quyền Page!");
+      alert("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!");
       return;
     }
 
     const pages = buildPages();
-
+    setLaunchedPages(pages);
     setRunning(true);
+    setViewMode("running");
+    const now = Date.now();
+    setTaskStartTime(now);
+
+    // Clear previous logs on new batch launch as requested
+    clearAllLogs();
+
     try {
-      if (geminiApiKey.trim()) {
-        await localApi.saveSetting("gemini_api_key", geminiApiKey.trim());
-      }
-      await localApi.saveSetting("gemini_model", geminiModel);
+      sessionStorage.removeItem("pageforge_creator_task_list");
+      sessionStorage.setItem("pageforge_creator_start_time", String(now));
+      localStorage.setItem("pageforge_creator_view_mode", "running");
+      localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(pages));
+    } catch (e) {}
+
+    try {
+      // Save settings
+      await Promise.all([
+        geminiApiKey.trim() ? localApi.saveSetting("gemini_api_key", geminiApiKey.trim()) : Promise.resolve(),
+        localApi.saveSetting("gemini_model", geminiModel),
+        localApi.saveSetting("target_admin_uid", adminUid),
+        localApi.saveSetting("threads", String(maxThreads)),
+        localApi.saveSetting("repeat_count", String(repeatCount)),
+        localApi.saveSetting("country_code", countryCode),
+        localApi.saveSetting("delay_min", String(delayMin)),
+        localApi.saveSetting("delay_max", String(delayMax)),
+      ]);
 
       await localApi.startPageCreation({
         pages,
@@ -161,9 +869,14 @@ export default function PageCreatorRunnerPage() {
     } catch (e: any) {
       alert("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"));
       setRunning(false);
+      setViewMode("setup");
+      try {
+        localStorage.setItem("pageforge_creator_view_mode", "setup");
+      } catch (err) {}
     }
   };
 
+  // Stop task
   const handleStopTask = async () => {
     try {
       await localApi.stopPageCreation();
@@ -173,110 +886,287 @@ export default function PageCreatorRunnerPage() {
     }
   };
 
+  const isAllSelected =
+    filteredAccounts.length > 0 &&
+    filteredAccounts.every((a) => selectedUids.includes(a.uid));
+
+  const handleToggleSelectAll = () => {
+    if (isAllSelected) {
+      const filteredUidSet = new Set(filteredAccounts.map((a) => a.uid));
+      setSelectedUids((prev) => prev.filter((id) => !filteredUidSet.has(id)));
+    } else {
+      const newUids = Array.from(new Set([...selectedUids, ...filteredAccounts.map((a) => a.uid)]));
+      setSelectedUids(newUids);
+    }
+  };
+
+  if (viewMode === "running") {
+    return (
+      <CreatorRunningView
+        pages={launchedPages.length > 0 ? launchedPages : buildPages()}
+        accounts={accounts}
+        maxThreads={maxThreads}
+        startTime={taskStartTime}
+        onBackToSetup={() => {
+          setViewMode("setup");
+          try {
+            localStorage.setItem("pageforge_creator_view_mode", "setup");
+          } catch (e) {}
+        }}
+        onStopAll={handleStopTask}
+      />
+    );
+  }
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-6.5rem)]">
-      {/* Left Control Panel */}
-      <div className="lg:col-span-5 bg-[#161b22] border border-[#21262d] rounded-2xl p-5 space-y-5 overflow-y-auto">
+    <div className="space-y-6 pb-28 text-gray-200">
+      {/* ── Top Header Bar ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-extrabold text-white tracking-tight">Cấu Hình Tiến Trình Tạo Page</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Thiết lập luồng chạy, nick Facebook, dữ liệu Page và Target Admin</p>
+          <h1 className="text-2xl font-extrabold text-white tracking-tight">Tạo Fanpage</h1>
+          <p className="text-xs text-gray-400 mt-1">
+            Nhập thông tin và cấu hình để bắt đầu tạo Fanpage tự động hàng loạt
+          </p>
         </div>
 
-        {/* Selected Accounts */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center justify-between">
-            <span>1. Chọn Nick Chạy ({selectedUids.length}/{accounts.length})</span>
-            <button
-              onClick={() =>
-                setSelectedUids(
-                  selectedUids.length === accounts.length ? [] : accounts.map((a) => a.uid)
-                )
-              }
-              className="text-[11px] text-blue-400 hover:underline capitalize"
-            >
-              {selectedUids.length === accounts.length ? "Bỏ Chọn Tất Cả" : "Chọn Tất Cả"}
-            </button>
-          </label>
-          <div className="max-h-36 overflow-y-auto border border-[#30363d] rounded-xl bg-[#0d1117] divide-y divide-[#21262d] p-1">
-            {accounts.length === 0 ? (
-              <div className="p-3 text-center text-gray-500 text-xs">Chưa có nick nào. Hãy import nick ở tab Quản Lý Nick trước.</div>
-            ) : (
-              accounts.map((acc) => (
-                <label
-                  key={acc.uid}
-                  className="flex items-center gap-2 p-2 hover:bg-[#1f242c] rounded-lg cursor-pointer text-xs"
-                >
+        {/* Proxy Status Badge */}
+        <div className="flex items-center gap-3">
+          <div className="bg-[#111927] border border-[#1f2d42] rounded-xl px-4 py-2 flex items-center gap-3 shadow-inner">
+            <ShieldCheck className="w-5 h-5 text-emerald-400" />
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider leading-none">
+                Proxy Status
+              </span>
+              <span className="text-xs font-bold text-emerald-400 font-mono mt-1">
+                {proxyStats.live}/{proxyStats.total} Live ({proxyStats.percent}%)
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefreshProxy}
+            className="p-2.5 bg-[#111927] hover:bg-[#1c293d] border border-[#1f2d42] text-gray-400 hover:text-white rounded-xl transition shadow"
+            title="Làm mới trạng thái tài khoản & Proxy"
+          >
+            <RotateCw className={`w-4 h-4 ${refreshingProxy ? "animate-spin text-blue-400" : ""}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* ── Section 1: Facebook Accounts Selection Table ── */}
+      <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm">
+        {/* Table Card Header */}
+        <div className="p-4 sm:p-5 border-b border-[#1e293b] flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
+              <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M10 7.5C10.6944 7.5 11.2847 7.25694 11.7708 6.77083C12.2569 6.28472 12.5 5.69444 12.5 5C12.5 4.30556 12.2569 3.71528 11.7708 3.22917C11.2847 2.74306 10.6944 2.5 10 2.5C9.30556 2.5 8.71528 2.74306 8.22917 3.22917C7.74306 3.71528 7.5 4.30556 7.5 5C7.5 5.69444 7.74306 6.28472 8.22917 6.77083C8.71528 7.25694 9.30556 7.5 10 7.5ZM5 11.4583C5.625 10.7222 6.375 10.1562 7.25 9.76042C8.125 9.36458 9.04167 9.16667 10 9.16667C10.9583 9.16667 11.875 9.36458 12.75 9.76042C13.625 10.1562 14.375 10.7222 15 11.4583V1.66667H5V11.4583ZM5 13.3333C4.54167 13.3333 4.14931 13.1701 3.82292 12.8438C3.49653 12.5174 3.33333 12.125 3.33333 11.6667V1.66667C3.33333 1.20833 3.49653 0.815972 3.82292 0.489583C4.14931 0.163194 4.54167 0 5 0H15C15.4583 0 15.8507 0.163194 16.1771 0.489583C16.5035 0.815972 16.6667 1.20833 16.6667 1.66667V11.6667C16.6667 12.125 16.5035 12.5174 16.1771 12.8438C15.8507 13.1701 15.4583 13.3333 15 13.3333H5ZM1.66667 16.6667C1.20833 16.6667 0.815972 16.5035 0.489583 16.1771C0.163194 15.8507 0 15.4583 0 15V3.33333H1.66667V15H13.3333V16.6667H1.66667ZM10 5.83333C9.76389 5.83333 9.56597 5.75347 9.40625 5.59375C9.24653 5.43403 9.16667 5.23611 9.16667 5C9.16667 4.76389 9.24653 4.56597 9.40625 4.40625C9.56597 4.24653 9.76389 4.16667 10 4.16667C10.2361 4.16667 10.434 4.24653 10.5938 4.40625C10.7535 4.56597 10.8333 4.76389 10.8333 5C10.8333 5.23611 10.7535 5.43403 10.5938 5.59375C10.434 5.75347 10.2361 5.83333 10 5.83333ZM7.25 11.6667H12.75C12.3472 11.3889 11.9097 11.1806 11.4375 11.0417C10.9653 10.9028 10.4861 10.8333 10 10.8333C9.51389 10.8333 9.03472 10.9028 8.5625 11.0417C8.09028 11.1806 7.65278 11.3889 7.25 11.6667Z" fill="#7BD0FF"/>
+              </svg>
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-white tracking-wide">
+                Tài Khoản Facebook Tạo Page
+              </h2>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Chọn danh sách nick clone/via đủ độ trust để thực thi khởi tạo
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {/* Search Input */}
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-gray-500" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Tìm UID / Tên nick..."
+                className="w-full bg-[#0b111a] border border-[#223147] rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
+              />
+            </div>
+
+            {/* Selected Count Pill */}
+            <div className="px-3 py-1.5 rounded-xl bg-blue-950/70 border border-blue-800/60 text-blue-400 text-xs font-bold whitespace-nowrap flex items-center gap-1.5 shadow-sm">
+              <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+              <span>{selectedUids.length} tài khoản đã chọn</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Table Contents */}
+        <div className="overflow-x-auto max-h-72 divide-y divide-[#1e293b]">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-[#0b111a]/80 sticky top-0 z-10 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-12 text-center">
                   <input
                     type="checkbox"
-                    checked={selectedUids.includes(acc.uid)}
-                    onChange={() =>
-                      setSelectedUids((prev) =>
-                        prev.includes(acc.uid) ? prev.filter((i) => i !== acc.uid) : [...prev, acc.uid]
-                      )
-                    }
-                    className="rounded border-gray-700 text-blue-600 focus:ring-0"
+                    checked={isAllSelected}
+                    onChange={handleToggleSelectAll}
+                    className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-0 cursor-pointer"
                   />
-                  <span className="font-mono text-gray-200 font-bold">{acc.uid}</span>
-                  {acc.profile_name && (
-                    <span className="text-gray-500 text-[10px]">({acc.profile_name})</span>
-                  )}
-                </label>
-              ))
-            )}
-          </div>
-        </div>
+                </th>
+                <th className="py-3 px-3 w-16 text-center">STT</th>
+                <th className="py-3 px-4 w-40">UID FACEBOOK</th>
+                <th className="py-3 px-4">HỌ & TÊN TÀI KHOẢN</th>
+                <th className="py-3 px-4">TRẠNG THÁI KẾT NỐI</th>
+                <th className="py-3 px-4">TRẠNG THÁI TK</th>
+                <th className="py-3 px-4">PROXY</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#182333] text-xs">
+              {filteredAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-gray-500">
+                    Không tìm thấy tài khoản Facebook nào phù hợp. Hãy thêm tài khoản ở mục Quản Lý Nick.
+                  </td>
+                </tr>
+              ) : (
+                filteredAccounts.map((acc, idx) => {
+                  const isChecked = selectedUids.includes(acc.uid);
+                  const avatar = getAvatarInfo(acc.profile_name, acc.uid);
+                  const loginState = getLoginBadge(acc);
+                  const accountState = getAccountBadge(acc);
+                  const displayName = acc.profile_name?.trim() || `Nick ${acc.uid.slice(-4)}`;
 
-        {/* Page Names & Multi-field Data Input */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1">
-              <FileText className="w-3.5 h-3.5 text-purple-400" /> 2. Danh Sách Page & Thông Tin
-            </label>
-            <div className="flex items-center gap-1.5 text-xs text-gray-400">
-              <span className="text-[11px]">Dấu phân cách:</span>
-              <select
-                value={delimiter}
-                onChange={(e) => setDelimiter(e.target.value)}
-                className="bg-[#0d1117] border border-[#30363d] rounded-lg px-2 py-0.5 text-xs text-purple-300 font-mono font-bold focus:outline-none focus:border-purple-500"
-              >
-                <option value="|">| (Gạch đứng Pipe)</option>
-                <option value=",">, (Dấu phẩy)</option>
-                <option value="\t">Tab (Ký tự Tab)</option>
-                <option value=";">; (Chấm phẩy)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="relative">
-            <textarea
-              rows={6}
-              value={pageNamesText}
-              onChange={(e) => setPageNamesText(e.target.value)}
-              placeholder={`Dữ liệu dạng: Name Page | Phone | Email | Address\nVí dụ:\nGlobal Home Living 83 | SĐT: 0937656993 | Gmail: user@gmail.com | Địa chỉ: 78 Tran Hung Dao`}
-              className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl p-3 pr-24 text-xs font-mono text-white focus:outline-none focus:border-purple-500 resize-none"
-            />
-            {/* File upload button overlay */}
-            <div className="absolute top-2 right-2 flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 border border-purple-500/30 text-[10px] font-semibold transition-colors"
-                title="Tải file CSV hoặc TXT chứa danh sách"
-              >
-                <Upload className="w-3 h-3" />
-                <span>Tải File</span>
-              </button>
-              {pageNamesText && (
-                <button
-                  type="button"
-                  onClick={() => setPageNamesText("")}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/40 text-red-300 border border-red-500/30 text-[10px] font-semibold transition-colors"
-                >
-                  <X className="w-3 h-3" />
-                  <span>Xóa</span>
-                </button>
+                  return (
+                    <tr
+                      key={acc.uid}
+                      onClick={() =>
+                        setSelectedUids((prev) =>
+                          prev.includes(acc.uid)
+                            ? prev.filter((id) => id !== acc.uid)
+                            : [...prev, acc.uid]
+                        )
+                      }
+                      className={`cursor-pointer transition-colors ${
+                        isChecked ? "bg-[#162338]/60 hover:bg-[#1a2b45]/70" : "hover:bg-[#141d2c]"
+                      }`}
+                    >
+                      <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() =>
+                            setSelectedUids((prev) =>
+                              prev.includes(acc.uid)
+                                ? prev.filter((id) => id !== acc.uid)
+                                : [...prev, acc.uid]
+                            )
+                          }
+                          className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-0 cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3 px-3 text-center text-gray-400 font-mono">
+                        {String(idx + 1).padStart(2, "0")}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-mono font-bold text-sky-400 hover:underline">
+                          {acc.uid}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[10px] ${avatar.colorClass} shadow-sm`}
+                          >
+                            {avatar.initials}
+                          </div>
+                          <span className="font-medium text-gray-200">
+                            {displayName}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${loginState.className}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${loginState.dot}`} />
+                          {loginState.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${accountState.className}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${accountState.dot}`} />
+                          {accountState.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-gray-400">
+                        {acc.proxy ? (
+                          <span className="truncate max-w-[180px] inline-block" title={acc.proxy}>
+                            {acc.proxy}
+                          </span>
+                        ) : (
+                          <span className="text-gray-600">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ── Section 2: Two Columns Configuration Grid ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+        {/* ── Left Column: Danh Sách Fanpage Cần Tạo ── */}
+        <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl p-5 shadow-xl flex flex-col justify-between space-y-4 h-full">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
+                <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M3.66667 12.8333H7.33333V9.16667H3.66667V12.8333ZM9.16667 12.8333H12.8333V9.16667H9.16667V12.8333ZM3.66667 7.33333H7.33333V3.66667H3.66667V7.33333ZM9.16667 7.33333H12.8333V3.66667H9.16667V7.33333ZM1.83333 16.5C1.32917 16.5 0.897569 16.3205 0.538542 15.9615C0.179514 15.6024 0 15.1708 0 14.6667V1.83333C0 1.32917 0.179514 0.897569 0.538542 0.538542C0.897569 0.179514 1.32917 0 1.83333 0H14.6667C15.1708 0 15.6024 0.179514 15.9615 0.538542C16.3205 0.897569 16.5 1.32917 16.5 1.83333V14.6667C16.5 15.1708 16.3205 15.6024 15.9615 15.9615C15.6024 16.3205 15.1708 16.5 14.6667 16.5H1.83333ZM1.83333 14.6667H14.6667V1.83333H1.83333V14.6667ZM1.83333 1.83333V14.6667V1.83333Z" fill="#7BD0FF"/>
+                </svg>
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-white">Danh Sách Fanpage Cần Tạo</h3>
+                <p className="text-[11px] text-gray-400">
+                  Nạp danh sách từ tệp định dạng .CSV hoặc .TXT hoặc dán thủ công
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1 hover:underline transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Tải template mẫu</span>
+            </button>
+          </div>
+
+          {/* Tab Switcher */}
+          <div className="flex items-center p-1 bg-[#0b111a] border border-[#202e42] rounded-xl text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setInputTab("paste")}
+              className={`flex-1 py-1.5 px-3 rounded-lg transition-all flex items-center justify-center gap-2 ${
+                inputTab === "paste"
+                  ? "bg-[#1d2a3d] text-white shadow-sm"
+                  : "text-gray-400 hover:text-gray-200"
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Dán thủ công</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInputTab("upload")}
+              className={`flex-1 py-1.5 px-3 rounded-lg transition-all flex items-center justify-center gap-2 ${
+                inputTab === "upload"
+                  ? "bg-[#1d2a3d] text-white shadow-sm"
+                  : "text-gray-400 hover:text-gray-200"
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Tải tệp lên (.CSV/.TXT)</span>
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -285,218 +1175,792 @@ export default function PageCreatorRunnerPage() {
               className="hidden"
             />
           </div>
-          {parsedItems.length > 0 && (
-            <div className="text-[11px] text-purple-300 bg-purple-950/20 border border-purple-800/30 rounded-lg px-3 py-1.5 flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Đã bóc tách <strong>{parsedItems.length}</strong> dòng (Page | Phone | Email | Address)</span>
+
+          {/* Middle Content Container with fixed total height to eliminate jumping */}
+          <div className="h-[290px] flex flex-col justify-between overflow-hidden">
+            {inputTab === "paste" ? (
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className="h-full flex flex-col justify-between"
+              >
+                {/* Format Header */}
+                <div className="text-[11px] font-bold tracking-wider flex items-center gap-3 shrink-0 h-[18px]">
+                  <span className="text-[#C1C6D6]">ĐỊNH DẠNG:</span>
+                  <span className="text-[#7BD0FF] font-mono flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap">
+                    <span>TÊN PAGE</span>
+                    <span className="text-amber-300 font-bold bg-amber-400/10 px-1 py-0.5 rounded border border-amber-400/30 text-[10px]">
+                      {sepDisplay}
+                    </span>
+                    <span>SĐT</span>
+                    <span className="text-amber-300 font-bold bg-amber-400/10 px-1 py-0.5 rounded border border-amber-400/30 text-[10px]">
+                      {sepDisplay}
+                    </span>
+                    <span>EMAIL</span>
+                    <span className="text-amber-300 font-bold bg-amber-400/10 px-1 py-0.5 rounded border border-amber-400/30 text-[10px]">
+                      {sepDisplay}
+                    </span>
+                    <span>ĐỊA CHỈ</span>
+                  </span>
+                </div>
+
+                {/* Textarea Input */}
+                <div className="relative">
+                  <textarea
+                    value={pageNamesText}
+                    onChange={(e) => setPageNamesText(e.target.value)}
+                    placeholder={`VD: Luna Coffee Premium | 0988888888 | abc@gmail.com | Hoàn Kiếm, Hà Nội\nVD: Thời Trang Nữ Cao Cấp | 0912345678 | shop@gmail.com | Cầu Giấy, Hà Nội`}
+                    className={`w-full bg-[#0b111a] border border-[#223147] rounded-xl p-3.5 text-xs font-mono text-gray-200 placeholder-gray-600 focus:outline-none focus:border-blue-500 leading-relaxed resize-none transition ${
+                      uploadedFile ? "h-[190px]" : "h-[258px]"
+                    }`}
+                  />
+                </div>
+
+                {/* Uploaded File Card (below textarea as shown in user screenshot) */}
+                {uploadedFile && (
+                  <div className="w-full rounded-[16px] bg-[#141b27] border border-white/[0.06] p-3 flex items-center justify-between shadow-lg transition-all animate-in fade-in slide-in-from-top-1 shrink-0">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-10 h-10 rounded-[12px] bg-[#1E2533] flex items-center justify-center shrink-0 shadow-inner">
+                        <FileText className="w-5 h-5 text-[#7BD0FF]" />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-bold text-white truncate" title={uploadedFile.name}>
+                          {uploadedFile.name}
+                        </p>
+                        <p className="text-[11px] text-[#8B90A0] mt-0.5 font-medium">
+                          Kích thước: {uploadedFile.size} · Cập nhật: Vừa xong
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setUploadedFile(null)}
+                      className="w-8 h-8 rounded-lg bg-white/[0.04] hover:bg-red-500/20 text-gray-400 hover:text-red-400 flex items-center justify-center transition shrink-0 ml-2"
+                      title="Gỡ tệp"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <UploadDropzoneSvg
+                  onClick={() => fileInputRef.current?.click()}
+                  isDragging={isDragging}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Controls inside card */}
+          <div className="space-y-3 pt-1">
+            {/* Row 1: Delimiter Custom Dropdown */}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-gray-400 text-xs shrink-0">Ký tự phân cách:</span>
+              <div className="w-56">
+                <CustomSelect
+                  value={delimiter}
+                  onChange={(val) => setDelimiter(val)}
+                  options={delimiterOptions}
+                  buttonClassName="!h-[32px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner text-sky-300 font-semibold"
+                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl !min-w-[240px]"
+                  size="sm"
+                />
+              </div>
+
+              {/* Custom Delimiter Text Input */}
+              {delimiter === "custom" && (
+                <div className="flex items-center gap-1.5 animate-in fade-in duration-150">
+                  <input
+                    type="text"
+                    value={customDelimiter}
+                    onChange={(e) => setCustomDelimiter(e.target.value)}
+                    placeholder="Ký tự"
+                    maxLength={6}
+                    className="w-20 h-[32px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
+                    title="Nhập ký tự phân cách tùy chỉnh (VD: -, ~, /, :::)"
+                    autoFocus
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Row 2: Action buttons stacked on a new line */}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (pageNamesText.trim() || uploadedFile) {
+                    setPageNamesText("");
+                    setUploadedFile(null);
+                  }
+                }}
+                disabled={!pageNamesText.trim() && !uploadedFile}
+                className="h-[28px] w-[90px] rounded-[8px] bg-[#1A202B] hover:bg-[#232c3b] border border-white/[0.04] text-[#C1C6D6] hover:text-white text-xs font-medium flex items-center justify-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <svg className="w-3.5 h-3.5 text-[#C1C6D6] shrink-0" viewBox="7.5 9 13.5 10" fill="none">
+                  <path
+                    d="M16.125 17.9062V16.6562H18.625V17.9062H16.125ZM16.125 12.9062V11.6562H20.5V12.9062H16.125ZM16.125 15.4062V14.1562H19.875V15.4062H16.125ZM8.625 11.6562H8V10.4062H10.5V9.46875H13V10.4062H15.5V11.6562H14.875V17.2812C14.875 17.625 14.7526 17.9193 14.5078 18.1641C14.263 18.4089 13.9688 18.5312 13.625 18.5312H9.875C9.53125 18.5312 9.23698 18.4089 8.99219 18.1641C8.7474 17.9193 8.625 17.625 8.625 17.2812V11.6562ZM9.875 11.6562V17.2812H13.625V11.6562H9.875ZM9.875 11.6562V17.2812V11.6562Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <span>Xóa trắng</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  tablePreviewRef.current?.scrollIntoView({ behavior: "smooth" });
+                }}
+                disabled={parsedItems.length === 0}
+                className="h-[28px] px-3.5 rounded-[8px] bg-[#14233D]/60 hover:bg-[#1E3A66]/70 text-[#7BD0FF] border border-[#1E3A66]/80 text-xs font-medium flex items-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#7BD0FF]" />
+                <span>Xem chi tiết dữ liệu</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Right Column: Thiết Lập Job Tự Động ── */}
+        <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl p-5 shadow-xl flex flex-col justify-between space-y-4 h-full">
+          <div className="space-y-4 flex-1 flex flex-col justify-between">
+            {/* Header */}
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
+                <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M7.33333 16.5V11H9.16667V12.8333H16.5V14.6667H9.16667V16.5H7.33333ZM0 14.6667V12.8333H5.5V14.6667H0ZM3.66667 11V9.16667H0V7.33333H3.66667V5.5H5.5V11H3.66667ZM7.33333 9.16667V7.33333H16.5V9.16667H7.33333ZM11 5.5V0H12.8333V1.83333H16.5V3.66667H12.8333V5.5H11ZM0 3.66667V1.83333H9.16667V3.66667H0Z" fill="#7BD0FF"/>
+                </svg>
+              </div>
+              <h3 className="text-base font-bold text-white tracking-wide">Thiết Lập Job Tự Động</h3>
+            </div>
+
+            {/* Field 1: Facebook UID nhận quyền Admin */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-gray-200">
+                Facebook UID nhận quyền Admin
+              </label>
+              <div className="relative">
+                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </div>
+                <input
+                  type="text"
+                  value={targetAdminUid}
+                  onChange={(e) => setTargetAdminUid(e.target.value)}
+                  placeholder="200018944129"
+                  className="w-full bg-[#0b111a] border border-[#223147] rounded-xl pl-9 pr-3.5 py-2 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 transition shadow-inner"
+                />
+              </div>
+              <p className="text-[11px] text-emerald-400/90 flex items-center gap-1.5 mt-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Nick sẽ tự động nhận quyền Full Control (Owner) ngay sau khi tạo xong.</span>
+              </p>
+            </div>
+
+            {/* Row 2: Grid 2 cols - Số luồng chạy & Số vòng lặp */}
+            <div className="grid grid-cols-2 gap-4">
+              {/* Số luồng chạy */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-200">Số luồng chạy</label>
+                  <span className="text-[10px] text-gray-400 font-medium">
+                    Tối đa: <span className="text-sky-400 font-bold font-mono">{maxAllowedThreads} luồng (Trần 10)</span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <div className="flex-1 min-w-0">
+                    <CustomSelect
+                      value={isCustomThreads ? "custom" : String(maxThreads)}
+                      onChange={(val) => {
+                        if (val === "all") {
+                          setIsCustomThreads(false);
+                          handleUpdateThreads(maxAllowedThreads);
+                        } else if (val === "custom") {
+                          setIsCustomThreads(true);
+                        } else {
+                          setIsCustomThreads(false);
+                          handleUpdateThreads(Number(val));
+                        }
+                      }}
+                      options={threadOptions}
+                      buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-bold text-sky-300"
+                      dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl"
+                      size="sm"
+                    />
+                  </div>
+
+                  {isCustomThreads && (
+                    <div className="w-20 shrink-0 animate-in fade-in duration-150">
+                      <input
+                        type="number"
+                        min={1}
+                        max={maxAllowedThreads}
+                        value={maxThreads || ""}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          handleUpdateThreads(val > maxAllowedThreads ? maxAllowedThreads : val);
+                        }}
+                        placeholder="1-10"
+                        title={`Nhập từ 1 đến ${maxAllowedThreads} luồng`}
+                        className="w-full h-[38px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono font-bold text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Số vòng lặp */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-200">Số vòng lặp</label>
+                  <span className="text-[10px] text-gray-400 font-medium">Tối đa: 100</span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <div className="flex-1 min-w-0">
+                    <CustomSelect
+                      value={isCustomRepeat ? "custom" : String(repeatCount)}
+                      onChange={(val) => {
+                        if (val === "custom") {
+                          setIsCustomRepeat(true);
+                        } else {
+                          setIsCustomRepeat(false);
+                          handleUpdateRepeatCount(Number(val));
+                        }
+                      }}
+                      options={repeatOptions}
+                      buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-bold text-sky-300"
+                      dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl"
+                      size="sm"
+                    />
+                  </div>
+
+                  {isCustomRepeat && (
+                    <div className="w-16 shrink-0 animate-in fade-in duration-150">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repeatCount || ""}
+                        onChange={(e) => handleUpdateRepeatCount(Number(e.target.value))}
+                        placeholder="Số"
+                        className="w-full h-[38px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono font-bold text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Target Admin UID */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1">
-            <Users className="w-3.5 h-3.5 text-blue-400" /> 3. UID Admin Nhận Quyền Page
-          </label>
-          <input
-            type="text"
-            value={targetAdminUid}
-            onChange={(e) => setTargetAdminUid(e.target.value)}
-            placeholder="Nhập UID nick sẽ được cấp quyền Admin tất cả Page tạo ra..."
-            className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl px-3 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-blue-500"
-          />
-        </div>
+            {/* Row 3: Độ trễ mỗi lần tạo Page (Delay Random) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-gray-200">
+                  Độ trễ mỗi lần tạo Page (Delay Random)
+                </label>
+                <span className="text-[10px] text-sky-400 font-medium flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3 text-sky-400 shrink-0" />
+                  <span>Chuẩn an toàn: 120s - 240s (2 - 4 phút)</span>
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex items-center justify-between bg-[#0b111a] border border-[#223147] rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition shadow-inner">
+                  <span className="text-xs text-gray-400 font-medium shrink-0 mr-2">Min:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={600}
+                    value={delayMin || ""}
+                    onChange={(e) => handleUpdateDelayMin(Number(e.target.value))}
+                    className="w-full bg-transparent text-center font-mono text-xs font-bold text-white focus:outline-none"
+                  />
+                  <span className="text-xs text-gray-400 font-medium ml-2 shrink-0">giây</span>
+                </div>
 
-        {/* Gemini API Key & Model Selection */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center justify-between">
-            <span className="flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" /> 4. Cấu Hình Gemini AI
+                <div className="flex items-center justify-between bg-[#0b111a] border border-[#223147] rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition shadow-inner">
+                  <span className="text-xs text-gray-400 font-medium shrink-0 mr-2">Max:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1200}
+                    value={delayMax || ""}
+                    onChange={(e) => handleUpdateDelayMax(Number(e.target.value))}
+                    className="w-full bg-transparent text-center font-mono text-xs font-bold text-white focus:outline-none"
+                  />
+                  <span className="text-xs text-gray-400 font-medium ml-2 shrink-0">giây</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 4: Grid 2 cols - Mã Quốc Gia & Cấu hình Gemini AI */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-200">Mã Quốc Gia</label>
+                <CustomSelect
+                  value={countryCode}
+                  onChange={(val) => setCountryCode(val)}
+                  options={countryOptions}
+                  buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-medium text-white"
+                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl !min-w-[240px]"
+                  size="sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-200">Cấu hình Gemini AI</label>
+                <CustomSelect
+                  value={geminiModel}
+                  onChange={(val) => setGeminiModel(val)}
+                  options={geminiModelOptions}
+                  buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-medium text-white"
+                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl !min-w-[260px]"
+                  size="sm"
+                />
+              </div>
+            </div>
+
+            {/* Row 5: Gemini API Key container box */}
+            <div className="bg-[#0b111a]/70 border border-[#1f2f45] rounded-xl p-3.5 space-y-2">
+              <label className="text-xs font-bold text-gray-200 block">Gemini API Key</label>
+              <div className="flex items-center gap-2.5">
+                <div className="relative flex-1">
+                  <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none">
+                    <Key className="w-3.5 h-3.5" />
+                  </div>
+                  <input
+                    type="password"
+                    value={geminiApiKey}
+                    onChange={(e) => {
+                      setGeminiApiKey(e.target.value);
+                      setKeyStatus("idle");
+                    }}
+                    placeholder="AIzaSy... (Nhập API Key cá nhân)"
+                    className="w-full bg-[#070b12] border border-[#1e2d42] rounded-xl pl-9 pr-8 py-2 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 shadow-inner"
+                  />
+                  {keyStatus === "valid" && (
+                    <Check className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  {keyStatus === "invalid" && (
+                    <AlertCircle className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-red-400" />
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleTestGeminiKey}
+                  disabled={checkingKey}
+                  className="h-[36px] px-3.5 rounded-xl bg-[#14233D]/80 hover:bg-[#1E3A66] border border-[#1E3A66] text-[#7BD0FF] hover:text-white text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap shadow-sm"
+                >
+                  {checkingKey ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7BD0FF]" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#7BD0FF]" />
+                  )}
+                  <span>Kiểm tra Key</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Row 6: Security Notice Card */}
+            <div className="w-full rounded-xl bg-[#091526]/80 border border-[#142b47] p-3 flex items-center gap-3 shadow-inner">
+              <Shield className="w-5 h-5 text-sky-400 shrink-0" />
+              <p className="text-[11px] text-gray-300 leading-relaxed font-normal">
+                Hệ thống áp dụng cơ chế phân tán Fingerprint và Canvas Spoofing tránh thuật toán quét spam của Meta.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Section 3: Bảng Xem Chi Tiết Danh Sách Fanpage Cần Tạo ── */}
+      <div
+        ref={tablePreviewRef}
+        className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm scroll-mt-6"
+      >
+        {/* Table Card Header */}
+        <div className="p-4 sm:p-5 border-b border-[#1e293b] flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
+              <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M3.66667 12.8333H7.33333V9.16667H3.66667V12.8333ZM9.16667 12.8333H12.8333V9.16667H9.16667V12.8333ZM3.66667 7.33333H7.33333V3.66667H3.66667V7.33333ZM9.16667 7.33333H12.8333V3.66667H9.16667V7.33333ZM1.83333 16.5C1.32917 16.5 0.897569 16.3205 0.538542 15.9615C0.179514 15.6024 0 15.1708 0 14.6667V1.83333C0 1.32917 0.179514 0.897569 0.538542 0.538542C0.897569 0.179514 1.32917 0 1.83333 0H14.6667C15.1708 0 15.6024 0.179514 15.9615 0.538542C16.3205 0.897569 16.5 1.32917 16.5 1.83333V14.6667C16.5 15.1708 16.3205 15.6024 15.9615 15.9615C15.6024 16.3205 15.1708 16.5 14.6667 16.5H1.83333ZM1.83333 14.6667H14.6667V1.83333H1.83333V14.6667ZM1.83333 1.83333V14.6667V1.83333Z" fill="#7BD0FF"/>
+              </svg>
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white tracking-wide">
+                Chi Tiết Danh Sách Fanpage Cần Tạo
+              </h2>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Kiểm tra thông tin dữ liệu phân bổ tài khoản & định dạng Fanpage trước khi khởi chạy job
+              </p>
+            </div>
+          </div>
+
+          {/* Quick Badges */}
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF]">
+              {parsedItems.length} Fanpage
             </span>
-            <span className="text-[10px] text-amber-400/80">Chọn Model Gemini</span>
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <div className="sm:col-span-7">
-              <input
-                type="password"
-                value={geminiApiKey}
-                onChange={(e) => setGeminiApiKey(e.target.value)}
-                placeholder="Gemini API Key (AIzaSy...)"
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div className="sm:col-span-5">
-              <select
-                value={geminiModel}
-                onChange={(e) => setGeminiModel(e.target.value)}
-                className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl px-2 py-2 text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-500"
-              >
-                <option value="gemini-3.8-flash">🔥 gemini-3.8-flash (Mới nhất & Đỉnh cao sáng tạo)</option>
-                <option value="gemini-3.5-flash">✨ gemini-3.5-flash (Thế hệ 3.5 cực nhanh)</option>
-                <option value="gemini-2.5-flash">⚡ gemini-2.5-flash (Khuyên dùng - Nhanh & Ổn định)</option>
-                <option value="gemini-2.5-flash-lite">🚀 gemini-2.5-flash-lite (Siêu tốc & Tiết kiệm)</option>
-                <option value="gemini-2.5-pro">💎 gemini-2.5-pro (Nội dung chuyên sâu)</option>
-                <option value="gemini-flash-latest">🤖 gemini-flash-latest (Bản Flash mới nhất)</option>
-              </select>
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/70 border border-emerald-800/70 text-emerald-400">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              {parsedItems.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
+            </span>
+            {parsedItems.filter((i) => !validatePageItem(i).isValid).length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#2C191E] border border-[#63222B] text-[#FF6370]">
+                <AlertCircle className="w-3.5 h-3.5 text-[#FF6370]" />
+                {parsedItems.filter((i) => !validatePageItem(i).isValid).length} Lỗi
+              </span>
+            )}
           </div>
         </div>
 
-        {/* Multi-thread count */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1">
-              <Sliders className="w-3.5 h-3.5 text-emerald-400" /> 5. Số Luồng Song Song
-            </label>
-            <span className="text-xs font-bold text-emerald-400 font-mono">{maxThreads} Luồng</span>
-          </div>
-          <input
-            type="range"
-            min={1}
-            max={10}
-            value={maxThreads}
-            onChange={(e) => setMaxThreads(Number(e.target.value))}
-            className="w-full accent-blue-600"
-          />
-        </div>
-
-        {/* Random Delay, Loop Count & Country Code Settings */}
-        <div className="grid grid-cols-3 gap-2.5 pt-1">
-          <div className="space-y-1.5 bg-[#0d1117] p-2 rounded-xl border border-[#30363d]">
-            <label className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1">
-              <Clock className="w-3 h-3 text-cyan-400" /> Delay (s)
-            </label>
-            <div className="flex items-center gap-1">
-              <input
-                type="number"
-                min={1}
-                max={300}
-                value={delayMin}
-                onChange={(e) => setDelayMin(Math.max(1, Number(e.target.value)))}
-                className="w-full bg-[#161b22] border border-[#30363d] rounded-lg px-1.5 py-1 text-xs text-cyan-300 font-mono text-center focus:outline-none focus:border-cyan-500"
-                placeholder="Min"
-              />
-              <span className="text-gray-500 text-xs">-</span>
-              <input
-                type="number"
-                min={1}
-                max={300}
-                value={delayMax}
-                onChange={(e) => setDelayMax(Math.max(1, Number(e.target.value)))}
-                className="w-full bg-[#161b22] border border-[#30363d] rounded-lg px-1.5 py-1 text-xs text-cyan-300 font-mono text-center focus:outline-none focus:border-cyan-500"
-                placeholder="Max"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5 bg-[#0d1117] p-2 rounded-xl border border-[#30363d]">
-            <label className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1">
-              <RotateCw className="w-3 h-3 text-amber-400" /> Số Lặp
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={100}
-              value={repeatCount}
-              onChange={(e) => setRepeatCount(Math.max(1, Number(e.target.value)))}
-              className="w-full bg-[#161b22] border border-[#30363d] rounded-lg px-2 py-1 text-xs text-amber-300 font-mono text-center focus:outline-none focus:border-amber-500"
-              placeholder="1"
-            />
-          </div>
-
-          <div className="space-y-1.5 bg-[#0d1117] p-2 rounded-xl border border-[#30363d]">
-            <label className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1">
-              <Globe className="w-3 h-3 text-emerald-400" /> Mã Quốc Gia
-            </label>
-            <select
-              value={countryCode}
-              onChange={(e) => setCountryCode(e.target.value)}
-              className="w-full bg-[#161b22] border border-[#30363d] rounded-lg px-1 py-1 text-xs text-emerald-300 font-mono text-center font-bold focus:outline-none focus:border-emerald-500"
-            >
-              <option value="+84">🇻🇳 +84 (Việt Nam)</option>
-              <option value="+1">🇺🇸 +1 (Mỹ/US)</option>
-              <option value="+63">🇵🇭 +63 (Philippines)</option>
-              <option value="+62">🇮🇩 +62 (Indonesia)</option>
-              <option value="+66">🇹🇭 +66 (Thái Lan)</option>
-              <option value="+81">🇯🇵 +81 (Nhật Bản)</option>
-              <option value="+82">🇰🇷 +82 (Hàn Quốc)</option>
-              <option value="+44">🇬🇧 +44 (Anh Quốc)</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Preview Button */}
-        {previewPages.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowPreview(!showPreview)}
-            className="w-full py-2 rounded-xl bg-[#0d1117] hover:bg-[#1f242c] border border-[#30363d] text-xs text-gray-300 font-semibold flex items-center justify-center gap-2 transition-colors"
-          >
-            <Eye className="w-3.5 h-3.5 text-purple-400" />
-            <span>{showPreview ? "Ẩn" : "Xem"} Preview Chi Tiết Dữ Liệu ({previewPages.length} Page)</span>
-          </button>
-        )}
-
-        {/* Preview Table */}
-        {showPreview && previewPages.length > 0 && (
-          <div className="border border-[#30363d] rounded-xl overflow-x-auto bg-[#0d1117] max-h-56">
-            <table className="w-full text-[11px]">
-              <thead className="bg-[#161b22] text-gray-400 border-b border-[#21262d] sticky top-0">
+        {/* Table Content */}
+        <div className="overflow-x-auto custom-scrollbar">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#0c121d] border-b border-[#1e293b]">
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-14">
+                  STT
+                </th>
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-36">
+                  UID
+                </th>
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px]">
+                  TÊN PAGE
+                </th>
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-36">
+                  SỐ ĐIỆN THOẠI
+                </th>
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-48">
+                  EMAIL
+                </th>
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px]">
+                  ĐỊA CHỈ
+                </th>
+                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-28">
+                  TRẠNG THÁI
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1b2638]/40">
+              {parsedItems.length === 0 ? (
                 <tr>
-                  <th className="px-3 py-2 text-left">#</th>
-                  <th className="px-3 py-2 text-left">Nick (UID)</th>
-                  <th className="px-3 py-2 text-left">Tên Page</th>
-                  <th className="px-3 py-2 text-left">SĐT</th>
-                  <th className="px-3 py-2 text-left">Email</th>
-                  <th className="px-3 py-2 text-left">Địa Chỉ</th>
+                  <td colSpan={7} className="py-12 text-center text-gray-500 text-xs">
+                    Chưa có dữ liệu Fanpage. Hãy nhập danh sách ở khung bên trên hoặc tải tệp .CSV / .TXT để xem chi tiết tại đây.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-[#21262d]">
-                {previewPages.map((p, idx) => (
-                  <tr key={idx} className="hover:bg-[#1f242c]">
-                    <td className="px-3 py-1.5 text-gray-500 font-mono">{idx + 1}</td>
-                    <td className="px-3 py-1.5 text-gray-200 font-mono font-bold">{p.uid}</td>
-                    <td className="px-3 py-1.5 text-purple-300 font-semibold">{p.page_name}</td>
-                    <td className="px-3 py-1.5 text-emerald-400 font-mono">{p.phone || "-"}</td>
-                    <td className="px-3 py-1.5 text-blue-400">{p.email || "-"}</td>
-                    <td className="px-3 py-1.5 text-amber-300 truncate max-w-[120px]" title={p.address}>{p.address || "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              ) : (
+                parsedItems.map((item, idx) => {
+                  const assignedUid =
+                    selectedUids.length > 0
+                      ? selectedUids[idx % selectedUids.length]
+                      : accounts[idx % accounts.length]?.uid || targetAdminUid || "-";
 
-        {/* Action Buttons: Start / Stop */}
-        <div className="flex gap-3">
-          <button
-            onClick={handleStartTask}
-            disabled={running}
-            className="flex-1 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-sm shadow-xl shadow-blue-600/30 transition-all disabled:opacity-40 flex items-center justify-center gap-2"
-          >
-            <Play className="w-4 h-4 fill-white" />
-            <span>{running ? "ĐANG CHẠY..." : "BẮT ĐẦU TẠO PAGE"}</span>
-          </button>
+                  const {
+                    isValid,
+                    errors,
+                    isPhoneMissing,
+                    isPhoneInvalid,
+                    isEmailInvalid,
+                  } = validatePageItem(item);
 
-          {running && (
-            <button
-              onClick={handleStopTask}
-              className="py-3.5 px-5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-sm shadow-xl shadow-red-600/40 transition-all flex items-center justify-center gap-2 animate-pulse"
-              title="Dừng khẩn cấp toàn bộ tiến trình"
-            >
-              <Square className="w-4 h-4 fill-white" />
-              <span>DỪNG (STOP)</span>
-            </button>
-          )}
+                  return (
+                    <tr
+                      key={idx}
+                      className="border-b border-[#1b2638]/60 hover:bg-[#141d2c]/80 transition text-xs"
+                    >
+                      {/* STT */}
+                      <td className="py-3.5 px-4 font-mono text-gray-400">
+                        {String(idx + 1).padStart(2, "0")}
+                      </td>
+
+                      {/* UID */}
+                      <td className="py-3.5 px-4 font-mono font-medium text-[#7BD0FF]">
+                        {assignedUid}
+                      </td>
+
+                      {/* TÊN PAGE */}
+                      <td className="py-3.5 px-4 font-medium text-white">
+                        {item.page_name ? (
+                          item.page_name
+                        ) : (
+                          <span className="text-red-400 italic font-semibold">(Thiếu tên Fanpage)</span>
+                        )}
+                      </td>
+
+                      {/* SỐ ĐIỆN THOẠI */}
+                      <td className="py-3.5 px-4 font-mono">
+                        {isPhoneMissing ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] text-[11px] font-medium bg-[#2C2123] border border-[#52292E] text-[#FF8585]">
+                            <AlertCircle className="w-3 h-3 text-[#FF8585]" />
+                            Thiếu SĐT
+                          </span>
+                        ) : isPhoneInvalid ? (
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] text-[11px] font-medium bg-[#2C2123] border border-[#52292E] text-[#FF8585]"
+                            title="Số điện thoại cần từ 8-15 chữ số"
+                          >
+                            <AlertCircle className="w-3 h-3 text-[#FF8585]" />
+                            {item.phone}
+                          </span>
+                        ) : (
+                          <span className="text-gray-300">{item.phone}</span>
+                        )}
+                      </td>
+
+                      {/* EMAIL */}
+                      <td className="py-3.5 px-4 font-mono">
+                        {isEmailInvalid ? (
+                          <span
+                            className="inline-flex items-center gap-1 text-[#FF8585]"
+                            title="Email không đúng định dạng (thiếu @ hoặc domain)"
+                          >
+                            <AlertCircle className="w-3 h-3 text-[#FF8585] shrink-0" />
+                            <span className="underline decoration-dotted">{item.email}</span>
+                          </span>
+                        ) : (
+                          <span className="text-gray-300">
+                            {item.email || <span className="text-gray-600">-</span>}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* ĐỊA CHỈ */}
+                      <td className="py-3.5 px-4 text-gray-300">
+                        {item.address || <span className="text-gray-600">-</span>}
+                      </td>
+
+                      {/* TRẠNG THÁI */}
+                      <td className="py-3.5 px-4">
+                        {isValid ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0D2824] border border-[#135446] text-[#4EDEA3]">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#4EDEA3]" />
+                            Hợp lệ
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#2C191E] border border-[#63222B] text-[#FF6370] cursor-help"
+                            title={errors.join(" • ")}
+                          >
+                            <AlertCircle className="w-3.5 h-3.5 text-[#FF6370]" />
+                            Lỗi
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      {/* Right Terminal Window */}
-      <div className="lg:col-span-7 h-full">
-        <RealtimeTerminal logs={logs} connected={connected} onClear={clearLogs} />
-      </div>
+      {/* ── Fixed Bottom Summary & Action Bar ── */}
+      <footer className="fixed bottom-0 left-0 md:left-[256px] right-0 z-30 h-[73px] bg-[#0E131F]/95 backdrop-blur-md border-t border-[#1e293b]/70 px-4 flex items-center justify-center shadow-2xl">
+        <div className="w-full max-w-[850px] lg:max-w-7xl h-[60px] bg-[#161C27]/95 backdrop-blur-md rounded-xl border border-white/[0.06] shadow-[0_8px_10px_rgba(0,0,0,0.25),0_20px_25px_rgba(0,0,0,0.25)] px-6 flex items-center justify-between gap-4">
+          {/* Left Stats Indicator */}
+          <div className="flex flex-wrap items-center gap-3.5 text-[13px]">
+            {/* Account Count */}
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[#4EDEA3] shrink-0" />
+              <span className="text-white font-medium whitespace-nowrap">
+                {selectedUids.length} Account
+              </span>
+            </div>
+
+            {/* Divider */}
+            <div className="w-[1.2px] h-[13px] bg-[#8B90A0] shrink-0 opacity-70" />
+
+            {/* Fanpage Count */}
+            <div className="flex items-center gap-2">
+              <svg className="w-3.5 h-3.5 text-[#7BD0FF] shrink-0" viewBox="0 0 12 12" fill="none">
+                <path
+                  d="M1.333 12C0.967 12 0.653 11.869 0.392 11.608C0.131 11.347 0 11.033 0 10.667V1.333C0 0.967 0.131 0.653 0.392 0.392C0.653 0.131 0.967 0 1.333 0H10.667C11.033 0 11.347 0.131 11.608 0.392C11.869 0.653 12 0.967 12 1.333V10.667C12 11.033 11.869 11.347 11.608 11.608C11.347 11.869 11.033 12 10.667 12H1.333ZM1.333 10.667H10.667V1.333H1.333V10.667ZM4.05 8.833L6 7.65L7.95 8.833L7.433 6.617L9.167 5.117L6.883 4.933L6 2.833L5.117 4.933L2.833 5.117L4.567 6.617L4.05 8.833Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span className="text-white font-medium whitespace-nowrap">
+                {parsedItems.length} Fanpage
+              </span>
+            </div>
+
+            {/* Divider */}
+            <div className="w-[1.2px] h-[13px] bg-[#8B90A0] shrink-0 opacity-70" />
+
+            {/* Threads */}
+            <div className="flex items-center gap-2">
+              <svg className="w-3.5 h-3.5 text-[#7BD0FF] shrink-0" viewBox="0 0 14 12" fill="none">
+                <path
+                  d="M1.333 12C0.967 12 0.653 11.869 0.392 11.608C0.131 11.347 0 11.033 0 10.667V6H1.333V10.667H7.333V12H1.333ZM4 9.333C3.633 9.333 3.32 9.203 3.058 8.942C2.797 8.681 2.667 8.367 2.667 8V3.333H4V8H10V9.333H4ZM6.667 6.667C6.3 6.667 5.986 6.536 5.725 6.275C5.464 6.014 5.333 5.7 5.333 5.333V1.333C5.333 0.967 5.464 0.653 5.725 0.392C5.986 0.131 6.3 0 6.667 0H12C12.367 0 12.681 0.131 12.942 0.392C13.203 0.653 13.333 0.967 13.333 1.333V5.333C13.333 5.7 13.203 6.014 12.942 6.275C12.681 6.536 12.367 6.667 12 6.667H6.667ZM6.667 5.333H12V2.667H6.667V5.333Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span className="text-[#C1C6D6] font-medium whitespace-nowrap">Đồng thời:</span>
+              <span className="text-white font-medium whitespace-nowrap">{maxThreads} Luồng</span>
+            </div>
+
+            {repeatCount > 1 && (
+              <>
+                <div className="w-[1.2px] h-[13px] bg-[#8B90A0] shrink-0 opacity-70" />
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#C1C6D6] font-medium whitespace-nowrap">Lặp:</span>
+                  <span className="text-amber-400 font-medium whitespace-nowrap">{repeatCount} vòng</span>
+                </div>
+              </>
+            )}
+
+            {/* Divider */}
+            <div className="w-[1.2px] h-[13px] bg-[#8B90A0] shrink-0 opacity-70" />
+
+            {/* Admin UID */}
+            <div className="flex items-center gap-2">
+              <svg className="w-3.5 h-3.5 text-[#7BD0FF] shrink-0" viewBox="0 0 11 14" fill="none">
+                <path
+                  d="M5.333 13.333C3.789 12.944 2.514 12.058 1.508 10.675C0.503 9.292 0 7.756 0 6.067V2L5.333 0L10.667 2V6.067C10.667 7.756 10.164 9.292 9.158 10.675C8.153 12.058 6.878 12.944 5.333 13.333ZM5.333 11.933C6.411 11.6 7.311 10.942 8.033 9.958C8.756 8.975 9.178 7.878 9.3 6.667H5.333V1.417L1.333 2.917V6.067C1.333 6.189 1.333 6.289 1.333 6.367C1.333 6.444 1.344 6.544 1.367 6.667H5.333V11.933Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span className="text-[#C1C6D6] font-medium whitespace-nowrap">Admin UID:</span>
+              <span className="text-[#7BD0FF] font-mono font-medium whitespace-nowrap">
+                {targetAdminUid.trim() || "Chưa nhập"}
+              </span>
+            </div>
+          </div>
+
+          {/* Right Start/Stop Trigger Buttons */}
+          <div className="flex items-center gap-3">
+            {running && (
+              <button
+                type="button"
+                onClick={handleStopTask}
+                className="h-[36px] px-4 rounded-[8px] bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs shadow-lg shadow-red-600/20 flex items-center gap-2 transition"
+              >
+                <Square className="w-3.5 h-3.5 fill-white" />
+                <span>DỪNG TIẾN TRÌNH</span>
+              </button>
+            )}
+
+            {running ? (
+              <button
+                type="button"
+                onClick={() => setViewMode("running")}
+                style={{
+                  background: "linear-gradient(90deg, #002E69 0%, #1B8DFD 100%)",
+                  boxShadow: "0px 0px 25px rgba(27, 141, 253, 0.45)",
+                }}
+                className="h-[36px] px-4 rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98] animate-pulse cursor-pointer shadow-lg"
+                title="Bấm để mở màn hình giám sát tiến trình"
+              >
+                <Loader2 className="w-4 h-4 animate-spin text-white shrink-0" />
+                <span>XEM TIẾN TRÌNH</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStartTask}
+                style={{
+                  background: "linear-gradient(90deg, #002E69 0%, #1B8DFD 100%)",
+                  boxShadow: "0px 0px 25px rgba(27, 141, 253, 0.45)",
+                }}
+                className="h-[36px] w-[154px] rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98]"
+              >
+                <svg className="w-4 h-4 text-white shrink-0" viewBox="0 0 15 15" fill="none">
+                  <path
+                    d="M2.625 5.888L4.088 6.506C4.263 6.156 4.444 5.819 4.631 5.494C4.819 5.169 5.025 4.844 5.25 4.519L4.2 4.313L2.625 5.888ZM5.288 7.444L7.425 9.563C7.95 9.363 8.513 9.056 9.113 8.644C9.713 8.231 10.275 7.763 10.8 7.238C11.675 6.363 12.359 5.391 12.853 4.322C13.347 3.253 13.563 2.269 13.5 1.369C12.6 1.306 11.613 1.522 10.538 2.016C9.463 2.509 8.488 3.194 7.613 4.069C7.088 4.594 6.619 5.156 6.206 5.756C5.794 6.356 5.488 6.919 5.288 7.444ZM8.625 6.225C8.338 5.938 8.194 5.584 8.194 5.166C8.194 4.747 8.338 4.394 8.625 4.106C8.913 3.819 9.269 3.675 9.694 3.675C10.119 3.675 10.475 3.819 10.763 4.106C11.05 4.394 11.194 4.747 11.194 5.166C11.194 5.584 11.05 5.938 10.763 6.225C10.475 6.513 10.119 6.656 9.694 6.656C9.269 6.656 8.913 6.513 8.625 6.225ZM8.981 12.244L10.556 10.669L10.35 9.619C10.025 9.844 9.7 10.047 9.375 10.228C9.05 10.41 8.713 10.588 8.363 10.763L8.981 12.244ZM14.85 0C15.088 1.513 14.941 2.984 14.409 4.416C13.878 5.847 12.963 7.213 11.663 8.513L12.038 10.369C12.088 10.619 12.075 10.863 12 11.1C11.925 11.338 11.8 11.544 11.625 11.719L8.475 14.869L6.9 11.175L3.694 7.969L0 6.394L3.131 3.244C3.306 3.069 3.516 2.944 3.759 2.869C4.003 2.794 4.25 2.781 4.5 2.831L6.356 3.206C7.656 1.906 9.019 0.988 10.444 0.45C11.869 -0.088 13.338 -0.238 14.85 0ZM1.331 10.35C1.769 9.913 2.303 9.691 2.934 9.684C3.566 9.678 4.1 9.894 4.538 10.331C4.975 10.769 5.191 11.303 5.184 11.934C5.178 12.566 4.956 13.1 4.519 13.538C4.206 13.85 3.684 14.119 2.953 14.344C2.222 14.569 1.213 14.769 -0.075 14.944C0.1 13.656 0.3 12.647 0.525 11.916C0.75 11.184 1.019 10.663 1.331 10.35ZM2.4 11.4C2.275 11.525 2.15 11.753 2.025 12.084C1.9 12.416 1.813 12.75 1.763 13.088C2.1 13.038 2.434 12.953 2.766 12.834C3.097 12.716 3.325 12.594 3.45 12.469C3.6 12.319 3.681 12.138 3.694 11.925C3.706 11.713 3.638 11.531 3.488 11.381C3.338 11.231 3.156 11.159 2.944 11.166C2.731 11.172 2.55 11.25 2.4 11.4Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <span>BẮT ĐẦU TẠO</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </footer>
+
+      {/* ── Modal: Preview Parsed Fanpages ── */}
+      {showPreviewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+          <div className="bg-[#101826] border border-[#203047] rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-[#203047] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-sky-400" />
+                  Xem Trước Danh Sách Fanpage
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Phân bổ {previewPages.length} Fanpage cho {selectedUids.length} nick Facebook đã
+                  chọn
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPreviewModal(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-[#1a2638] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Table Body */}
+            <div className="overflow-y-auto p-4 flex-1">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-[#0b111a] text-gray-400 text-[11px] uppercase sticky top-0 border-b border-[#203047]">
+                  <tr>
+                    <th className="py-2.5 px-3 w-12 text-center">#</th>
+                    <th className="py-2.5 px-3">Nick (UID Phụ trách)</th>
+                    <th className="py-2.5 px-3">Tên Page</th>
+                    <th className="py-2.5 px-3">SĐT</th>
+                    <th className="py-2.5 px-3">Email</th>
+                    <th className="py-2.5 px-3">Địa Chỉ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#182333]">
+                  {previewPages.map((page, idx) => (
+                    <tr key={idx} className="hover:bg-[#152030]/60">
+                      <td className="py-2.5 px-3 text-center text-gray-500 font-mono">{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-sky-400">{page.uid}</td>
+                      <td className="py-2.5 px-3 font-semibold text-white">{page.page_name}</td>
+                      <td className="py-2.5 px-3 font-mono text-emerald-400">{page.phone || "-"}</td>
+                      <td className="py-2.5 px-3 text-gray-300">{page.email || "-"}</td>
+                      <td className="py-2.5 px-3 text-amber-300/90 truncate max-w-[150px]" title={page.address}>
+                        {page.address || "-"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-3.5 border-t border-[#203047] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowPreviewModal(false)}
+                className="px-4 py-2 rounded-xl bg-[#1c293d] hover:bg-[#253752] text-xs font-bold text-white transition"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

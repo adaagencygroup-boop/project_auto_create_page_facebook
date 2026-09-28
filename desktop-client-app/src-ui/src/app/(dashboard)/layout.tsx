@@ -165,8 +165,8 @@ export default function DesktopDashboardLayout({
       <Sidebar className="h-screen sticky top-0" />
 
       {/* Right Main Section (Tràn full toàn màn hình, cuộn độc lập) */}
-      <main className="flex-1 min-h-screen p-6 lg:p-8 overflow-y-auto bg-dashboard-main">
-        <div className="w-full max-w-7xl mx-auto">{children}</div>
+      <main className="flex-1 min-h-screen px-5 py-8 overflow-y-auto bg-dashboard-main">
+        <div className="w-full max-w-[1035px] mx-auto">{children}</div>
       </main>
     </div>
   );

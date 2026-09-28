@@ -177,6 +177,17 @@ export const localApi = {
       body: JSON.stringify({ uid }),
     }).then((r) => r.json()),
 
+  loginAccounts: (uids: string[], threads: number) =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uids, threads }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
   startPageCreation: (payload: CreatePageRequest) =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/start`, {
       method: "POST",
@@ -188,11 +199,61 @@ export const localApi = {
       return data;
     }),
 
+  pausePageCreation: () =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/pause`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (r.status === 404) {
+          throw new Error("Local Engine chưa cập nhật tính năng Tạm dừng. Vui lòng khởi động lại Engine!");
+        }
+        throw new Error(formatApiError(data));
+      }
+      return data;
+    }),
+
+  resumePageCreation: () =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (r.status === 404) {
+          throw new Error("Local Engine chưa cập nhật tính năng Tiếp tục. Vui lòng khởi động lại Engine!");
+        }
+        throw new Error(formatApiError(data));
+      }
+      return data;
+    }),
+
+  getTaskStatus: (): Promise<{
+    running: boolean;
+    paused?: boolean;
+    stopped?: boolean;
+    pages?: CreatePageItem[];
+    target_admin_uid?: string;
+    total_pages?: number;
+    repeat_count?: number;
+    threads?: number;
+    start_time?: number;
+  }> =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/status`)
+      .then(async (r) => {
+        if (!r.ok) return { running: false };
+        const data = await r.json().catch(() => ({ running: false }));
+        return data || { running: false };
+      })
+      .catch(() => ({ running: false })),
+
   stopPageCreation: () =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/stop`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
     }).then(async (r) => {
-      const data = await r.json();
+      const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
@@ -203,6 +264,13 @@ export const localApi = {
       const data = await r.json();
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
+
+  getSettings: (): Promise<Record<string, string>> =>
+    fetch(`${LOCAL_ENGINE_BASE}/settings`).then(async (r) => {
+      if (!r.ok) return {};
+      const data = await r.json();
+      return data || {};
+    }).catch(() => ({})),
 
   saveSetting: (key: string, value: string) =>
     fetch(`${LOCAL_ENGINE_BASE}/settings`, {

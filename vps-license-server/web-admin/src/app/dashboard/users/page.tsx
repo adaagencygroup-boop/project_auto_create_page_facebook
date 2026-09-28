@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { api, User, Stats } from "@/lib/api";
 import UserTable from "@/components/UserTable";
 import AdminUserModal from "@/components/AdminUserModal";
 import "./users.css";
 
-export default function UsersPage() {
+function UsersPageContent() {
   const searchParams = useSearchParams();
   const initialStatus = searchParams.get("status") || "all";
 
@@ -28,7 +28,10 @@ export default function UsersPage() {
         api.getUsers(filterStatus === "all" ? undefined : filterStatus),
         api.getStats().catch(() => null),
       ]);
-      setUsers(data);
+      const regularUsers = (data || []).filter(
+        (u) => u.role !== "admin" && u.role !== "superadmin"
+      );
+      setUsers(regularUsers);
       if (s) setStats(s);
     } catch (e) {
       console.error(e);
@@ -268,5 +271,13 @@ export default function UsersPage() {
         onSuccess={() => loadUsers(true)}
       />
     </div>
+  );
+}
+
+export default function UsersPage() {
+  return (
+    <Suspense fallback={<div className="users-loading">Đang tải...</div>}>
+      <UsersPageContent />
+    </Suspense>
   );
 }

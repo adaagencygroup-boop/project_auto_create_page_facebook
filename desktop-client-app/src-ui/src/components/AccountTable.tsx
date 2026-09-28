@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Account } from "@/lib/api_client";
-import { Key, FileCheck, Wifi, Edit3, Trash2, Chrome, Search, Filter, Eye, EyeOff, Copy, Mail, Code, Lock } from "lucide-react";
+import CustomSelect from "@/components/common/CustomSelect";
+import { Copy, Edit3, Eye, Search, ShieldCheck, Trash2 } from "lucide-react";
 
 interface Props {
   accounts: Account[];
@@ -12,390 +13,114 @@ interface Props {
   onEditAccount: (uid: string) => void;
   onDeleteAccount: (uid: string) => void;
   onOpenBrowser: (uid: string) => void;
+  onBulkDelete: () => void;
+  onRefresh: () => void;
 }
 
-export default function AccountTable({
-  accounts,
-  selectedUids,
-  onToggleSelect,
-  onSelectAll,
-  onEditAccount,
-  onDeleteAccount,
-  onOpenBrowser,
-}: Props) {
+const avatarColors = ["#38598A", "#16657D", "#7B2631", "#485160", "#087A62"];
+
+const accountFilterOptions = [
+  { value: "all", label: "Tất cả trạng thái TK" },
+  { value: "live", label: "Live" },
+  { value: "die", label: "Die" },
+];
+
+const loginFilterOptions = [
+  { value: "all", label: "Tất cả đăng nhập" },
+  { value: "logged_in", label: "Đã đăng nhập" },
+  { value: "not_logged_in", label: "Chưa đăng nhập" },
+  { value: "failed", label: "Đăng nhập lỗi" },
+];
+
+function formatLastLogin(value?: string | null) {
+  if (!value) return "--";
+  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+  const normalized = hasTimezone ? value : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return "--";
+  const time = date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Ho_Chi_Minh" });
+  const day = date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" });
+  return `${time} ${day}`;
+}
+
+export default function AccountTable({ accounts, selectedUids, onToggleSelect, onSelectAll, onEditAccount, onDeleteAccount, onOpenBrowser, onBulkDelete, onRefresh }: Props) {
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState("all");
-  const [expandedUid, setExpandedUid] = useState<string | null>(null);
-  const [expandAll, setExpandAll] = useState<boolean>(false);
+  const [accountFilter, setAccountFilter] = useState("all");
+  const [loginFilter, setLoginFilter] = useState("all");
+
+  const filteredAccounts = useMemo(() => {
+    const search = searchTerm.trim().toLowerCase();
+    return accounts.filter((account) => {
+      const matchesSearch = !search || account.uid.toLowerCase().includes(search) || account.profile_name?.toLowerCase().includes(search) || account.email?.toLowerCase().includes(search);
+      const rawStatus = String(account.status || "live").toLowerCase();
+      const normalizedStatus = rawStatus === "dead" ? "die" : rawStatus;
+      const loginStatus = account.login_status || (account.cookie ? "logged_in" : "not_logged_in");
+      return matchesSearch && (accountFilter === "all" || normalizedStatus === accountFilter) && (loginFilter === "all" || loginStatus === loginFilter);
+    });
+  }, [accounts, searchTerm, accountFilter, loginFilter]);
 
   const isAllSelected = accounts.length > 0 && selectedUids.length === accounts.length;
-
-  const filteredAccounts = accounts.filter((acc) => {
-    const matchesSearch =
-      acc.uid.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (acc.email && acc.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (acc.proxy && acc.proxy.toLowerCase().includes(searchTerm.toLowerCase()));
-
-    if (!matchesSearch) return false;
-
-    if (filterStatus === "has_cookie") return Boolean(acc.cookie);
-    if (filterStatus === "has_email") return Boolean(acc.email);
-    if (filterStatus === "selected") return selectedUids.includes(acc.uid);
-
-    return true;
-  });
-
-  const copyToClipboard = (text: string, label: string) => {
-    if (!text) return;
-    navigator.clipboard.writeText(text);
-    alert(`Đã chép ${label}: ${text.substring(0, 30)}...`);
+  const accountBadge = (account: Account) => {
+    const status = String(account.status || "live").toLowerCase();
+    if (status === "die" || status === "dead") return { label: "Die", className: "bg-[#481D27] text-[#FFAAA9]", dot: "bg-[#FF7B7B]" };
+    if (status === "checkpoint") return { label: "Checkpoint", className: "bg-[#4B351E] text-[#FFC977]", dot: "bg-[#FFB95C]" };
+    return { label: "Live", className: "bg-[#123E36] text-[#55E6B6]", dot: "bg-[#36D8A3]" };
+  };
+  const loginBadge = (account: Account) => {
+    const status = account.login_status || (account.cookie ? "logged_in" : "not_logged_in");
+    if (status === "failed") return { label: "Đăng nhập lỗi", className: "bg-[#481D27] text-[#FFAAA9]", dot: "bg-[#FF7B7B]" };
+    if (status === "logged_in") return { label: "Đã đăng nhập", className: "bg-[#123E36] text-[#55E6B6]", dot: "bg-[#36D8A3]" };
+    return { label: "Chưa đăng nhập", className: "bg-[#303744] text-[#AEB6C7]", dot: "bg-[#8992A3]" };
   };
 
   return (
-    <div className="space-y-3">
-      {/* Search and Filter bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#161b22] p-2.5 rounded-2xl border border-[#21262d]">
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-500" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Tìm theo UID, Email, Proxy..."
-              className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl pl-9 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <button
-            onClick={() => setExpandAll(!expandAll)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors border ${
-              expandAll
-                ? "bg-purple-600/30 text-purple-300 border-purple-500/50"
-                : "bg-gray-800 text-gray-300 hover:bg-gray-700 border-gray-700"
-            }`}
-            title="Mở rộng / Thu gọn 10 trường cho tất cả tài khoản"
-          >
-            {expandAll ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{expandAll ? "Thu gọn 10 trường" : "Mở hết 10 trường"}</span>
-          </button>
+    <section className="rounded-xl bg-[#121926] shadow-[0_20px_40px_-15px_rgba(0,0,0,.5)]">
+      <div className="flex flex-col gap-3 rounded-t-xl border-b border-[#253044] bg-[#171E2B] p-4 xl:flex-row xl:items-center">
+        <div className="relative min-w-0 flex-1 xl:max-w-[390px]">
+          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#B1BACB]" />
+          <input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Tìm kiếm theo UID, Tên tài khoản..." className="h-9 w-full rounded-xl border border-[#202A3B] bg-[#070E1A] pl-9 pr-3 text-[12px] text-[#DDE2F3] outline-none placeholder:text-[#778194] focus:border-[#4B8EFF]" />
         </div>
-
-        <div className="flex items-center gap-1 overflow-x-auto w-full sm:w-auto">
-          <Filter className="w-3.5 h-3.5 text-gray-500 ml-1 mr-1 shrink-0" />
-          {[
-            { id: "all", label: `Tất Cả (${accounts.length})` },
-            { id: "selected", label: `Đã Chọn (${selectedUids.length})` },
-            { id: "has_cookie", label: "Có Cookie" },
-            { id: "has_email", label: "Có Email" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setFilterStatus(tab.id)}
-              className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-                filterStatus === tab.id
-                  ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
-                  : "text-gray-400 hover:text-gray-200 hover:bg-[#1f242c]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <CustomSelect
+          value={accountFilter}
+          onChange={setAccountFilter}
+          options={accountFilterOptions}
+          size="sm"
+          className="min-w-[158px]"
+          buttonClassName="!h-9 !rounded-xl !border-[#343D4C] !bg-[#242C39]"
+        />
+        <CustomSelect
+          value={loginFilter}
+          onChange={setLoginFilter}
+          options={loginFilterOptions}
+          size="sm"
+          className="min-w-[145px]"
+          buttonClassName="!h-9 !rounded-xl !border-[#343D4C] !bg-[#242C39]"
+        />
+        <button type="button" onClick={onRefresh} className="flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#176D5F] bg-[#263A3D] px-3 text-[12px] font-semibold text-[#52E1B2] transition hover:bg-[#2B4746]"><ShieldCheck className="h-3.5 w-3.5" /> Check trạng thái</button>
+        <button type="button" onClick={onBulkDelete} disabled={selectedUids.length === 0} className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#743A45] bg-[#351D28] px-3 text-[12px] font-semibold text-[#FFAAA9] transition hover:bg-[#48242F] disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /> Xóa</button>
       </div>
 
-      {/* Account Table */}
-      <div className="bg-[#161b22] border border-[#21262d] rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#0d1117] text-gray-400 border-b border-[#21262d] uppercase tracking-wider font-semibold">
-              <tr>
-                <th className="px-4 py-3.5 w-10">
-                  <input
-                    type="checkbox"
-                    checked={isAllSelected}
-                    onChange={onSelectAll}
-                    className="rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-0 cursor-pointer"
-                  />
-                </th>
-                <th className="px-4 py-3.5">UID (Tài khoản)</th>
-                <th className="px-4 py-3.5">Email / Pass Mail</th>
-                <th className="px-4 py-3.5">2FA / Cookie Status</th>
-                <th className="px-4 py-3.5">Proxy</th>
-                <th className="px-4 py-3.5 text-center">Page Đã Tạo</th>
-                <th className="px-4 py-3.5 text-right">Thao Tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#21262d]">
-              {filteredAccounts.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
-                    Không tìm thấy tài khoản nào khớp với bộ lọc.
-                  </td>
-                </tr>
-              ) : (
-                filteredAccounts.map((acc) => {
-                  const isSelected = selectedUids.includes(acc.uid);
-                  const isExpanded = expandAll || expandedUid === acc.uid;
-                  const twoFaKey = acc.twofa_secret || acc.two_fa || "";
-                  const mailPass = acc.pass_mail || acc.passmail || "";
-
-                  return (
-                    <React.Fragment key={acc.uid}>
-                      <tr
-                        className={`hover:bg-[#1f242c] transition-colors ${
-                          isSelected ? "bg-blue-950/20" : ""
-                        }`}
-                      >
-                        <td className="px-4 py-3.5">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => onToggleSelect(acc.uid)}
-                            className="rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-0 cursor-pointer"
-                          />
-                        </td>
-
-                        <td className="px-4 py-3.5">
-                          <div className="font-bold font-mono text-gray-200">{acc.uid}</div>
-                          {acc.password && (
-                            <div className="text-[10px] text-emerald-400 font-mono font-semibold">
-                              Pass: {acc.password}
-                            </div>
-                          )}
-                          {acc.profile_name && (
-                            <div className="text-[10px] text-gray-400">{acc.profile_name}</div>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3.5">
-                          {acc.email ? (
-                            <div>
-                              <div className="text-gray-200 font-mono text-[11px] truncate max-w-[150px]">
-                                {acc.email}
-                              </div>
-                              {mailPass && (
-                                <div className="text-[10px] text-emerald-400 font-mono">
-                                  PassMail: {mailPass}
-                                </div>
-                              )}
-                              {acc.mail_recovery && (
-                                <div className="text-[10px] text-gray-500 font-mono">
-                                  KP: {acc.mail_recovery}
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-gray-600 italic">Không có Email</span>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {acc.cookie ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                <FileCheck className="w-3 h-3" /> Cookie OK
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                                Cần Password
-                              </span>
-                            )}
-                            {twoFaKey && (
-                              <span
-                                onClick={() => copyToClipboard(twoFaKey, "2FA Key")}
-                                className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 cursor-pointer hover:bg-blue-500/20"
-                                title={`Copy 2FA Key: ${twoFaKey}`}
-                              >
-                                <Key className="w-3 h-3" /> {twoFaKey}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3.5 font-mono text-[11px] text-gray-400">
-                          {acc.proxy ? (
-                            <span className="flex items-center gap-1 text-blue-400">
-                              <Wifi className="w-3 h-3" /> {acc.proxy}
-                            </span>
-                          ) : (
-                            <span className="text-gray-600">IP Gốc</span>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3.5 text-center font-extrabold text-blue-400 text-sm">
-                          {acc.created_pages_count ?? 0}
-                        </td>
-
-                        <td className="px-4 py-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {/* Toggle 10 fields detail view */}
-                            <button
-                              onClick={() => setExpandedUid(isExpanded ? null : acc.uid)}
-                              className={`p-1.5 rounded-lg border transition-colors ${
-                                isExpanded
-                                  ? "bg-purple-600/30 text-purple-300 border-purple-500/50"
-                                  : "bg-gray-800 text-gray-400 hover:text-gray-200 border-gray-700"
-                              }`}
-                              title="Xem chi tiết 10 trường dữ liệu"
-                            >
-                              {isExpanded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            </button>
-
-                            {/* Auto-login button */}
-                            <button
-                              onClick={() => onOpenBrowser(acc.uid)}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 border border-emerald-500/30 transition-colors font-semibold text-[11px]"
-                              title="Auto-login mở Chrome cho nick này"
-                            >
-                              <Chrome className="w-3.5 h-3.5" />
-                              <span>Auto-login / Mở Browser</span>
-                            </button>
-
-                            {/* Edit button */}
-                            <button
-                              onClick={() => onEditAccount(acc.uid)}
-                              className="p-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 text-blue-400 border border-blue-500/30 transition-colors"
-                              title="Chỉnh sửa nick"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-
-                            {/* Delete button */}
-                            <button
-                              onClick={() => onDeleteAccount(acc.uid)}
-                              className="p-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/40 text-red-400 border border-red-500/30 transition-colors"
-                              title="Xóa nick"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-
-                      {/* Expandable 10 Full Fields Panel */}
-                      {isExpanded && (
-                        <tr className="bg-[#0f141c]">
-                          <td colSpan={7} className="p-4 border-b border-[#21262d]">
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between border-b border-gray-800 pb-2">
-                                <h4 className="font-bold text-xs text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
-                                  <Eye className="w-4 h-4 text-purple-400" /> Bảng Chi Tiết 10 Trường Dữ Liệu ({acc.uid})
-                                </h4>
-                                <span className="text-[10px] text-gray-500 font-mono">Bấm biểu tượng để sao chép nhanh</span>
-                              </div>
-
-                              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-[11px] font-mono">
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">1. UID</span>
-                                  <div className="text-white truncate font-bold">{acc.uid}</div>
-                                  <button onClick={() => copyToClipboard(acc.uid, "UID")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép UID">
-                                    <Copy className="w-3 h-3" />
-                                  </button>
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">2. Pass FB</span>
-                                  <div className="text-emerald-400 truncate font-bold">{acc.password || "-"}</div>
-                                  {acc.password && (
-                                    <button onClick={() => copyToClipboard(acc.password!, "Pass FB")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Pass FB">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">3. 2FA Key</span>
-                                  <div className="text-amber-400 truncate font-bold">{twoFaKey || "-"}</div>
-                                  {twoFaKey && (
-                                    <button onClick={() => copyToClipboard(twoFaKey, "2FA Key")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép 2FA Key">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">4. Cookie</span>
-                                  <div className="text-gray-300 truncate" title={acc.cookie}>{acc.cookie ? `${acc.cookie.substring(0, 18)}...` : "-"}</div>
-                                  {acc.cookie && (
-                                    <button onClick={() => copyToClipboard(acc.cookie!, "Cookie")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Cookie">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">5. Token FB</span>
-                                  <div className="text-blue-400 truncate" title={acc.token}>{acc.token ? `${acc.token.substring(0, 18)}...` : "-"}</div>
-                                  {acc.token && (
-                                    <button onClick={() => copyToClipboard(acc.token!, "Token FB")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Token FB">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">6. Email</span>
-                                  <div className="text-white truncate">{acc.email || "-"}</div>
-                                  {acc.email && (
-                                    <button onClick={() => copyToClipboard(acc.email!, "Email")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Email">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">7. Pass Mail</span>
-                                  <div className="text-emerald-400 truncate font-bold">{mailPass || "-"}</div>
-                                  {mailPass && (
-                                    <button onClick={() => copyToClipboard(mailPass, "Pass Mail")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Pass Mail">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">8. Mail Khôi Phục</span>
-                                  <div className="text-cyan-400 truncate">{acc.mail_recovery || "-"}</div>
-                                  {acc.mail_recovery && (
-                                    <button onClick={() => copyToClipboard(acc.mail_recovery!, "Mail Khôi Phục")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Mail Khôi Phục">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">9. Token Hotmail</span>
-                                  <div className="text-gray-300 truncate" title={acc.token_hotmail}>{acc.token_hotmail ? `${acc.token_hotmail.substring(0, 18)}...` : "-"}</div>
-                                  {acc.token_hotmail && (
-                                    <button onClick={() => copyToClipboard(acc.token_hotmail!, "Token Hotmail")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Token Hotmail">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="p-2.5 bg-[#161b22] border border-[#21262d] rounded-xl space-y-1 relative group">
-                                  <span className="text-[9px] text-gray-400 uppercase font-semibold block">10. Client ID</span>
-                                  <div className="text-[#f0f6fc] truncate">{acc.client_id || "-"}</div>
-                                  {acc.client_id && (
-                                    <button onClick={() => copyToClipboard(acc.client_id!, "Client ID")} className="absolute top-2 right-2 text-gray-500 hover:text-white" title="Sao chép Client ID">
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+      <div className="overflow-x-auto rounded-b-xl">
+        <table className="w-full min-w-[910px] table-fixed text-left text-[11px] text-[#C5CDDC]">
+          <thead className="h-14 bg-[#1A2230] text-[10px] uppercase tracking-[.09em] text-[#A9B2C3]">
+            <tr><th className="w-[48px] px-4"><input type="checkbox" checked={isAllSelected} onChange={onSelectAll} className="h-4 w-4 accent-[#4B8EFF]" /></th><th className="w-[44px]">STT</th><th className="w-[155px]">UID</th><th className="w-[160px]">Tên tài khoản</th><th className="w-[138px]">Trạng thái tài<br />khoản</th><th className="w-[145px]">Trạng thái đăng<br />nhập</th><th className="w-[105px]">Last login</th><th className="w-[122px] text-center">Hành động</th></tr>
+          </thead>
+          <tbody className="divide-y divide-[#253044]">
+            {filteredAccounts.length === 0 ? <tr><td colSpan={8} className="h-28 text-center text-[#727D90]">Không tìm thấy tài khoản phù hợp.</td></tr> : filteredAccounts.map((account, index) => {
+              const accountState = accountBadge(account); const loginState = loginBadge(account); const initial = (account.profile_name || account.uid).trim().charAt(0).toUpperCase();
+              return <tr key={account.uid} className={`h-[62px] transition hover:bg-[#1B2534] ${selectedUids.includes(account.uid) ? "bg-[#17243A]" : ""}`}>
+                <td className="px-4"><input type="checkbox" checked={selectedUids.includes(account.uid)} onChange={() => onToggleSelect(account.uid)} className="h-4 w-4 accent-[#4B8EFF]" /></td><td className="text-[#AEB7C8]">{index + 1}</td>
+                <td><div className="flex items-center gap-1.5 font-mono text-[#A9C9FF]"><span className="truncate">{account.uid}</span><button onClick={() => navigator.clipboard.writeText(account.uid)} title="Sao chép UID" className="text-[#697588] hover:text-white"><Copy className="h-3 w-3" /></button></div></td>
+                <td><div className="flex items-center gap-2.5"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white" style={{ backgroundColor: avatarColors[index % avatarColors.length] }}>{initial}</span><span className="truncate font-medium text-[#E0E5EF]">{account.profile_name || "Chưa cập nhật"}</span></div></td>
+                <td><span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-medium ${accountState.className}`}><span className={`h-1.5 w-1.5 rounded-full ${accountState.dot}`} />{accountState.label}</span></td>
+                <td><span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-medium ${loginState.className}`}><span className={`h-1.5 w-1.5 rounded-full ${loginState.dot}`} />{loginState.label}</span></td>
+                <td className="leading-4 text-[#BCC4D3]">{formatLastLogin(account.last_login_at)}</td>
+                <td><div className="flex h-[33px] items-start justify-center gap-0.5"><button title="Xem chi tiết" className="flex h-[33px] w-[27px] shrink-0 items-start justify-center rounded-lg px-[6px] pb-[12px] pt-[6px] text-[#85B9FF] transition-colors hover:bg-white/[0.06] hover:text-white"><Eye className="h-[15px] w-[15px]" /></button><button onClick={() => onEditAccount(account.uid)} title="Chỉnh sửa" className="flex h-[33px] w-[27px] shrink-0 items-start justify-center rounded-lg px-[6px] pb-[12px] pt-[6px] text-[#9CC4E9] transition-colors hover:bg-white/[0.06] hover:text-white"><Edit3 className="h-[15px] w-[15px]" /></button><button onClick={() => onOpenBrowser(account.uid)} title="Mở trình duyệt Chrome" aria-label={`Mở trình duyệt Chrome cho ${account.uid}`} className="flex h-[33px] w-[27px] shrink-0 items-start justify-center rounded-lg px-[6px] pb-[12px] pt-[6px] transition-colors hover:bg-white/[0.06]"><svg width="15" height="15" viewBox="6 6 15 15" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M13.5094 21C12.4781 21 11.5062 20.8031 10.5938 20.4094C9.68125 20.0156 8.88438 19.4781 8.20312 18.7969C7.52188 18.1156 6.98438 17.3188 6.59062 16.4062C6.19687 15.4937 6 14.5219 6 13.4906C6 12.4594 6.19687 11.4906 6.59062 10.5844C6.98438 9.67812 7.52188 8.88438 8.20312 8.20312C8.88438 7.52188 9.68125 6.98438 10.5938 6.59062C11.5062 6.19687 12.4781 6 13.5094 6C14.5406 6 15.5094 6.19687 16.4156 6.59062C17.3219 6.98438 18.1156 7.52188 18.7969 8.20312C19.4781 8.88438 20.0156 9.67812 20.4094 10.5844C20.8031 11.4906 21 12.4594 21 13.4906C21 14.5219 20.8031 15.4937 20.4094 16.4062C20.0156 17.3188 19.4781 18.1156 18.7969 18.7969C18.1156 19.4781 17.3219 20.0156 16.4156 20.4094C15.5094 20.8031 14.5406 21 13.5094 21ZM13.5 19.4625C13.825 19.0125 14.1062 18.5437 14.3438 18.0562C14.5813 17.5687 14.775 17.05 14.925 16.5H12.075C12.225 17.05 12.4187 17.5687 12.6562 18.0562C12.8938 18.5437 13.175 19.0125 13.5 19.4625ZM11.55 19.1625C11.325 18.75 11.1281 18.3219 10.9594 17.8781C10.7906 17.4344 10.65 16.975 10.5375 16.5H8.325C8.6875 17.125 9.14062 17.6688 9.68438 18.1313C10.2281 18.5938 10.85 18.9375 11.55 19.1625ZM15.45 19.1625C16.15 18.9375 16.7719 18.5938 17.3156 18.1313C17.8594 17.6688 18.3125 17.125 18.675 16.5H16.4625C16.35 16.975 16.2094 17.4344 16.0406 17.8781C15.8719 18.3219 15.675 18.75 15.45 19.1625ZM7.6875 15H10.2375C10.2 14.75 10.1719 14.5031 10.1531 14.2594C10.1344 14.0156 10.125 13.7625 10.125 13.5C10.125 13.2375 10.1344 12.9844 10.1531 12.7406C10.1719 12.4969 10.2 12.25 10.2375 12H7.6875C7.625 12.25 7.57812 12.4969 7.54688 12.7406C7.51562 12.9844 7.5 13.2375 7.5 13.5C7.5 13.7625 7.51562 14.0156 7.54688 14.2594C7.57812 14.5031 7.625 14.75 7.6875 15ZM11.7375 15H15.2625C15.3 14.75 15.3281 14.5031 15.3469 14.2594C15.3656 14.0156 15.375 13.7625 15.375 13.5C15.375 13.2375 15.3656 12.9844 15.3469 12.7406C15.3281 12.4969 15.3 12.25 15.2625 12H11.7375C11.7 12.25 11.6719 12.4969 11.6531 12.7406C11.6344 12.9844 11.625 13.2375 11.625 13.5C11.625 13.7625 11.6344 14.0156 11.6531 14.2594C11.6719 14.5031 11.7 14.75 11.7375 15ZM16.7625 15H19.3125C19.375 14.75 19.4219 14.5031 19.4531 14.2594C19.4844 14.0156 19.5 13.7625 19.5 13.5C19.5 13.2375 19.4844 12.9844 19.4531 12.7406C19.4219 12.4969 19.375 12.25 19.3125 12H16.7625C16.8 12.25 16.8281 12.4969 16.8469 12.7406C16.8656 12.9844 16.875 13.2375 16.875 13.5C16.875 13.7625 16.8656 14.0156 16.8469 14.2594C16.8281 14.5031 16.8 14.75 16.7625 15ZM16.4625 10.5H18.675C18.3125 9.875 17.8594 9.33125 17.3156 8.86875C16.7719 8.40625 16.15 8.0625 15.45 7.8375C15.675 8.25 15.8719 8.67813 16.0406 9.12188C16.2094 9.56562 16.35 10.025 16.4625 10.5ZM12.075 10.5H14.925C14.775 9.95 14.5813 9.43125 14.3438 8.94375C14.1062 8.45625 13.825 7.9875 13.5 7.5375C13.175 7.9875 12.8938 8.45625 12.6562 8.94375C12.4187 9.43125 12.225 9.95 12.075 10.5ZM8.325 10.5H10.5375C10.65 10.025 10.7906 9.56562 10.9594 9.12188C11.1281 8.67813 11.325 8.25 11.55 7.8375C10.85 8.0625 10.2281 8.40625 9.68438 8.86875C9.14062 9.33125 8.6875 9.875 8.325 10.5Z" fill="#7BD0FF" /></svg></button><button onClick={() => onDeleteAccount(account.uid)} title="Xóa" className="flex h-[33px] w-[27px] shrink-0 items-start justify-center rounded-lg px-[6px] pb-[12px] pt-[6px] text-[#F29A98] transition-colors hover:bg-white/[0.06] hover:text-white"><Trash2 className="h-[15px] w-[15px]" /></button></div></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
       </div>
-    </div>
+    </section>
   );
 }
