@@ -237,9 +237,21 @@ def human_type(element, text: str, min_delay: float = 0.03, max_delay: float = 0
 
 
 def human_sleep(min_s: float = 2.0, max_s: float = 4.5):
-    """Dừng ngẫu nhiên trong khoảng [min_s, max_s] giây."""
+    """Dừng ngẫu nhiên trong khoảng [min_s, max_s] giây và hỗ trợ tạm dừng / dừng khẩn cấp."""
     duration = random.uniform(min_s, max_s)
-    time.sleep(duration)
+    slept = 0.0
+    while slept < duration:
+        try:
+            from app.local_api.routes import pause_task_requested, stop_task_requested
+            if stop_task_requested:
+                break
+            while pause_task_requested and not stop_task_requested:
+                time.sleep(0.5)
+        except Exception:
+            pass
+        step = min(0.5, duration - slept)
+        time.sleep(step)
+        slept += step
 
 
 def wait_and_find(driver: webdriver.Chrome, locators: list, timeout: int = 15):

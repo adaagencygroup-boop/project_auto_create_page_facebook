@@ -88,15 +88,17 @@ class GeminiClient:
         tag = page_name.replace(" ", "").replace("-", "")
         prompt = USER_PROMPT_TEMPLATE.format(page_name=page_name, tag=tag)
 
-        # Danh sách các model chính thức hỗ trợ
-        official_defaults = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.0-pro"]
+        # Danh sách các model mới nhất chính thức hỗ trợ (dòng 3.x và 2.5)
+        official_defaults = [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+        ]
 
         # Xây dựng danh sách ưu tiên thử
         candidate_models = []
         if preferred_model:
-            # Chuẩn hóa nếu model không hợp lệ
-            if "2.5" in preferred_model:
-                preferred_model = "gemini-1.5-flash"
             candidate_models.append(preferred_model)
             if not preferred_model.startswith("models/"):
                 candidate_models.append(f"models/{preferred_model}")
