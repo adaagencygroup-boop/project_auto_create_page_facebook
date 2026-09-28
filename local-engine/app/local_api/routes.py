@@ -9,6 +9,7 @@ import io
 import logging
 import os
 import threading
+from datetime import timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
@@ -200,7 +201,7 @@ async def list_accounts(db: Session = Depends(get_db)):
             "client_id": a.client_id,
             "proxy": a.proxy or "",
             "login_status": a.login_status,
-            "last_login_at": a.last_login_at.isoformat() if a.last_login_at else None,
+            "last_login_at": a.last_login_at.replace(tzinfo=timezone.utc).isoformat() if a.last_login_at else None,
         })
     return result
 
@@ -390,7 +391,15 @@ def _open_live_browser_worker(uid: str):
                 except Exception as e:
                     logger.warning(f"Auto-login form attempt note: {e}")
 
-        broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng trên màn hình!")
+        if _check_logged_in(driver):
+            from app.automation.login_flow import _get_profile_name
+
+            profile_name = _get_profile_name(driver)
+            AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
+            display_name = f" — {profile_name}" if profile_name else ""
+            broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+        else:
+            broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở nhưng chưa đăng nhập thành công.")
 
     except Exception as e:
         logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")

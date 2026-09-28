@@ -28,18 +28,42 @@ FB_ME = "https://www.facebook.com/me"
 
 def _check_logged_in(driver: webdriver.Chrome) -> bool:
     """
-    Kiểm tra xem đã đăng nhập chưa bằng cách tìm avatar/navigation menu.
+    Kiểm tra phiên đăng nhập bằng cookie c_user trước, sau đó mới dùng
+    các dấu hiệu giao diện. Cookie ổn định hơn XPath của Facebook.
     """
     try:
-        # Tìm div chứa menu navigation của user đã login
-        WebDriverWait(driver, 8).until(
-            EC.presence_of_element_located(
-                (By.XPATH, '//div[@aria-label="Facebook" and @role="navigation"]')
-            )
-        )
-        return True
-    except TimeoutException:
-        return False
+        has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in driver.get_cookies())
+        current_url = (driver.current_url or "").lower()
+        blocked_paths = ("/login", "checkpoint", "two_step", "approvals", "two_factor")
+        has_login_form = bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
+        if has_user_cookie and not has_login_form and not any(path in current_url for path in blocked_paths):
+            return True
+    except Exception as cookie_error:
+        logger.debug(f"Could not inspect Facebook cookies: {cookie_error}")
+
+    logged_in_markers = [
+        '//div[@aria-label="Facebook" and @role="navigation"]',
+        '//div[@role="navigation"]',
+        '//*[@aria-label="Tài khoản" or @aria-label="Account" or @aria-label="Your profile"]',
+        '//a[contains(@href, "/me/") or @aria-label="Trang cá nhân"]',
+    ]
+
+    try:
+        for marker in logged_in_markers:
+            if driver.find_elements(By.XPATH, marker):
+                return True
+    except Exception as marker_error:
+        logger.debug(f"Could not inspect Facebook logged-in markers: {marker_error}")
+
+    current_url = (driver.current_url or "").lower()
+    blocked_paths = ("/login", "checkpoint", "two_step", "approvals", "two_factor")
+    if "facebook.com" in current_url and not any(path in current_url for path in blocked_paths):
+        try:
+            return not bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
+        except Exception:
+            pass
+
+    return False
 
 
 def _try_cookie_login(driver: webdriver.Chrome, cookie_string: str) -> bool:

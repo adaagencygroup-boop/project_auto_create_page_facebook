@@ -112,7 +112,8 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
           </div>
           <div>
             <h3 className="font-bold text-lg text-white">
-              {editUid ? `Chỉnh Sửa Nick: ${editUid}` : "Thêm Nick Facebook Thủ Công (Đầy Đủ 10 Trường)"}
+              {/* Thêm Nick Facebook Thủ Công (Đầy Đủ 10 Trường) */}
+              {editUid ? `Chỉnh Sửa Nick: ${editUid}` : "Nhập tài khoản Facebook"}
             </h3>
             <p className="text-xs text-gray-400">
               Quản lý chi tiết UID, Mật khẩu, 2FA, Cookie, Token, Email, Pass Mail, Mail Khôi Phục, Token Hotmail & Client ID

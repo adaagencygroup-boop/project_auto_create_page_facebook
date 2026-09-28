@@ -19,5 +19,7 @@ export interface Account {
   client_id?: string;
   proxy?: string;
   status?: AccountStatusType;
+  login_status?: "logged_in" | "not_logged_in" | "failed" | string;
+  last_login_at?: string | null;
   created_pages_count?: number;
 }

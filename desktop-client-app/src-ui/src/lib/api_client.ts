@@ -177,6 +177,17 @@ export const localApi = {
       body: JSON.stringify({ uid }),
     }).then((r) => r.json()),
 
+  loginAccounts: (uids: string[], threads: number) =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uids, threads }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
   startPageCreation: (payload: CreatePageRequest) =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/start`, {
       method: "POST",
