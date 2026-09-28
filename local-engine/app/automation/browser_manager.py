@@ -163,6 +163,10 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-infobars")
+    options.add_argument("--disable-background-mode")
+    options.add_argument("--no-first-run")
+    options.add_argument("--no-default-browser-check")
+    options.add_argument("--disable-sync")
     options.add_argument("--lang=vi-VN")
     options.add_argument("--window-size=1280,900")
 
@@ -200,6 +204,14 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
     if headless:
         options.add_argument("--headless=new")
         options.add_argument("--window-size=1920,1080")
+
+    # Dọn dẹp lockfile cũ nếu có để tránh xung đột phiên Chrome
+    lock_file = os.path.join(profile_path, "lockfile")
+    if os.path.exists(lock_file):
+        try:
+            os.remove(lock_file)
+        except Exception:
+            pass
 
     service = Service(ChromeDriverManager().install())
     driver = webdriver.Chrome(service=service, options=options)
@@ -272,8 +284,15 @@ def load_cookies(driver: webdriver.Chrome, cookie_string: str):
     driver.get("https://www.facebook.com")
     time.sleep(1)
 
-    # Xóa cookie cũ
-    driver.delete_all_cookies()
+    # Chỉ xóa cookie cũ nếu trong browser chưa có phiên đăng nhập c_user hợp lệ
+    try:
+        current_cuser = driver.get_cookie("c_user")
+        if not (current_cuser and current_cuser.get("value")):
+            driver.delete_all_cookies()
+        else:
+            logger.info("Phiên c_user đang hoạt động, giữ nguyên cookie và nạp bổ sung.")
+    except Exception:
+        pass
 
     # Parse và thêm từng cookie
     for cookie_part in cookie_string.split(";"):
@@ -289,5 +308,16 @@ def load_cookies(driver: webdriver.Chrome, cookie_string: str):
                 })
             except Exception as e:
                 logger.warning(f"Failed to add cookie '{name}': {e}")
+
+    # Ép ngôn ngữ Facebook sang Tiếng Việt (locale=vi_VN)
+    try:
+        driver.add_cookie({
+            "name": "locale",
+            "value": "vi_VN",
+            "domain": ".facebook.com",
+            "path": "/",
+        })
+    except Exception:
+        pass
 
     logger.info(f"Loaded {len(cookie_string.split(';'))} cookies")

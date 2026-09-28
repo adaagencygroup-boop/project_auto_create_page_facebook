@@ -73,47 +73,50 @@ LOGIN = {
 # ─────────────── UC-05: PAGE CREATION FLOW ───────────────
 
 PAGE_CREATION = {
-    # 1. Tên trang (Bắt theo ID gốc HTML + Text song ngữ VI/EN)
+    # 1. Tên trang (Bắt theo ID gốc HTML + Text đa ngôn ngữ VI/EN/FR)
     "page_name_input": [
+        '//input[contains(@aria-label, "Tên trang") or contains(@aria-label, "Tên Trang") or contains(@aria-label, "Page name") or contains(@aria-label, "Page Name") or contains(@aria-label, "page name") or contains(@aria-label, "Nom de la Page") or contains(@aria-label, "Nom de la page")]',
+        '//span[contains(text(),"Tên trang") or contains(text(),"Page name") or contains(text(),"Nom de la Page") or contains(text(),"Nom de la page")]/ancestor::label//input',
+        '//label[contains(., "Tên trang") or contains(., "Page name") or contains(., "Nom de la")]//input',
         '//input[@id="_r_5a_"]',
-        '//input[contains(@aria-label, "Tên trang") or contains(@aria-label, "Tên Trang") or contains(@aria-label, "Page name") or contains(@aria-label, "Page Name") or contains(@aria-label, "page name")]',
-        '//span[contains(text(),"Tên trang") or contains(text(),"Tên Trang") or contains(text(),"Page name") or contains(text(),"Page Name")]/ancestor::label//input',
-        '//span[contains(text(),"Tên trang") or contains(text(),"Tên Trang") or contains(text(),"Page name") or contains(text(),"Page Name")]/following::input[1]',
-        '(//div[@role="main"]//input[@type="text" or not(@type)])[1]',
-        '(//input[@type="text" or not(@type)])[1]',
+        '(//div[@role="main" or @data-pagelet="LeftRail"]//input[not(ancestor::div[@role="banner"]) and not(ancestor::div[@role="search"]) and (@type="text" or not(@type))])[1]',
+        '(//input[not(ancestor::div[@role="banner"]) and not(ancestor::div[@role="search"]) and (@type="text" or not(@type))])[1]',
     ],
-    # 2. Hạng mục (Bắt theo ID gốc HTML + Text song ngữ VI/EN)
+    # 2. Hạng mục (Bắt theo ID gốc HTML + Text đa ngôn ngữ VI/EN/FR — TUYỆT ĐỐI KHÔNG BẮT THANH TÌM KIẾM TRÊN CÙNG)
     "category_input": [
-        '//input[@id="_r_5h_"]',
-        '//input[contains(@aria-label, "Hạng mục") or contains(@aria-label, "Category") or contains(@aria-label, "category")]',
-        '//span[contains(text(),"Hạng mục") or contains(text(),"Category") or contains(text(),"category")]/ancestor::label//input',
-        '//input[contains(@placeholder, "Hạng mục") or contains(@placeholder, "Category") or contains(@placeholder, "category")]',
-        '//input[@role="combobox" and @type="search"]',
-        '(//div[@role="main"]//input[@type="search" or @role="combobox"])[1]',
+        '//span[contains(text(),"Hạng mục") or contains(text(),"Category") or contains(text(),"category") or contains(text(),"Catégorie") or contains(text(),"catégorie") or contains(text(),"Categorie")]/ancestor::label//input',
+        '//label[contains(., "Hạng mục") or contains(., "Category") or contains(., "Catégorie") or contains(., "Categorie")]//input',
+        '//input[contains(@aria-label, "Hạng mục") or contains(@aria-label, "Category") or contains(@aria-label, "category") or contains(@aria-label, "Catégorie") or contains(@aria-label, "catégorie")]',
+        '//input[contains(@placeholder, "Hạng mục") or contains(@placeholder, "Category") or contains(@placeholder, "category") or contains(@placeholder, "Catégorie") or contains(@placeholder, "catégorie")]',
+        '//label[contains(., "Tên") or contains(., "Name") or contains(., "Nom")]/following::label[1]//input',
+        '(//div[@role="main" or @data-pagelet="LeftRail"]//input[not(ancestor::div[@role="banner"]) and not(ancestor::div[@role="search"]) and not(@type="hidden")])[2]',
+        '(//input[not(ancestor::div[@role="banner"]) and not(ancestor::div[@role="search"]) and not(@type="hidden") and not(contains(@aria-label, "Rechercher")) and not(contains(@aria-label, "Tìm kiếm")) and not(contains(@aria-label, "Search"))])[2]',
     ],
     "category_first_suggestion": [
         '//div[@role="listbox"]//div[@role="option"][1]',
         '//ul[@role="listbox"]//li[1]',
         '//div[contains(@id,"typeahead")]//div[@role="option"][1]',
         '//div[@role="option"][1]',
+        '//div[@role="listbox"]//*[contains(@class, "x1i10hfl")][1]',
     ],
-    # 3. Tiểu sử (Bắt theo ID gốc HTML + Text song ngữ VI/EN)
+    # 3. Tiểu sử (Bắt theo ID gốc HTML + Text đa ngôn ngữ VI/EN/FR)
     "bio_textarea": [
-        '//textarea[@id="_r_5l_"]',
         '//textarea[contains(@aria-label, "Tiểu sử") or contains(@aria-label, "Bio") or contains(@aria-label, "bio")]',
         '//span[contains(text(),"Tiểu sử") or contains(text(),"Bio") or contains(text(),"bio")]/ancestor::label//textarea',
+        '//label[contains(., "Tiểu sử") or contains(., "Bio") or contains(., "bio")]//textarea',
+        '//textarea[@id="_r_5l_"]',
         '//textarea[contains(@placeholder, "Tiểu sử") or contains(@placeholder, "Bio") or contains(@placeholder, "bio")]',
         '//textarea',
     ],
-    # 4. Nút Tạo Trang (Song ngữ VI/EN)
+    # 4. Nút Tạo Trang (Đa ngôn ngữ VI/EN/FR)
     "create_page_button": [
-        '//div[@aria-label="Tạo Trang" or @aria-label="Tạo trang" or @aria-label="Create Page" or @aria-label="Create page" and @role="button"]',
-        '//span[text()="Tạo Trang" or text()="Tạo trang" or text()="Create Page" or text()="Create page"]/ancestor::div[@role="button"]',
-        '//div[@role="button" and (contains(.,"Tạo Trang") or contains(.,"Tạo trang") or contains(.,"Create Page") or contains(.,"Create page"))]',
+        '//div[(contains(@aria-label, "Tạo Trang") or contains(@aria-label, "Tạo trang") or contains(@aria-label, "Create Page") or contains(@aria-label, "Create page") or contains(@aria-label, "Créer une Page") or contains(@aria-label, "Créer une page") or contains(@aria-label, "Creer une Page")) and @role="button"]',
+        '//span[contains(text(), "Tạo Trang") or contains(text(), "Tạo trang") or contains(text(), "Create Page") or contains(text(), "Create page") or contains(text(), "Créer une Page") or contains(text(), "Créer une page") or contains(text(), "Creer une Page")]/ancestor::div[@role="button"]',
+        '//div[@role="button" and (contains(.,"Tạo Trang") or contains(.,"Tạo trang") or contains(.,"Create Page") or contains(.,"Create page") or contains(.,"Créer une Page") or contains(.,"Créer une page") or contains(.,"Creer une Page"))]',
     ],
-    # 5. Mã quốc gia (Song ngữ VI/EN)
+    # 5. Mã quốc gia (Song ngữ VI/EN/FR)
     "country_code_selector": [
-        '//div[contains(@aria-label, "Mã quốc gia") or contains(@aria-label, "Country code") or contains(@aria-label, "Country Code")]',
+        '//div[contains(@aria-label, "Mã quốc gia") or contains(@aria-label, "Country code") or contains(@aria-label, "Country Code") or contains(@aria-label, "Indicatif")]',
         '//div[@role="button" and contains(@aria-label, "+")]',
         '//div[@role="combobox" and (contains(@aria-label, "quốc gia") or contains(@aria-label, "country") or contains(.,"VN") or contains(.,"+84"))]',
         '//span[contains(text(), "+84") or contains(text(), "VN") or contains(text(), "Việt Nam")]/ancestor::div[@role="button" or @role="combobox"]',
@@ -122,41 +125,42 @@ PAGE_CREATION = {
         '//div[@role="option" or @role="button" or @role="menuitem"][contains(., "Việt Nam") or contains(., "Vietnam") or contains(., "+84")]',
         '//span[contains(text(), "Việt Nam") or contains(text(), "Vietnam") or contains(text(), "+84")]',
     ],
-    # 6. SĐT (Song ngữ VI/EN)
+    # 6. SĐT (Song ngữ VI/EN/FR)
     "phone_input": [
-        '//input[@id="_r_6a_"]',
         '//input[@type="tel"]',
-        '//input[contains(@aria-label, "Số điện thoại") or contains(@aria-label, "Phone number") or contains(@aria-label, "Phone Number") or contains(@aria-label, "Phone") or contains(@aria-label, "phone")]',
-        '//span[contains(text(),"Số điện thoại") or contains(text(),"Phone") or contains(text(),"phone")]/following::input[1]',
+        '//input[contains(@aria-label, "Số điện thoại") or contains(@aria-label, "Phone number") or contains(@aria-label, "Phone Number") or contains(@aria-label, "Phone") or contains(@aria-label, "phone") or contains(@aria-label, "Téléphone") or contains(@aria-label, "téléphone")]',
+        '//span[contains(text(),"Số điện thoại") or contains(text(),"Phone") or contains(text(),"phone") or contains(text(),"Téléphone")]/following::input[1]',
+        '//input[@id="_r_6a_"]',
     ],
-    # 7. Email (Song ngữ VI/EN)
+    # 7. Email (Song ngữ VI/EN/FR)
     "email_input": [
-        '//input[@id="_r_5l_" and @type="text"]',
         '//input[@type="email"]',
-        '//input[contains(@aria-label, "Email") or contains(@aria-label, "email") or contains(@aria-label, "Email address") or contains(@aria-label, "Địa chỉ email")]',
-        '//span[contains(text(),"Email") or contains(text(),"email")]/following::input[1]',
+        '//input[contains(@aria-label, "Email") or contains(@aria-label, "email") or contains(@aria-label, "Email address") or contains(@aria-label, "Địa chỉ email") or contains(@aria-label, "e-mail")]',
+        '//span[contains(text(),"Email") or contains(text(),"email") or contains(text(),"E-mail")]/following::input[1]',
+        '//input[@id="_r_5l_" and @type="text"]',
     ],
-    # 8. Địa chỉ (Song ngữ VI/EN)
+    # 8. Địa chỉ (Song ngữ VI/EN/FR)
     "street_input": [
+        '//input[contains(@aria-label, "Đường") or contains(@aria-label, "Street") or contains(@aria-label, "Địa chỉ") or contains(@aria-label, "Address") or contains(@aria-label, "Adresse")]',
         '//input[@id="_r_5p_"]',
-        '//input[contains(@aria-label, "Đường") or contains(@aria-label, "Street") or contains(@aria-label, "Địa chỉ") or contains(@aria-label, "Address")]',
     ],
     "city_input": [
-        '//input[contains(@aria-label, "Thành phố") or contains(@aria-label, "City") or contains(@aria-label, "Tỉnh")]',
+        '//input[contains(@aria-label, "Thành phố") or contains(@aria-label, "City") or contains(@aria-label, "Tỉnh") or contains(@aria-label, "Ville")]',
     ],
     "zip_input": [
-        '//input[contains(@aria-label, "Mã bưu chính") or contains(@aria-label, "ZIP") or contains(@aria-label, "Zip")]',
+        '//input[contains(@aria-label, "Mã bưu chính") or contains(@aria-label, "ZIP") or contains(@aria-label, "Zip") or contains(@aria-label, "Code postal")]',
     ],
-    # 9. Giờ làm việc "Luôn mở cửa" (Song ngữ VI/EN)
+    # 9. Giờ làm việc "Luôn mở cửa" (Song ngữ VI/EN/FR)
     "always_open_radio": [
-        '//input[@type="radio" and (contains(@value, "always_open") or contains(@aria-label, "Luôn mở cửa") or contains(@aria-label, "Always open"))]',
-        '//span[contains(text(), "Luôn mở cửa") or contains(text(), "Always open")]/ancestor::label//input[@type="radio"]',
-        '//span[contains(text(), "Luôn mở cửa") or contains(text(), "Always open")]',
+        '//input[@type="radio" and (contains(@value, "always_open") or contains(@aria-label, "Luôn mở cửa") or contains(@aria-label, "Always open") or contains(@aria-label, "Toujours ouvert"))]',
+        '//span[contains(text(), "Luôn mở cửa") or contains(text(), "Always open") or contains(text(), "Toujours ouvert")]/ancestor::label//input[@type="radio"]',
+        '//span[contains(text(), "Luôn mở cửa") or contains(text(), "Always open") or contains(text(), "Toujours ouvert")]',
     ],
-    # 10. Nút Tiếp (Song ngữ VI/EN)
+    # 10. Nút Tiếp (Song ngữ VI/EN/FR)
     "next_button": [
-        '//span[text()="Tiếp" or text()="tiếp" or text()="Next" or text()="next"]/ancestor::div[@role="button"]',
-        '//div[@aria-label="Tiếp" or @aria-label="tiếp" or @aria-label="Next" or @aria-label="next"]',
+        '//span[text()="Tiếp" or text()="tiếp" or text()="Next" or text()="next" or text()="Suivant" or text()="suivant" or text()="Continuer"]/ancestor::div[@role="button"]',
+        '//div[@aria-label="Tiếp" or @aria-label="tiếp" or @aria-label="Next" or @aria-label="next" or @aria-label="Suivant" or @aria-label="suivant"]',
+        '//div[@role="button" and (contains(., "Tiếp") or contains(., "Next") or contains(., "Suivant"))]',
     ],
     # 11-12. Upload Avatar & Cover
     "avatar_file_input": [
@@ -167,15 +171,17 @@ PAGE_CREATION = {
         '(//input[@type="file" and contains(@accept, "image")])[2]',
         '(//input[@type="file"])[2]',
     ],
-    # 13. Nút Bỏ qua (Song ngữ VI/EN)
+    # 13. Nút Bỏ qua (Song ngữ VI/EN/FR)
     "skip_whatsapp_button": [
-        '//span[text()="Bỏ qua" or text()="bỏ qua" or text()="Skip" or text()="skip"]/ancestor::div[@role="button"]',
-        '//div[@aria-label="Bỏ qua" or @aria-label="bỏ qua" or @aria-label="Skip" or @aria-label="skip"]',
+        '//span[text()="Bỏ qua" or text()="bỏ qua" or text()="Skip" or text()="skip" or text()="Ignorer" or text()="ignorer"]/ancestor::div[@role="button"]',
+        '//div[@aria-label="Bỏ qua" or @aria-label="bỏ qua" or @aria-label="Skip" or @aria-label="skip" or @aria-label="Ignorer" or @aria-label="ignorer"]',
+        '//div[@role="button" and (contains(., "Bỏ qua") or contains(., "Skip") or contains(., "Ignorer"))]',
     ],
-    # 14. Nút Xong (Song ngữ VI/EN)
+    # 14. Nút Xong (Song ngữ VI/EN/FR)
     "done_button": [
-        '//span[text()="Xong" or text()="xong" or text()="Done" or text()="done" or text()="Hoàn tất" or text()="Hoàn Tất"]/ancestor::div[@role="button"]',
-        '//div[@aria-label="Xong" or @aria-label="xong" or @aria-label="Done" or @aria-label="done" or @aria-label="Hoàn tất"]',
+        '//span[text()="Xong" or text()="xong" or text()="Done" or text()="done" or text()="Hoàn tất" or text()="Hoàn Tất" or text()="Terminer" or text()="terminer"]/ancestor::div[@role="button"]',
+        '//div[@aria-label="Xong" or @aria-label="xong" or @aria-label="Done" or @aria-label="done" or @aria-label="Hoàn tất" or @aria-label="Terminer" or @aria-label="terminer"]',
+        '//div[@role="button" and (contains(., "Xong") or contains(., "Done") or contains(., "Terminer"))]',
     ],
     # Đăng bài viết (Bilingual VI/EN - Tùy chỉnh chuẩn HTML Facebook)
     "post_box": [

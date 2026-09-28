@@ -28,18 +28,45 @@ FB_ME = "https://www.facebook.com/me"
 
 def _check_logged_in(driver: webdriver.Chrome) -> bool:
     """
-    Kiểm tra xem đã đăng nhập chưa bằng cách tìm avatar/navigation menu.
+    Kiểm tra xem đã đăng nhập chưa bằng nhiều cơ chế:
+    1. Kiểm tra cookie 'c_user' hợp lệ trong browser
+    2. Kiểm tra URL không phải màn hình login/checkpoint
+    3. Tìm kiếm các UI element đặc trưng của Facebook khi đã đăng nhập
     """
     try:
-        # Tìm div chứa menu navigation của user đã login
-        WebDriverWait(driver, 8).until(
-            EC.presence_of_element_located(
-                (By.XPATH, '//div[@aria-label="Facebook" and @role="navigation"]')
-            )
-        )
-        return True
-    except TimeoutException:
-        return False
+        # 1. Kiểm tra cookie c_user
+        c_user = driver.get_cookie("c_user")
+        if c_user and c_user.get("value"):
+            url = driver.current_url.lower()
+            if "login" not in url and "checkpoint" not in url:
+                return True
+    except Exception:
+        pass
+
+    try:
+        url = driver.current_url.lower()
+        if "login" in url or "checkpoint" in url:
+            return False
+
+        # 2. Tìm kiếm các UI element khi đã đăng nhập
+        logged_in_selectors = [
+            '//div[@aria-label="Facebook" and @role="navigation"]',
+            '//div[@role="navigation"]',
+            '//div[@role="banner"]',
+            '//a[contains(@href, "/me") or contains(@href, "/profile.php")]',
+            '//input[@aria-label="Tìm kiếm trên Facebook" or @aria-label="Search Facebook"]',
+            '//div[@aria-label="Tài khoản của bạn" or @aria-label="Your profile" or contains(@aria-label, "Cá nhân") or contains(@aria-label, "Account")]',
+            '//div[@data-pagelet="LeftRail"]',
+        ]
+        for sel in logged_in_selectors:
+            elements = driver.find_elements(By.XPATH, sel)
+            for el in elements:
+                if el.is_displayed():
+                    return True
+    except Exception:
+        pass
+
+    return False
 
 
 def _try_cookie_login(driver: webdriver.Chrome, cookie_string: str) -> bool:
