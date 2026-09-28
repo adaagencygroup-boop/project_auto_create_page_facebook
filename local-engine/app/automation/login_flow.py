@@ -51,6 +51,7 @@ def _try_cookie_login(driver: webdriver.Chrome, cookie_string: str) -> bool:
     load_cookies(driver, cookie_string)
     driver.refresh()
     human_sleep(2.0, 3.5)
+    _handle_post_login_popups(driver)
     return _check_logged_in(driver)
 
 
@@ -141,6 +142,7 @@ def _handle_2fa(driver: webdriver.Chrome, two_fa_secret: str) -> bool:
             driver.execute_script("arguments[0].click();", submit_btn)
         human_sleep(3.0, 5.0)
 
+        _handle_post_login_popups(driver)
         return _check_logged_in(driver)
     except TimeoutException:
         logger.warning("2FA input not found after handling 2FA flow")
@@ -180,21 +182,107 @@ def _is_2fa_required(driver: webdriver.Chrome) -> bool:
     return "checkpoint" in url or "two_step" in url or "approvals" in url or "two_factor" in url
 
 
+def _handle_post_login_popups(driver: webdriver.Chrome, max_wait_sec: float = 3.0) -> bool:
+    """
+    Tự động bắt và click popup 'Dismiss' / 'Bỏ qua' nếu xuất hiện sau khi đăng nhập.
+    Bắt element:
+    <div role="none" class="x1ja2u2z ..."><span ...><span ...>Dismiss</span></span></div>
+    """
+    clicked = False
+    start_time = time.time()
+    while time.time() - start_time < max_wait_sec:
+        try:
+            for locator in LOGIN.get("dismiss_button", []):
+                elements = driver.find_elements(By.XPATH, locator)
+                for el in elements:
+                    if el.is_displayed():
+                        logger.info("Found post-login 'Dismiss' popup. Clicking...")
+                        try:
+                            el.click()
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", el)
+                        human_sleep(1.0, 2.0)
+                        clicked = True
+                        break
+                if clicked:
+                    break
+        except Exception as e:
+            logger.info(f"Post-login Dismiss check note: {e}")
+        if clicked:
+            break
+        time.sleep(0.5)
+    return clicked
+
+
+def _clean_profile_name(text: str) -> str:
+    """Loại bỏ các chuỗi giao diện FB không phải tên người dùng."""
+    if not text:
+        return ""
+    cleaned = text.strip()
+    ignore_labels = {
+        "facebook", "home", "trang chủ", "menu", "bạn bè", "nhóm", "group", "groups",
+        "video", "watch", "marketplace", "feeds", "bảng feed", "saved", "đã lưu",
+        "dismiss", "bỏ qua", "lúc khác", "not now", "log in", "đăng nhập", "close", "đóng",
+        "post", "đăng", "see all", "xem tất cả", "notifications", "thông báo", "friends"
+    }
+    if cleaned.lower() in ignore_labels or len(cleaned) < 2:
+        return ""
+    lines = [l.strip() for l in cleaned.splitlines() if l.strip()]
+    if lines:
+        for line in lines:
+            if line.lower() not in ignore_labels and len(line) >= 2:
+                return line
+    return cleaned
+
+
 def _get_profile_name(driver: webdriver.Chrome) -> str:
     """
-    Truy cập /me và lấy tên profile từ thẻ H1.
+    Bắt element text để lấy tên profile:
+    Bắt element: <span class="x1lliihq x6ikm8r x10wlt62 x1n2onr6" style="-webkit-box-orient:vertical;-webkit-line-clamp:2;display:-webkit-box">Lukito Kusuma</span>
+    1. Ưu tiên tìm trực tiếp trên giao diện hiện tại (span profile_name_span).
+    2. Nếu chưa thấy, điều hướng sang /me để bóc tách từ span hoặc thẻ H1.
     Returns: Tên profile hoặc chuỗi rỗng nếu thất bại.
     """
+    # ── Cách 1: Tìm trực tiếp span tên trên màn hình hiện tại ──
+    try:
+        for locator in LOGIN.get("profile_name_span", []):
+            elements = driver.find_elements(By.XPATH, locator)
+            for el in elements:
+                if el.is_displayed():
+                    name = _clean_profile_name(el.text)
+                    if name:
+                        logger.info(f"Found profile name on current page: '{name}'")
+                        return name
+    except Exception as err:
+        logger.info(f"Current page profile name extraction note: {err}")
+
+    # ── Cách 2: Truy cập /me để bóc tách tên ──
     try:
         driver.get(FB_ME)
         human_sleep(2.5, 4.0)
 
-        for locator in LOGIN["profile_name_h1"]:
+        # Đóng popup Dismiss nếu có
+        _handle_post_login_popups(driver, max_wait_sec=1.5)
+
+        # Thử tìm từ profile_name_span
+        for locator in LOGIN.get("profile_name_span", []):
             try:
-                h1 = WebDriverWait(driver, 6).until(
+                el = WebDriverWait(driver, 4).until(
                     EC.presence_of_element_located((By.XPATH, locator))
                 )
-                name = h1.text.strip()
+                name = _clean_profile_name(el.text)
+                if name:
+                    return name
+            except TimeoutException:
+                continue
+
+        # Fallback qua thẻ H1
+        for locator in LOGIN.get("profile_name_h1", []):
+            try:
+                h1 = WebDriverWait(driver, 3).until(
+                    EC.presence_of_element_located((By.XPATH, locator))
+                )
+                name = _clean_profile_name(h1.text)
                 if name:
                     return name
             except TimeoutException:
@@ -227,6 +315,7 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
         if cookie and cookie.strip():
             if _try_cookie_login(driver, cookie):
                 logger.info(f"[{uid}] Cookie login SUCCESS")
+                _handle_post_login_popups(driver)
                 result["profile_name"] = _get_profile_name(driver)
                 result["success"] = True
                 return result
@@ -273,14 +362,19 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
                 result["error"] = "2FA required but no secret key provided"
                 return result
 
-        # ── Bước 4: Kiểm tra đăng nhập thành công ──
+        # ── Bước 4: Kiểm tra đăng nhập thành công & bắt Dismiss popup ──
         human_sleep(2.0, 3.0)
-        if not _check_logged_in(driver):
-            current_url = driver.current_url
-            result["error"] = f"Login failed, URL: {current_url}"
-            return result
+        _handle_post_login_popups(driver)
 
-        # ── Bước 5: Lấy tên profile ──
+        if not _check_logged_in(driver):
+            _handle_post_login_popups(driver)
+            if not _check_logged_in(driver):
+                current_url = driver.current_url
+                result["error"] = f"Login failed, URL: {current_url}"
+                return result
+
+        # ── Bước 5: Bắt Dismiss popup (nếu có) & Lấy tên profile ──
+        _handle_post_login_popups(driver)
         result["profile_name"] = _get_profile_name(driver)
         result["success"] = True
         logger.info(f"[{uid}] Login SUCCESS, name='{result['profile_name']}'")
