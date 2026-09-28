@@ -503,7 +503,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
     """Worker tạo Page chạy trong thread pool."""
     from app.automation.browser_manager import create_driver, human_sleep
     from app.automation.page_flow import run_page_creation, finalize_page
-    from app.automation.share_admin_flow import run_share_admin
+    from app.automation.share_admin_flow import run_share_admin, _post_welcome_content
     from app.integrations.gemini_client import GeminiClient
     from app.integrations.media_downloader import generate_ai_page_media, create_placeholder_image, validate_image
     from app.database.local_db import SessionLocal, AccountRepo, PageRepo, SettingRepo
@@ -534,7 +534,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         # ── Bước AI: Gọi Gemini ──
         gemini_key = SettingRepo.get(db, "gemini_api_key")
-        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-1.5-flash"
+        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-2.5-flash"
         ai_data = {}
         if gemini_key and not stop_task_requested:
             try:
@@ -677,14 +677,52 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng trước khi cấp quyền admin.", uid=uid)
             return
 
-        # ── Phân quyền Admin & Đăng bài viết chào mừng (nội dung + ảnh AI) ──
-        admin_result = run_share_admin(
-            driver=driver,
-            target_admin_uid=target_admin_uid,
-            creator_password=password,
-            post_content=post_content,
-            image_path=post_img_path or avatar_path or cover_path,
-        )
+        # ── Bước 1: Phân quyền Admin ──
+        target_uid_clean = str(target_admin_uid).strip()
+        creator_uid_clean = str(uid).strip()
+
+        if target_uid_clean == creator_uid_clean:
+            broadcast("info", f"ℹ️ [{uid}] UID nhận quyền trùng với tài khoản tạo trang. Mặc định tài khoản này đã có toàn quyền Admin cao nhất, tự động bỏ qua bước cấp quyền!", uid=uid)
+            admin_result = {"success": True, "error": None}
+        elif target_uid_clean:
+            broadcast("info", f"🔑 [{uid}] Đang tiến hành phân quyền Admin cho UID: {target_uid_clean}...", uid=uid)
+            admin_result = run_share_admin(
+                driver=driver,
+                target_admin_uid=target_uid_clean,
+                creator_password=password,
+            )
+            if admin_result["success"]:
+                broadcast("success", f"✅ [{uid}] Phân quyền Admin thành công!", uid=uid)
+            else:
+                broadcast("warning", f"⚠️ [{uid}] Phân quyền Admin chưa hoàn tất: {admin_result['error']}", uid=uid)
+        else:
+            admin_result = {"success": True, "error": None}
+
+        # ── Bước 2 (Cuối cùng): Quay lại Fanpage và đăng bài viết chào mừng (kèm ảnh AI) ──
+        if post_content and not stop_task_requested:
+            try:
+                page_url = page_result.get("page_url")
+                if page_url and "pages/creation" not in page_url:
+                    broadcast("info", f"🌐 [{uid}] Đang quay lại Fanpage ({page_url}) để đăng bài viết chào mừng...", uid=uid)
+                    driver.get(page_url)
+                else:
+                    broadcast("info", f"🌐 [{uid}] Đang mở Fanpage để đăng bài viết chào mừng...", uid=uid)
+                    driver.get("https://web.facebook.com/")
+                human_sleep(4.0, 6.0)
+
+                broadcast("info", f"📝 [{uid}] Đang tiến hành đăng bài viết chào mừng (Nội dung + Ảnh AI) lên Fanpage...", uid=uid)
+                posted = _post_welcome_content(
+                    driver=driver,
+                    post_content=post_content,
+                    image_path=post_img_path or avatar_path or cover_path
+                )
+                if posted:
+                    broadcast("success", f"✨ [{uid}] Đã đăng thành công bài viết chào mừng lên Fanpage!", uid=uid)
+                else:
+                    broadcast("warning", f"⚠️ [{uid}] Không thể đăng bài viết chào mừng tự động lên Fanpage.", uid=uid)
+            except Exception as post_err:
+                logger.warning(f"[{uid}] Failed to post welcome content at the end: {post_err}")
+                broadcast("warning", f"⚠️ [{uid}] Lỗi khi đăng bài viết chào mừng: {post_err}", uid=uid)
 
         status = "SUCCESS" if admin_result["success"] else "PARTIAL"
         log = None if admin_result["success"] else admin_result["error"]

@@ -11,17 +11,17 @@ import google.generativeai as genai
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """Bạn là chuyên gia marketing và xây dựng thương hiệu số chuyên nghiệp.
-Nhiệm vụ của bạn là tạo nội dung hoàn chỉnh cho Fanpage Facebook dựa trên tên thương hiệu được cung cấp.
-Luôn trả về JSON thuần túy (không dùng markdown code block, không thêm giải thích)."""
+SYSTEM_PROMPT = """Bạn là chuyên gia marketing số và giám đốc sáng tạo thương hiệu hàng đầu thế giới (Brand Creative Director).
+Nhiệm vụ của bạn là phân tích tên thương hiệu được cung cấp, nhận diện chính xác ngành nghề, sau đó sáng tạo bộ nội dung Fanpage và các Prompt tạo ảnh AI chi tiết, sống động, đẳng cấp studio.
+Luôn trả về định dạng JSON thuần túy (không dùng markdown code fence, không thêm giải thích)."""
 
-USER_PROMPT_TEMPLATE = """Dựa vào tên Page: '{page_name}', hãy trả về định dạng JSON thuần túy gồm:
-1. "category": 1 hạng mục chuẩn xác và phổ biến của Facebook (ví dụ: "Nhà hàng", "Quần áo (Thương hiệu)", "Dịch vụ kinh doanh", "Cửa hàng tạp hóa").
-2. "bio": Mô tả ngắn dưới 150 ký tự, chuẩn SEO, hấp dẫn, gợi cảm giác tin tưởng.
-3. "post_content": Bài viết chào mừng ra mắt trang khoảng 150-200 từ, văn phong chuyên nghiệp và thân thiện, có kèm hashtag #{tag} và các hashtag liên quan. QUY TẮC: Không dùng dấu ngoặc kép " bên trong nội dung văn bản (thay bằng dấu ' nếu có).
-4. "avatar_prompt": Prompt tiếng Anh chi tiết (dưới 60 từ) để AI tạo ảnh logo avatar dạng Emblem Badge tròn/vuông cực đẹp, sang trọng, màu sắc rực rỡ bắt mắt, thể hiện biểu tượng ngành nghề.
-5. "cover_prompt": Prompt tiếng Anh chi tiết (dưới 70 từ) để AI tạo ảnh bìa Facebook Banner 16:9 / 2.63:1 (1640x624), thiết kế đồ họa banner quảng cáo chuyên nghiệp, 3D typography tên trang, phối màu sống động, họa tiết sang trọng hợp chủ đề.
-6. "post_image_prompt": Prompt tiếng Anh chi tiết (dưới 70 từ) để AI tạo ảnh bài đăng chào mừng (1:1 square post poster), hình ảnh minh họa hoàn hảo khớp 100% với nội dung bài viết '{page_name}', màu sắc nổi bật, phong cách graphic poster bắt mắt.
+USER_PROMPT_TEMPLATE = """Dựa vào tên Page: '{page_name}', hãy phân tích lĩnh vực kinh doanh và trả về định dạng JSON thuần túy gồm:
+1. "category": 1 hạng mục chuẩn xác và phổ biến nhất của Facebook tương ứng với ngành nghề (ví dụ: "Nhà hàng", "Quần áo (Thương hiệu)", "Sức khỏe/sắc đẹp", "Dịch vụ kinh doanh", "Cửa hàng tạp hóa").
+2. "bio": Mô tả ngắn dưới 150 ký tự, chuẩn SEO, cuốn hút, toát lên sự chuyên nghiệp và uy tín của thương hiệu.
+3. "post_content": Bài viết chào mừng ra mắt trang khoảng 100-150 từ, văn phong truyền cảm hứng, thân thiện, có kèm hashtag #{tag} và hashtag ngành liên quan. QUY TẮC: Không dùng dấu ngoặc kép " trong nội dung văn bản.
+4. "avatar_prompt": Prompt tiếng Anh cô đọng (45-65 từ) cho AI vẽ Logo: 3D vector emblem badge logo sang trọng, biểu tượng đặc trưng rõ nét của ngành, đặt chính giữa khung hình, ánh sáng studio, viền kim loại bóng bẩy, nền sạch tương phản cao, 8k resolution, sắc nét.
+5. "cover_prompt": Prompt tiếng Anh cô đọng (50-70 từ) cho AI vẽ Ảnh bìa Facebook Banner (tỷ lệ 1640x624): Phong cách commercial advertising banner hiện đại, phối cảnh 3D sống động hợp ngành nghề, ánh sáng cinematic volumetric, chiều sâu trường ảnh tốt, màu sắc hài hòa cao cấp, bắt mắt.
+6. "post_image_prompt": Prompt tiếng Anh cô đọng (50-70 từ) cho AI vẽ Ảnh bài đăng (vuông 1:1): Ảnh quảng cáo mãn nhãn, tái hiện sống động sản phẩm hoặc dịch vụ cốt lõi của '{page_name}', commercial photography hoặc octane 3D render, màu sắc rực rỡ, sắc nét.
 
 Chỉ trả về JSON thuần túy, không thêm bất kỳ văn bản nào khác."""
 
@@ -88,15 +88,15 @@ class GeminiClient:
         tag = page_name.replace(" ", "").replace("-", "")
         prompt = USER_PROMPT_TEMPLATE.format(page_name=page_name, tag=tag)
 
-        # Danh sách các model chính thức hỗ trợ
-        official_defaults = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.0-pro"]
+        # Danh sách các model chính thức hỗ trợ thế hệ Gemini 2.5 / 3.5 / 3.8 mới nhất
+        official_defaults = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-flash-latest"]
 
         # Xây dựng danh sách ưu tiên thử
         candidate_models = []
         if preferred_model:
-            # Chuẩn hóa nếu model không hợp lệ
-            if "2.5" in preferred_model:
-                preferred_model = "gemini-1.5-flash"
+            # Tự động nâng cấp nếu người dùng chọn model cũ đã bị Google khai tử
+            if any(old in preferred_model for old in ["1.5", "1.0", "2.0"]):
+                preferred_model = "gemini-2.5-flash"
             candidate_models.append(preferred_model)
             if not preferred_model.startswith("models/"):
                 candidate_models.append(f"models/{preferred_model}")
@@ -105,7 +105,7 @@ class GeminiClient:
             if m not in candidate_models and f"models/{m}" not in candidate_models:
                 candidate_models.append(m)
 
-        last_error = None
+        errors_log = []
         for model_name in candidate_models:
             try:
                 logger.info(f"Calling Gemini model '{model_name}' for page: '{page_name}'")
@@ -119,7 +119,7 @@ class GeminiClient:
                         generation_config=genai.GenerationConfig(
                             response_mime_type="application/json",
                             temperature=0.7,
-                            max_output_tokens=2048,
+                            max_output_tokens=4096,
                         )
                     )
                     response = model.generate_content(prompt)
@@ -129,6 +129,10 @@ class GeminiClient:
                     model = genai.GenerativeModel(
                         model_name=model_name,
                         system_instruction=SYSTEM_PROMPT,
+                        generation_config=genai.GenerationConfig(
+                            temperature=0.7,
+                            max_output_tokens=4096,
+                        )
                     )
                     response = model.generate_content(prompt)
                     raw_text = response.text
@@ -155,9 +159,9 @@ class GeminiClient:
 
             except Exception as e:
                 logger.warning(f"Gemini model '{model_name}' failed: {e}")
-                last_error = e
+                errors_log.append(f"[{model_name}: {e}]")
 
-        raise ValueError(f"Tất cả các model Gemini ({candidate_models}) đều thất bại. Lỗi chi tiết: {last_error}")
+        raise ValueError(f"Tất cả các model Gemini ({candidate_models}) đều thất bại. Chi tiết: {' | '.join(errors_log)}")
 
     def generate_image_prompt_enhanced(self, base_prompt: str, style: str = "logo") -> str:
         """Nâng cao prompt tạo ảnh với style chuyên nghiệp hơn."""

@@ -204,42 +204,39 @@ def generate_ai_page_media(uid: str, kind: str, page_name: str, prompt: str = ""
 
     clean_prompt = prompt.strip() if prompt else ""
 
-    # Xây dựng prompt tiếng Anh sống động phù hợp với loại ảnh và Gemini prompt
+    # Xây dựng prompt chất lượng cao kết hợp kịch bản Gemini và tiêu chuẩn đồ họa thương mại
     if kind == "avatar":
         if clean_prompt:
             style_prompt = (
-                f"masterpiece, ultra high quality circular emblem logo badge design for Facebook page '{page_name}', "
-                f"{clean_prompt}, 3D typography text '{page_name}', vibrant colors, professional emblem badge art, 1:1 square ratio"
+                f"masterpiece, professional commercial logo, {clean_prompt}, "
+                f"centered composition, clean vector badge 3D emblem art, solid clean background, 8k resolution, sharp focus, 1:1 square ratio"
             )
         else:
             style_prompt = (
-                f"masterpiece, ultra high quality circular emblem logo badge design for Facebook page '{page_name}', "
-                f"centered 3D typography text '{page_name}', vibrant red, pink and gold color scheme, clean vector badge art, 1:1 square ratio"
+                f"masterpiece, ultra high quality circular emblem logo badge for '{page_name}', "
+                f"luxurious gold and vibrant colors, clean vector emblem art, studio lighting, 1:1 square ratio"
             )
     elif kind == "cover":
         if clean_prompt:
             style_prompt = (
-                f"masterpiece, ultra high quality commercial Facebook cover photo banner for page '{page_name}', "
-                f"{clean_prompt}, 1640x624 wide banner format, stylish 3D typography text '{page_name}', "
-                f"vibrant eye-catching color scheme, dark blue contact info footer bar at bottom with icons, 1640x624 resolution"
+                f"masterpiece, award-winning Facebook cover photo banner, {clean_prompt}, "
+                f"panoramic wide composition, cinematic volumetric lighting, high-end commercial advertising aesthetic, 8k resolution"
             )
         else:
             style_prompt = (
-                f"masterpiece, ultra high quality Facebook cover photo banner for page '{page_name}', "
-                f"1640x624 wide banner format, prominent 3D typography text '{page_name}', vibrant red pink and white graphic design, "
-                f"dark blue contact info footer bar at bottom with location, phone and website icons, 1640x624 resolution"
+                f"masterpiece, ultra high quality Facebook cover photo banner for '{page_name}', "
+                f"wide panoramic layout, vibrant harmonious lighting, modern commercial brand background, 8k resolution"
             )
     else: # post
         if clean_prompt:
             style_prompt = (
-                f"masterpiece, ultra high quality social media marketing post poster banner photo for Facebook page '{page_name}', "
-                f"{clean_prompt}, vibrant colorful composition, bold typography text '{page_name}', "
-                f"professional graphic poster art matching the post concept, 1080x1080 resolution, 1:1 square format"
+                f"masterpiece, stunning promotional social media announcement poster, {clean_prompt}, "
+                f"dynamic visual composition, commercial photography, vibrant vivid colors, trending on Artstation, 8k resolution"
             )
         else:
             style_prompt = (
-                f"masterpiece, high quality welcome announcement banner poster for Facebook page '{page_name}', "
-                f"bold typography, vibrant graphic design, clean layout, 1:1 square format"
+                f"masterpiece, high quality welcome announcement commercial poster for '{page_name}', "
+                f"vibrant modern graphic design, studio illumination, 1:1 square format"
             )
 
     encoded_prompt = urllib.parse.quote(style_prompt)

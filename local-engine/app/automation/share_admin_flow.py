@@ -26,13 +26,33 @@ def _post_welcome_content(driver: webdriver.Chrome, post_content: str, image_pat
     try:
         logger.info("Starting welcome post creation on Fanpage...")
 
+        # ── B0: Tự động đóng các popup giới thiệu / Chuyến tham quan Trang mới nếu có ──
+        try:
+            close_tour_xpaths = [
+                '//div[@aria-label="Chưa phải lúc này" or @aria-label="Not now" or contains(., "Chưa phải lúc này") or contains(., "Not now")][@role="button"]',
+                '//div[@aria-label="Đóng" or @aria-label="Close" or @aria-label="Fermer"][@role="button"]',
+                '//span[text()="Chưa phải lúc này" or text()="Not now"]/ancestor::div[@role="button"]',
+            ]
+            for xp in close_tour_xpaths:
+                elems = driver.find_elements(By.XPATH, xp)
+                for el in elems:
+                    if el.is_displayed():
+                        try:
+                            el.click()
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", el)
+                        human_sleep(1.0, 1.5)
+                        break
+        except Exception:
+            pass
+
         # ── B1: Click nút mở khung tạo bài viết "Bạn đang nghĩ gì?" ──
         post_box = wait_and_find(driver, PAGE_CREATION["post_box"], timeout=15)
         try:
             post_box.click()
         except Exception:
             driver.execute_script("arguments[0].click();", post_box)
-        human_sleep(2.0, 3.5)
+        human_sleep(2.5, 4.0)
 
         # ── B2: Nhập nội dung text bài viết ──
         text_area = wait_and_find(driver, PAGE_CREATION["post_text_area"], timeout=15)
@@ -47,21 +67,22 @@ def _post_welcome_content(driver: webdriver.Chrome, post_content: str, image_pat
         if image_path and os.path.exists(image_path):
             try:
                 logger.info(f"Attaching image to post: {image_path}")
-                # # 1. Click nút "Ảnh/video" trong popup tạo bài viết để React render ô upload
-                # try:
-                #     img_btn = wait_and_find(driver, PAGE_CREATION["post_image_button"], timeout=8)
-                #     try:
-                #         img_btn.click()
-                #     except Exception:
-                #         driver.execute_script("arguments[0].click();", img_btn)
-                #     human_sleep(1.5, 2.5)
-                # except Exception as btn_err:
-                #     logger.info(f"Image button click skipped or directly ready: {btn_err}")
-
-                # 2. Tìm file input và tải file ảnh lên
+                # Kiểm tra input file, nếu chưa có thì click nút Ảnh/video để render input
                 file_inputs = driver.find_elements(By.XPATH, '//div[@role="dialog"]//input[@type="file"]')
                 if not file_inputs:
                     file_inputs = driver.find_elements(By.XPATH, '//input[@type="file"]')
+
+                if not file_inputs:
+                    try:
+                        img_btn = wait_and_find(driver, PAGE_CREATION["post_image_button"], timeout=5)
+                        try:
+                            img_btn.click()
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", img_btn)
+                        human_sleep(1.5, 2.5)
+                        file_inputs = driver.find_elements(By.XPATH, '//div[@role="dialog"]//input[@type="file"]') or driver.find_elements(By.XPATH, '//input[@type="file"]')
+                    except Exception:
+                        pass
 
                 if file_inputs:
                     file_input = file_inputs[0]
@@ -228,20 +249,8 @@ def run_share_admin(
         except Exception:
             driver.execute_script("arguments[0].click();", confirm_btn)
 
-        logger.info(f"Admin access granted to UID: {target_admin_uid}. Waiting 15s for FB processing...")
-        human_sleep(15.0, 20.0)
-
-        # ── Bước 9: Chuyển trạng thái về nick Facebook cá nhân ban đầu (me) ──
-        try:
-            logger.info("Switching profile back to personal account (me)...")
-            driver.get("https://web.facebook.com/me")
-            human_sleep(3.0, 5.0)
-        except Exception as e:
-            logger.warning(f"Failed to return to personal profile: {e}")
-
-        # ── Bước 10: Đăng bài viết chào mừng (nếu có) ──
-        if post_content:
-            _post_welcome_content(driver, post_content, image_path)
+        logger.info(f"Admin access granted to UID: {target_admin_uid}. Waiting 8s for FB processing...")
+        human_sleep(8.0, 12.0)
 
         result["success"] = True
 

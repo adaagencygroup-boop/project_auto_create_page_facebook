@@ -333,11 +333,12 @@ export default function PageCreatorRunnerPage() {
                 onChange={(e) => setGeminiModel(e.target.value)}
                 className="w-full bg-[#0d1117] border border-[#30363d] rounded-xl px-2 py-2 text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-500"
               >
-                <option value="gemini-2.5-flash">⚡ gemini-2.5-flash (Khuyên dùng)</option>
-                <option value="gemini-2.0-flash">🚀 gemini-2.0-flash</option>
-                <option value="gemini-1.5-flash">💡 gemini-1.5-flash</option>
-                <option value="gemini-1.5-pro">💎 gemini-1.5-pro</option>
-                <option value="gemini-3.0-flash">🤖 gemini-3.0-flash (Thử nghiệm)</option>
+                <option value="gemini-3.8-flash">🔥 gemini-3.8-flash (Mới nhất & Đỉnh cao sáng tạo)</option>
+                <option value="gemini-3.5-flash">✨ gemini-3.5-flash (Thế hệ 3.5 cực nhanh)</option>
+                <option value="gemini-2.5-flash">⚡ gemini-2.5-flash (Khuyên dùng - Nhanh & Ổn định)</option>
+                <option value="gemini-2.5-flash-lite">🚀 gemini-2.5-flash-lite (Siêu tốc & Tiết kiệm)</option>
+                <option value="gemini-2.5-pro">💎 gemini-2.5-pro (Nội dung chuyên sâu)</option>
+                <option value="gemini-flash-latest">🤖 gemini-flash-latest (Bản Flash mới nhất)</option>
               </select>
             </div>
           </div>
