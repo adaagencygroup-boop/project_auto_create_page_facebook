@@ -52,13 +52,13 @@ export default function DashboardHomePage() {
       })
       .catch(() => {});
 
-    // Fetch history count from Local Engine
+    // Fetch history count from Local Engine (Đếm chính xác số Page tạo THÀNH CÔNG)
     localApi
       .getHistory()
       .then((data) => {
         if (Array.isArray(data)) {
-          // Count successful pages or total pages
-          setHistoryCount(data.length);
+          const successCount = data.filter((item: any) => item?.status === "SUCCESS").length;
+          setHistoryCount(successCount);
         }
       })
       .catch(() => {});
