@@ -101,7 +101,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [checkAfterImport, setCheckAfterImport] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
-  const [showPreview, setShowPreview] = useState(true);
+  const [showPreview, setShowPreview] = useState(false);
   const [mappingManuallyEdited, setMappingManuallyEdited] = useState(false);
 
   const lines = useMemo(
@@ -161,6 +161,10 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   const hasUidMapping = activeMappings.includes("uid");
   const hasDuplicateMappings = activeMappings.some((field, index) => activeMappings.indexOf(field) !== index);
   const canImport = accountsToImport.length > 0 && hasUidMapping && !hasDuplicateMappings && !isImporting;
+
+  useEffect(() => {
+    if (isOpen) setShowPreview(false);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -229,7 +233,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                   </span>
                 </label>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => { setRawText(""); setColumnMap(DEFAULT_MAPPING); setMappingManuallyEdited(false); }} disabled={!rawText} className="flex h-10 items-center gap-2 rounded-lg border border-[#2B374A] px-4 text-[13px] font-medium text-[#AEB7C8] transition hover:bg-white/[.04] disabled:opacity-40"><Trash2 className="h-4 w-4" />Xóa trắng</button>
+                  <button type="button" onClick={() => { setRawText(""); setColumnMap(DEFAULT_MAPPING); setMappingManuallyEdited(false); setShowPreview(false); }} disabled={!rawText} className="flex h-10 items-center gap-2 rounded-lg border border-[#2B374A] px-4 text-[13px] font-medium text-[#AEB7C8] transition hover:bg-white/[.04] disabled:opacity-40"><Trash2 className="h-4 w-4" />Xóa trắng</button>
                   <button type="button" onClick={() => setShowPreview(true)} className="flex h-10 items-center gap-2 rounded-lg border border-[#176994] bg-[#11304A] px-4 text-[13px] font-medium text-[#27B8F4] transition hover:bg-[#173C59]"><Eye className="h-4 w-4" />Xem trước</button>
                 </div>
               </div>
@@ -264,16 +268,16 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
             </section>
           </div>
 
-          {showPreview && (
-            <section className="mt-5">
-              <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <section className="mt-5">
+              <div className={`${showPreview ? "mb-3" : ""} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}>
                 <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[#DDE4F3]"><Eye className="h-5 w-5 text-[#43C3F3]" />Xem trước cấu trúc (2 dòng đầu tiên)</h3>
                 <div className="flex items-center gap-3 text-[12px]">
                   <span className="rounded-lg border border-[#455064] bg-[#1B2331] px-3 py-2 font-semibold text-[#D4DAE7]">Nhận dạng: {parsedAccounts.length.toLocaleString("vi-VN")} tài khoản</span>
-                  {skippedExistingCount > 0 && <span className="text-[#F6BE6C]">{skippedExistingCount} UID đã có sẽ bỏ qua</span>}
+                  <span className={skippedExistingCount > 0 ? "text-[#F6BE6C]" : "text-[#778398]"}>{skippedExistingCount} UID đã có sẽ bỏ qua</span>
                   <span className={`flex items-center gap-2 ${hasUidMapping && !hasDuplicateMappings ? "text-[#3AD9A0]" : "text-[#F6A89F]"}`}><span className={`h-2 w-2 rounded-full ${hasUidMapping && !hasDuplicateMappings ? "bg-[#45E2A9] shadow-[0_0_8px_#45E2A9]" : "bg-[#F08B83]"}`} />{hasDuplicateMappings ? "Trùng trường mapping" : `Đã khớp hợp lệ ${mappedFieldCount}/${DEFAULT_MAPPING.length} trường`}</span>
                 </div>
               </div>
+              {showPreview && (
               <div className="overflow-x-auto rounded-xl border border-[#273245] bg-[#080F1B]">
                 <table className="w-full min-w-[980px] table-fixed text-left">
                   <thead className="border-b border-[#273245] bg-[#0E1727] text-[11px] tracking-[.04em] text-[#8E99AD]"><tr><th className="w-14 px-5 py-3 text-center">#</th>{PREVIEW_COLUMNS.map((field) => <th key={field} className="px-3 py-3">{FIELD_OPTIONS.find((option) => option.value === field)?.shortLabel}</th>)}</tr></thead>
@@ -283,8 +287,8 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                   </tbody>
                 </table>
               </div>
+              )}
             </section>
-          )}
 
           <div className="mt-5 flex flex-col gap-3 rounded-xl bg-[#171F2C] px-4 py-3 text-[12px] text-[#BCC5D5] lg:flex-row lg:items-center lg:justify-between">
             <label className="flex cursor-pointer items-center gap-2.5"><input type="checkbox" checked={skipDuplicates} onChange={(event) => setSkipDuplicates(event.target.checked)} className="peer sr-only" /><span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${skipDuplicates ? "bg-[#387FE8]" : "bg-transparent"}`}><Check className={`h-3.5 w-3.5 ${skipDuplicates ? "opacity-100" : "opacity-0"}`} /></span>Tự động bỏ qua UID trùng lặp trong hệ thống</label>
