@@ -57,6 +57,7 @@ export default function CreatorRunningView({
   const { logs, connected, clearLogs } = useLocalSSE(true);
   const [isPaused, setIsPaused] = useState(false);
   const [isStopped, setIsStopped] = useState(false);
+  const isStoppedRef = useRef(false); // Ref để tránh stale closure trong SSE effect
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
@@ -123,8 +124,13 @@ export default function CreatorRunningView({
       .then((status) => {
         if (status) {
           if (status.paused !== undefined) setIsPaused(Boolean(status.paused));
-          if (status.stopped !== undefined) setIsStopped(Boolean(status.stopped));
-          else if (status.running === false) setIsStopped(true);
+          if (status.stopped !== undefined) {
+            setIsStopped(Boolean(status.stopped));
+            isStoppedRef.current = Boolean(status.stopped);
+          } else if (status.running === false) {
+            setIsStopped(true);
+            isStoppedRef.current = true;
+          }
           if (status.start_time && (!mountTimeRef.current || mountTimeRef.current === 0)) {
             mountTimeRef.current = status.start_time;
           }
@@ -132,6 +138,11 @@ export default function CreatorRunningView({
       })
       .catch(() => {});
   }, []);
+
+  // Giữ isStoppedRef đồng bộ với state isStopped để SSE effect không bị stale closure
+  useEffect(() => {
+    isStoppedRef.current = isStopped;
+  }, [isStopped]);
 
   // Save taskList to sessionStorage whenever it changes
   useEffect(() => {
@@ -186,8 +197,14 @@ export default function CreatorRunningView({
         const next = prev.map((t) => {
           if (t.uid !== matchedUid) return t;
 
+          // ⛔ Nếu tiến trình đã bị dừng khẩn cấp → không cho SSE ghi đè lại status
+          // (engine có thể vẫn đang gửi log cuối trước khi dừng hẳn)
+          if (isStoppedRef.current && t.status === "failed") return t;
+
           // Priority 1: Structured extra actions from local engine
           if (extra.action === "step") {
+            // Nếu đã stopped → không cập nhật step nữa
+            if (isStoppedRef.current) return t;
             changed = true;
             return {
               ...t,
@@ -220,77 +237,80 @@ export default function CreatorRunningView({
           }
 
           // Priority 2: Fallback text message parsing
-          if (msg.includes("Bắt đầu xử lý page:")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 1/5: Khởi tạo dữ liệu & kết nối tài khoản",
-              subStage: "Khởi tạo môi trường",
-              percent: 15,
-            };
-          }
-          if (msg.includes("Đang gọi Gemini AI") || msg.includes("Gemini AI")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt",
-              subStage: "Sinh nội dung AI",
-              percent: 35,
-            };
-          }
-          if (msg.includes("bộ nhận diện thương hiệu AI") || msg.includes("Avatar Emblem")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI",
-              subStage: "Media Branding AI",
-              percent: 55,
-            };
-          }
-          if (msg.includes("Tạo Page") || msg.includes("Mở Chrome") || msg.includes("trình duyệt")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 4/5: Mở Chromium & Điền Form Page",
-              subStage: "Đang ghi đè Bio",
-              percent: 75,
-            };
-          }
-          if (msg.includes("cấp quyền Admin") || msg.includes("Phân quyền Admin")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 5/5: Phân quyền Quản trị viên Full Control",
-              subStage: "Final Handshake",
-              percent: 90,
-            };
-          }
-          if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
-            changed = true;
-            const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s]+)/);
-            return {
-              ...t,
-              status: "completed" as const,
-              step: "Hoàn tất tạo Page thành công",
-              subStage: "Thành công",
-              percent: 100,
-              page_url: urlMatch ? urlMatch[1] : t.page_url,
-            };
-          }
-          if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || latestLog.type === "error") {
-            changed = true;
-            return {
-              ...t,
-              status: "failed" as const,
-              step: msg,
-              subStage: "Lỗi thực thi",
-              percent: 100,
-            };
+          // ⛔ Bỏ qua tất cả fallback parsing dạng "running" nếu tiến trình đã dừng
+          if (!isStoppedRef.current) {
+            if (msg.includes("Bắt đầu xử lý page:")) {
+              changed = true;
+              return {
+                ...t,
+                status: "running" as const,
+                step: "Bước 1/5: Khởi tạo dữ liệu & kết nối tài khoản",
+                subStage: "Khởi tạo môi trường",
+                percent: 15,
+              };
+            }
+            if (msg.includes("Đang gọi Gemini AI") || msg.includes("Gemini AI")) {
+              changed = true;
+              return {
+                ...t,
+                status: "running" as const,
+                step: "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt",
+                subStage: "Sinh nội dung AI",
+                percent: 35,
+              };
+            }
+            if (msg.includes("bộ nhận diện thương hiệu AI") || msg.includes("Avatar Emblem")) {
+              changed = true;
+              return {
+                ...t,
+                status: "running" as const,
+                step: "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI",
+                subStage: "Media Branding AI",
+                percent: 55,
+              };
+            }
+            if (msg.includes("Tạo Page") || msg.includes("Mở Chrome") || msg.includes("trình duyệt")) {
+              changed = true;
+              return {
+                ...t,
+                status: "running" as const,
+                step: "Bước 4/5: Mở Chromium & Điền Form Page",
+                subStage: "Đang ghi đè Bio",
+                percent: 75,
+              };
+            }
+            if (msg.includes("cấp quyền Admin") || msg.includes("Phân quyền Admin")) {
+              changed = true;
+              return {
+                ...t,
+                status: "running" as const,
+                step: "Bước 5/5: Phân quyền Quản trị viên Full Control",
+                subStage: "Final Handshake",
+                percent: 90,
+              };
+            }
+            if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
+              changed = true;
+              const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s]+)/);
+              return {
+                ...t,
+                status: "completed" as const,
+                step: "Hoàn tất tạo Page thành công",
+                subStage: "Thành công",
+                percent: 100,
+                page_url: urlMatch ? urlMatch[1] : t.page_url,
+              };
+            }
+            if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || latestLog.type === "error") {
+              changed = true;
+              return {
+                ...t,
+                status: "failed" as const,
+                step: msg,
+                subStage: "Lỗi thực thi",
+                percent: 100,
+              };
+            }
           }
 
           return t;
