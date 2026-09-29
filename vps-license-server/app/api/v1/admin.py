@@ -657,12 +657,41 @@ async def admin_login(
     if username == settings.ADMIN_USERNAME and password == settings.ADMIN_PASSWORD:
         token = create_access_token({"sub": username, "role": "superadmin"})
         
-        # Tạo session cho superadmin đăng nhập từ .env
-        # Superadmin không có user_id trong DB, nên không tạo session record
-        # Chỉ log thông tin đăng nhập
+        user = db.query(User).filter(User.username == username).first()
+        if not user:
+            user = User(
+                username=username,
+                password_hash=hash_password(password),
+                contact_info="root@fbtool.internal",
+                role="superadmin",
+                status="approved",
+                created_at=datetime.utcnow(),
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+
+        user_agent = request.headers.get("user-agent", "") if request else ""
+        device_type, browser, os_name = _detect_device_info(user_agent)
         ip_address = request.client.host if request and request.client else None
-        logger.info(f"SuperAdmin login from: {username}, IP={ip_address}")
-        
+
+        session = UserSession(
+            user_id=user.id,
+            ip_address=ip_address,
+            device_type=device_type,
+            browser=browser,
+            os=os_name,
+            user_agent=user_agent,
+            login_at=datetime.utcnow(),
+            last_active_at=datetime.utcnow(),
+            is_active=True,
+        )
+        db.add(session)
+        user.last_login_at = datetime.utcnow()
+        user.last_login_ip = ip_address
+        db.commit()
+
+        logger.info(f"SuperAdmin login from: {username}, IP={ip_address}, Device={device_type}")
         return {"access_token": token, "token_type": "bearer", "role": "superadmin"}
 
     # 2. Admin trong database
@@ -725,24 +754,48 @@ async def get_current_admin(
         if not username:
             raise HTTPException(status_code=401, detail="Invalid token")
         
-        # Kiểm tra xem có phải superadmin từ .env không
-        if username == settings.ADMIN_USERNAME:
-            return {
-                "username": username,
-                "role": "superadmin",
-                "contact_info": "root@fbtool.internal"
-            }
-        
-        # Lấy thông tin từ database
+        # 1. Lấy thông tin từ database trước
         user = db.query(User).filter(User.username == username).first()
         if user:
             return {
+                "id": user.id,
                 "username": user.username,
                 "role": user.role,
-                "contact_info": user.contact_info or ""
+                "contact_info": user.contact_info or ("root@fbtool.internal" if user.role == "superadmin" else ""),
+                "status": user.status or "approved",
+                "created_at": user.created_at.isoformat() if user.created_at else None,
+                "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+                "last_login_ip": user.last_login_ip,
+            }
+
+        # 2. Nếu là superadmin từ .env nhưng chưa có trong DB thì tạo
+        if username == settings.ADMIN_USERNAME:
+            now = datetime.utcnow()
+            new_admin = User(
+                username=username,
+                password_hash=hash_password(settings.ADMIN_PASSWORD),
+                contact_info="root@fbtool.internal",
+                role="superadmin",
+                status="approved",
+                created_at=now,
+            )
+            db.add(new_admin)
+            db.commit()
+            db.refresh(new_admin)
+            return {
+                "id": new_admin.id,
+                "username": new_admin.username,
+                "role": new_admin.role,
+                "contact_info": new_admin.contact_info,
+                "status": new_admin.status,
+                "created_at": new_admin.created_at.isoformat() if new_admin.created_at else None,
+                "last_login_at": None,
+                "last_login_ip": None,
             }
         
         raise HTTPException(status_code=404, detail="User not found")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting current admin: {e}")
         raise HTTPException(status_code=401, detail="Invalid or expired token")

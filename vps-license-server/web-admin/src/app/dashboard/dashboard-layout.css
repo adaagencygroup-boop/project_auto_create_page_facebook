@@ -190,16 +190,46 @@
   z-index: 50;
 }
 
+.dash-profile-menu-item {
+  display: block;
+  width: 100%;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #334155;
+  background: none;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.12s, color 0.12s;
+  text-align: left;
+}
+
+.dash-profile-menu-item:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.dash-profile-menu-divider {
+  height: 1px;
+  background: #f1f5f9;
+  margin: 4px 0;
+}
+
 .dash-profile-logout {
+  display: block;
   width: 100%;
   text-align: left;
-  padding: 8px 12px;
-  font-size: 12px;
+  padding: 9px 14px;
+  font-size: 13px;
   font-weight: 500;
   color: #e11d48;
   background: none;
   border: none;
   cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.12s, color 0.12s;
 }
 
 .dash-profile-logout:hover {

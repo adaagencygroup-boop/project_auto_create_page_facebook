@@ -390,6 +390,7 @@ async def get_user_sessions(
 
 @router.get("/my-sessions", response_model=UserSessionSummary)
 async def get_my_sessions(
+    request: Request = None,
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db)
 ):
@@ -411,12 +412,49 @@ async def get_my_sessions(
     
     user = db.query(User).filter(User.username == username).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        if username == settings.ADMIN_USERNAME:
+            user = User(
+                username=username,
+                password_hash=hash_password(settings.ADMIN_PASSWORD),
+                contact_info="root@fbtool.internal",
+                role="superadmin",
+                status="approved",
+                created_at=datetime.utcnow(),
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        else:
+            raise HTTPException(status_code=404, detail="User not found")
     
     # Lấy tất cả sessions
     sessions = db.query(UserSession).filter(
         UserSession.user_id == user.id
     ).order_by(UserSession.login_at.desc()).all()
+    
+    # Nếu chưa có session nào, tự động tạo 1 session hiện tại
+    if not sessions:
+        user_agent = request.headers.get("user-agent", "") if request else ""
+        device_type, browser, os_name = _detect_device_info(user_agent)
+        client_ip = request.client.host if request and request.client else "127.0.0.1"
+        now = datetime.utcnow()
+        cur_session = UserSession(
+            user_id=user.id,
+            ip_address=client_ip,
+            device_type=device_type,
+            browser=browser,
+            os=os_name,
+            user_agent=user_agent,
+            login_at=now,
+            last_active_at=now,
+            is_active=True,
+        )
+        db.add(cur_session)
+        user.last_login_at = now
+        user.last_login_ip = client_ip
+        db.commit()
+        db.refresh(cur_session)
+        sessions = [cur_session]
     
     active_sessions = [s for s in sessions if s.is_active]
     last_session = sessions[0] if sessions else None
