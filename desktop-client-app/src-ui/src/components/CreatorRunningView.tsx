@@ -30,6 +30,7 @@ export interface RunningTaskItem {
   phone?: string;
   email?: string;
   address?: string;
+  loop_round?: number;
   status: "pending" | "running" | "completed" | "failed";
   page_url?: string;
   step?: string;
@@ -754,7 +755,7 @@ export default function CreatorRunningView({
                 </h2>
               </div>
               <span className="bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF] text-xs font-medium px-3 py-0.5 rounded-full">
-                Tổng: {totalCount} tài khoản
+                Tổng: {totalCount} Fanpage
               </span>
             </div>
 
@@ -764,6 +765,7 @@ export default function CreatorRunningView({
                 <thead className="bg-[#0b111a] text-gray-400 text-[11px] uppercase sticky top-0 border-b border-[#1b273a] z-10">
                   <tr>
                     <th className="py-2.5 px-4 font-semibold">TÀI KHOẢN</th>
+                    <th className="py-2.5 px-3 font-semibold text-center w-20">VÒNG</th>
                     <th className="py-2.5 px-4 font-semibold">FANPAGE</th>
                     <th className="py-2.5 px-4 font-semibold">TRẠNG THÁI</th>
                     <th className="py-2.5 px-4 font-semibold text-center">HÀNH ĐỘNG</th>
@@ -792,6 +794,13 @@ export default function CreatorRunningView({
                               </span>
                             </div>
                           </div>
+                        </td>
+
+                        {/* Loop Round Cell */}
+                        <td className="py-2.5 px-3 text-center">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
+                            Vòng {item.loop_round || 1}
+                          </span>
                         </td>
 
                         {/* Page Name Cell */}

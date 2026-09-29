@@ -808,19 +808,21 @@ export default function PageCreatorRunnerPage() {
     [pageNamesText, effectiveDelimiter]
   );
 
-  // Build pages[] with round-robin mapping to selected UIDs
+  // Build pages[] with round-robin mapping to selected UIDs according to repeatCount rounds
   const buildPages = (): CreatePageItem[] => {
     if (parsedItems.length === 0 || selectedUids.length === 0) return [];
-    return parsedItems.map((item, idx) => ({
+    const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, repeatCount));
+    return parsedItems.slice(0, maxPages).map((item, idx) => ({
       uid: selectedUids[idx % selectedUids.length],
       page_name: item.page_name,
       phone: item.phone,
       email: item.email,
       address: item.address,
+      loop_round: Math.floor(idx / selectedUids.length) + 1,
     }));
   };
 
-  const previewPages = buildPages();
+  const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, repeatCount]);
 
   // Handle template download
   const handleDownloadTemplate = () => {
@@ -1353,6 +1355,23 @@ export default function PageCreatorRunnerPage() {
                       uploadedFile ? "h-[190px]" : "h-[258px]"
                     }`}
                   />
+                  {parsedItems.length > 0 && selectedUids.length > 0 && (
+                    <div className="flex items-center justify-between text-[11px] px-1 pt-1.5 text-gray-400">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-sky-400">
+                          Sẽ tạo: {previewPages.length} / {parsedItems.length} page
+                        </span>
+                        <span className="text-gray-500">
+                          ({selectedUids.length} nick × {repeatCount} vòng lặp)
+                        </span>
+                      </div>
+                      {previewPages.length < parsedItems.length && (
+                        <span className="text-amber-400/90 text-[10px]">
+                          {parsedItems.length - previewPages.length} page còn lại giữ nguyên cho đợt sau
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Uploaded File Card (below textarea as shown in user screenshot) */}
@@ -1881,16 +1900,21 @@ export default function PageCreatorRunnerPage() {
           {/* Quick Badges */}
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF]">
-              {parsedItems.length} Fanpage
+              {previewPages.length} Fanpage lên lịch
             </span>
+            {parsedItems.length > previewPages.length && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#1B2536] border border-[#2B3B52] text-gray-300">
+                {parsedItems.length - previewPages.length} chờ đợt sau
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/70 border border-emerald-800/70 text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              {parsedItems.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
+              {previewPages.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
             </span>
-            {parsedItems.filter((i) => !validatePageItem(i).isValid).length > 0 && (
+            {previewPages.filter((i) => !validatePageItem(i).isValid).length > 0 && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#2C191E] border border-[#63222B] text-[#FF6370]">
                 <AlertCircle className="w-3.5 h-3.5 text-[#FF6370]" />
-                {parsedItems.filter((i) => !validatePageItem(i).isValid).length} Lỗi
+                {previewPages.filter((i) => !validatePageItem(i).isValid).length} Lỗi
               </span>
             )}
           </div>
@@ -1903,6 +1927,9 @@ export default function PageCreatorRunnerPage() {
               <tr className="bg-[#0c121d] border-b border-[#1e293b]">
                 <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-14">
                   STT
+                </th>
+                <th className="py-3.5 px-3 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-24 text-center">
+                  VÒNG
                 </th>
                 <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-36">
                   UID
@@ -1927,16 +1954,19 @@ export default function PageCreatorRunnerPage() {
             <tbody className="divide-y divide-[#1b2638]/40">
               {parsedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-gray-500 text-xs">
+                  <td colSpan={8} className="py-12 text-center text-gray-500 text-xs">
                     Chưa có dữ liệu Fanpage. Hãy nhập danh sách ở khung bên trên hoặc tải tệp .CSV / .TXT để xem chi tiết tại đây.
                   </td>
                 </tr>
+              ) : selectedUids.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-amber-400/90 text-xs">
+                    Vui lòng chọn ít nhất 1 tài khoản Facebook ở danh sách bên trái để phân bổ lịch tạo theo từng vòng.
+                  </td>
+                </tr>
               ) : (
-                parsedItems.map((item, idx) => {
-                  const assignedUid =
-                    selectedUids.length > 0
-                      ? selectedUids[idx % selectedUids.length]
-                      : accounts[idx % accounts.length]?.uid || targetAdminUid || "-";
+                previewPages.map((item, idx) => {
+                  const assignedUid = item.uid;
 
                   const {
                     isValid,
@@ -1954,6 +1984,13 @@ export default function PageCreatorRunnerPage() {
                       {/* STT */}
                       <td className="py-3.5 px-4 font-mono text-gray-400">
                         {String(idx + 1).padStart(2, "0")}
+                      </td>
+
+                      {/* VÒNG */}
+                      <td className="py-3.5 px-3 text-center">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
+                          Vòng {item.loop_round || 1}
+                        </span>
                       </td>
 
                       {/* UID */}
@@ -2063,7 +2100,7 @@ export default function PageCreatorRunnerPage() {
                 />
               </svg>
               <span className="text-white font-medium whitespace-nowrap">
-                {parsedItems.length} Fanpage
+                {previewPages.length !== parsedItems.length ? `${previewPages.length} / ${parsedItems.length}` : parsedItems.length} Fanpage
               </span>
             </div>
 

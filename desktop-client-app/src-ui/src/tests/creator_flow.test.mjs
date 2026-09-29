@@ -131,16 +131,18 @@ function validatePageItem(item) {
   };
 }
 
-function buildPages(parsedItems, selectedUids) {
+function buildPages(parsedItems, selectedUids, repeatCount = 1) {
   if (!parsedItems || parsedItems.length === 0 || !selectedUids || selectedUids.length === 0) {
     return [];
   }
-  return parsedItems.map((item, idx) => ({
+  const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, repeatCount));
+  return parsedItems.slice(0, maxPages).map((item, idx) => ({
     uid: selectedUids[idx % selectedUids.length],
     page_name: item.page_name,
     phone: item.phone,
     email: item.email,
     address: item.address,
+    loop_round: Math.floor(idx / selectedUids.length) + 1,
   }));
 }
 
@@ -367,15 +369,72 @@ describe("2. Field-Level Validation Rules Suite", () => {
   });
 });
 
-describe("3. Round-Robin Mapping Suite (1 UID : 1 Page vs 1 UID : N Pages)", () => {
+describe("3. Round-Robin Mapping Suite (1 UID : 1 Page vs 1 UID : N Pages & Vòng lặp)", () => {
   it("Khớp chuẩn 1:1 khi số nick bằng số page", () => {
     const pages = [{ page_name: "P1" }, { page_name: "P2" }, { page_name: "P3" }];
     const uids = ["101", "102", "103"];
-    const mapped = buildPages(pages, uids);
+    const mapped = buildPages(pages, uids, 1);
     assert.equal(mapped.length, 3);
     assert.equal(mapped[0].uid, "101");
+    assert.equal(mapped[0].loop_round, 1);
     assert.equal(mapped[1].uid, "102");
+    assert.equal(mapped[1].loop_round, 1);
     assert.equal(mapped[2].uid, "103");
+    assert.equal(mapped[2].loop_round, 1);
+  });
+
+  it("Kịch bản 10 page x 5 account với Vòng lặp = 1: Chỉ chạy đúng 5 page đầu tiên cho 5 nick", () => {
+    const pages = Array.from({ length: 10 }, (_, i) => ({ page_name: `Page ${i + 1}` }));
+    const uids = ["Acc1", "Acc2", "Acc3", "Acc4", "Acc5"];
+    const mapped = buildPages(pages, uids, 1);
+
+    // Chỉ lấy đúng 5 page đầu tiên
+    assert.equal(mapped.length, 5);
+    for (let i = 0; i < 5; i++) {
+      assert.equal(mapped[i].uid, uids[i]);
+      assert.equal(mapped[i].page_name, `Page ${i + 1}`);
+      assert.equal(mapped[i].loop_round, 1);
+    }
+  });
+
+  it("Kịch bản 10 page x 5 account với Vòng lặp = 2: Chạy 5 page đầu ở Vòng 1, sau đó 5 page sau ở Vòng 2", () => {
+    const pages = Array.from({ length: 10 }, (_, i) => ({ page_name: `Page ${i + 1}` }));
+    const uids = ["Acc1", "Acc2", "Acc3", "Acc4", "Acc5"];
+    const mapped = buildPages(pages, uids, 2);
+
+    assert.equal(mapped.length, 10);
+    // Vòng 1: Page 1..5 cho Acc1..Acc5
+    for (let i = 0; i < 5; i++) {
+      assert.equal(mapped[i].uid, uids[i]);
+      assert.equal(mapped[i].page_name, `Page ${i + 1}`);
+      assert.equal(mapped[i].loop_round, 1);
+    }
+    // Vòng 2: Page 6..10 cho Acc1..Acc5
+    for (let i = 5; i < 10; i++) {
+      assert.equal(mapped[i].uid, uids[i - 5]);
+      assert.equal(mapped[i].page_name, `Page ${i + 1}`);
+      assert.equal(mapped[i].loop_round, 2);
+    }
+  });
+
+  it("Kịch bản số lẻ: 7 page x 5 account với Vòng lặp = 2: Vòng 1 chạy 5 nick, Vòng 2 chạy 2 nick còn lại", () => {
+    const pages = Array.from({ length: 7 }, (_, i) => ({ page_name: `Page ${i + 1}` }));
+    const uids = ["Acc1", "Acc2", "Acc3", "Acc4", "Acc5"];
+    const mapped = buildPages(pages, uids, 2);
+
+    assert.equal(mapped.length, 7);
+    // Vòng 1: Page 1..5 cho Acc1..Acc5
+    for (let i = 0; i < 5; i++) {
+      assert.equal(mapped[i].uid, uids[i]);
+      assert.equal(mapped[i].loop_round, 1);
+    }
+    // Vòng 2: Page 6 cho Acc1, Page 7 cho Acc2
+    assert.equal(mapped[5].uid, "Acc1");
+    assert.equal(mapped[5].page_name, "Page 6");
+    assert.equal(mapped[5].loop_round, 2);
+    assert.equal(mapped[6].uid, "Acc2");
+    assert.equal(mapped[6].page_name, "Page 7");
+    assert.equal(mapped[6].loop_round, 2);
   });
 
   it("Phân phối xoay vòng Round-Robin khi 1 nick gánh nhiều Page (1 UID : N Pages)", () => {
@@ -387,13 +446,18 @@ describe("3. Round-Robin Mapping Suite (1 UID : 1 Page vs 1 UID : N Pages)", () 
       { page_name: "P5" },
     ];
     const uids = ["101", "102"];
-    const mapped = buildPages(pages, uids);
+    const mapped = buildPages(pages, uids, 3);
     assert.equal(mapped.length, 5);
     assert.equal(mapped[0].uid, "101");
+    assert.equal(mapped[0].loop_round, 1);
     assert.equal(mapped[1].uid, "102");
+    assert.equal(mapped[1].loop_round, 1);
     assert.equal(mapped[2].uid, "101");
+    assert.equal(mapped[2].loop_round, 2);
     assert.equal(mapped[3].uid, "102");
+    assert.equal(mapped[3].loop_round, 2);
     assert.equal(mapped[4].uid, "101");
+    assert.equal(mapped[4].loop_round, 3);
   });
 
   it("Trả về danh sách rỗng nếu không có nick nào hoặc không có page nào", () => {

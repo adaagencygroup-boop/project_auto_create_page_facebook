@@ -693,6 +693,104 @@ class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processed_pages.count("P1"), 3)
         self.assertEqual(processed_pages.count("P2"), 3)
 
+    # ── Test C4b: Kịch bản 10 page x 5 account (Vòng 1 chạy 5 page, Vòng 2 chạy 5 page tiếp theo) ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_repeat_rounds_five_accounts_ten_pages(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        execution_order = []
+
+        def tracking_worker(item, *args, **kwargs):
+            execution_order.append((item["uid"], item["page_name"], item.get("loop_round", 1)))
+
+        mock_worker.side_effect = tracking_worker
+
+        # 10 pages được frontend chia đều: 5 nick x 2 vòng
+        pages = [
+            routes.CreatePageItem(uid="10001", page_name="Page 1", loop_round=1),
+            routes.CreatePageItem(uid="10002", page_name="Page 2", loop_round=1),
+            routes.CreatePageItem(uid="10003", page_name="Page 3", loop_round=1),
+            routes.CreatePageItem(uid="10004", page_name="Page 4", loop_round=1),
+            routes.CreatePageItem(uid="10005", page_name="Page 5", loop_round=1),
+            routes.CreatePageItem(uid="10001", page_name="Page 6", loop_round=2),
+            routes.CreatePageItem(uid="10002", page_name="Page 7", loop_round=2),
+            routes.CreatePageItem(uid="10003", page_name="Page 8", loop_round=2),
+            routes.CreatePageItem(uid="10004", page_name="Page 9", loop_round=2),
+            routes.CreatePageItem(uid="10005", page_name="Page 10", loop_round=2),
+        ]
+
+        req = routes.CreatePageRequest(
+            pages=pages,
+            target_admin_uid="20002",
+            threads=3,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=2,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        self.assertEqual(len(execution_order), 10)
+        # Kiểm tra mỗi nick 10001..10005 đều tạo đúng 2 page: 1 page ở Vòng 1, 1 page ở Vòng 2
+        for uid in ["10001", "10002", "10003", "10004", "10005"]:
+            nick_pages = [p for p in execution_order if p[0] == uid]
+            self.assertEqual(len(nick_pages), 2)
+            self.assertEqual(nick_pages[0][2], 1)  # Vòng 1
+            self.assertEqual(nick_pages[1][2], 2)  # Vòng 2
+
+    # ── Test C4c: Kịch bản số lẻ: 7 page x 5 account x 2 vòng lặp ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_odd_pages_seven_pages_five_accounts(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        execution_order = []
+
+        def tracking_worker(item, *args, **kwargs):
+            execution_order.append((item["uid"], item["page_name"], item.get("loop_round", 1)))
+
+        mock_worker.side_effect = tracking_worker
+
+        # 7 pages: Vòng 1 có 5 nick chạy, Vòng 2 chỉ còn 2 nick (10001, 10002) chạy
+        pages = [
+            routes.CreatePageItem(uid="10001", page_name="Page 1", loop_round=1),
+            routes.CreatePageItem(uid="10002", page_name="Page 2", loop_round=1),
+            routes.CreatePageItem(uid="10003", page_name="Page 3", loop_round=1),
+            routes.CreatePageItem(uid="10004", page_name="Page 4", loop_round=1),
+            routes.CreatePageItem(uid="10005", page_name="Page 5", loop_round=1),
+            routes.CreatePageItem(uid="10001", page_name="Page 6", loop_round=2),
+            routes.CreatePageItem(uid="10002", page_name="Page 7", loop_round=2),
+        ]
+
+        req = routes.CreatePageRequest(
+            pages=pages,
+            target_admin_uid="20002",
+            threads=3,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=2,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        self.assertEqual(len(execution_order), 7)
+        # 10001 & 10002 chạy 2 page (Vòng 1 & Vòng 2)
+        self.assertEqual(len([p for p in execution_order if p[0] == "10001"]), 2)
+        self.assertEqual(len([p for p in execution_order if p[0] == "10002"]), 2)
+        # 10003, 10004, 10005 chỉ chạy 1 page vì danh sách đã hết
+        self.assertEqual(len([p for p in execution_order if p[0] == "10003"]), 1)
+        self.assertEqual(len([p for p in execution_order if p[0] == "10004"]), 1)
+        self.assertEqual(len([p for p in execution_order if p[0] == "10005"]), 1)
+
     # ── Test C5: Dừng khẩn cấp giữa chừng khi nhiều luồng đang chạy ──
     @patch("app.local_api.sse_broadcaster.broadcast")
     @patch("app.local_api.routes.close_scoped_active_drivers")

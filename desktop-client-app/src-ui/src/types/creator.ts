@@ -4,6 +4,7 @@ export interface CreatePageItem {
   phone?: string;
   email?: string;
   address?: string;
+  loop_round?: number;
 }
 
 export interface CreatePageRequest {
