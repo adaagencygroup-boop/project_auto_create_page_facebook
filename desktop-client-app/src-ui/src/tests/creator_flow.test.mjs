@@ -1018,40 +1018,158 @@ function formatDuration(totalSec) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function computeETR(elapsedSec, successCount, failedCount, totalCount, activeThreadsCount, maxThreads) {
+function computeETR({
+  elapsedSec,
+  successCount,
+  failedCount,
+  totalCount,
+  activeThreadsCount,
+  maxThreads,
+  maxRunningPercent = 0,
+  isProcessEnded = false,
+}) {
+  if (isProcessEnded || totalCount <= 0) return null;
   const doneCount = successCount + failedCount;
-  if (doneCount === 0 || elapsedSec < 5) return "Đang tính...";
-  const timePerTask = elapsedSec / doneCount;
   const remainingTasks = totalCount - doneCount;
   if (remainingTasks <= 0) return "Sắp hoàn tất";
-  const effectiveThreads = Math.max(1, activeThreadsCount || maxThreads);
-  const remainingSec = Math.round((remainingTasks * timePerTask) / effectiveThreads);
+
+  const effectiveThreads = Math.max(1, activeThreadsCount || maxThreads || 1);
+
+  // Phase 1: Khi chưa có task nào hoàn tất (doneCount === 0)
+  if (doneCount === 0) {
+    if (elapsedSec < 3) return "Đang tính...";
+
+    let singleTaskDuration = 85;
+    if (maxRunningPercent >= 15 && elapsedSec >= 8) {
+      const observedPace = elapsedSec / (maxRunningPercent / 100);
+      singleTaskDuration = Math.min(180, Math.max(45, observedPace));
+    }
+
+    const batches = Math.ceil(totalCount / effectiveThreads);
+    const estimatedTotalSec = batches * singleTaskDuration;
+    const remainingSec = Math.max(10, Math.round(estimatedTotalSec - elapsedSec));
+    return `~${formatDuration(remainingSec)}`;
+  }
+
+  // Phase 2: Đã có ít nhất 1 task hoàn tất (doneCount >= 1)
+  const divisor = Math.max(doneCount, effectiveThreads);
+  const remainingSec = Math.max(10, Math.round((remainingTasks * elapsedSec) / divisor));
   return `~${formatDuration(remainingSec)}`;
 }
 
-describe("12. Product Optimization: Live Timer & ETR Computation Suite", () => {
+describe("12. Product Optimization: Live Timer & 2-Phase Adaptive ETR Suite", () => {
   it("Định dạng chuẩn mm:ss khi thời gian dưới 1 giờ và hh:mm:ss khi trên 1 giờ", () => {
     assert.equal(formatDuration(45), "00:45");
     assert.equal(formatDuration(125), "02:05");
     assert.equal(formatDuration(3665), "01:01:05");
   });
 
-  it("Tính toán chính xác thời gian ước tính còn lại (ETR) dựa trên tốc độ và số luồng", () => {
-    // Đã chạy 120s, xong 4/10 page, chạy 2 luồng
-    // timePerTask = 120 / 4 = 30s. Còn lại 6 page.
-    // remainingSec = (6 * 30) / 2 = 90s (01:30)
-    const etr = computeETR(120, 3, 1, 10, 2, 2);
-    assert.equal(etr, "~01:30");
-  });
-
-  it("Báo 'Đang tính...' khi chưa có task nào hoàn thành", () => {
-    const etr = computeETR(10, 0, 0, 10, 2, 2);
+  it("Pha 1 (0s - 2s đầu): Trả về 'Đang tính...' khi các luồng vừa mới khởi động", () => {
+    const etr = computeETR({
+      elapsedSec: 1,
+      successCount: 0,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+    });
     assert.equal(etr, "Đang tính...");
   });
 
-  it("Báo 'Sắp hoàn tất' khi tất cả các task đã hoàn thành", () => {
-    const etr = computeETR(150, 10, 0, 10, 2, 2);
+  it("Pha 1 (Từ giây thứ 3 trở đi): Ước lượng sớm thông minh bằng Benchmark 85s/page theo số đợt luồng", () => {
+    // 10 page, 3 luồng -> ceil(10/3) = 4 đợt * 85s = 340s. Chạy được 5s -> còn 335s (~05:35)
+    const etr = computeETR({
+      elapsedSec: 5,
+      successCount: 0,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+    });
+    assert.equal(etr, "~05:35");
+  });
+
+  it("Pha 1 (Có tiến độ % luồng): Tự thích ứng theo tốc độ mạng & máy thực tế (không chờ task xong)", () => {
+    // Chạy được 30s, luồng cao nhất đang đạt 40% (0.4) -> Tốc độ thực tế: 30 / 0.4 = 75s/page
+    // 4 đợt * 75s = 300s. Đã chạy 30s -> còn 270s (~04:30)
+    const etr = computeETR({
+      elapsedSec: 30,
+      successCount: 0,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+      maxRunningPercent: 40,
+    });
+    assert.equal(etr, "~04:30");
+  });
+
+  it("Pha 2 (Đã có 1 task xong): Mượt mà chuyển tiếp, không bị nhảy giọt phóng đại thời gian", () => {
+    // 10 page, 3 luồng, 1 task xong ở giây 75, còn lại 9 task
+    // divisor = max(1, 3) = 3 -> (9 * 75) / 3 = 225s (~03:45)
+    const etr = computeETR({
+      elapsedSec: 75,
+      successCount: 1,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+    });
+    assert.equal(etr, "~03:45");
+  });
+
+  it("Pha 2 (Đa luồng chuẩn Little's Law): Khắc phục triệt để lỗi chia 2 lần số luồng", () => {
+    // 10 page, 2 luồng, đã xong 4 page trong 120s, còn lại 6 page
+    // Code cũ: (6 * (120/4)) / 2 = 90s (~01:30) -> BỊ SAI GẤP ĐÔI! (Thực tế 2 luồng làm 6 page mất 3 batch * 60s = 180s)
+    // Code mới: divisor = max(4, 2) = 4 -> (6 * 120) / 4 = 180s (~03:00) -> CHÍNH XÁC 100%!
+    const etr = computeETR({
+      elapsedSec: 120,
+      successCount: 3,
+      failedCount: 1,
+      totalCount: 10,
+      activeThreadsCount: 2,
+      maxThreads: 2,
+    });
+    assert.equal(etr, "~03:00");
+  });
+
+  it("Pha 2 (Đơn luồng 1 thread): Tính toán chính xác theo tốc độ thực tế của 1 luồng", () => {
+    // 5 page, 1 luồng, 1 page xong ở giây 80, còn 4 page
+    // divisor = max(1, 1) = 1 -> (4 * 80) / 1 = 320s (~05:20)
+    const etr = computeETR({
+      elapsedSec: 80,
+      successCount: 1,
+      failedCount: 0,
+      totalCount: 5,
+      activeThreadsCount: 1,
+      maxThreads: 1,
+    });
+    assert.equal(etr, "~05:20");
+  });
+
+  it("Báo 'Sắp hoàn tất' khi tất cả các task đã hoàn thành (remainingTasks <= 0)", () => {
+    const etr = computeETR({
+      elapsedSec: 150,
+      successCount: 10,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 0,
+      maxThreads: 2,
+    });
     assert.equal(etr, "Sắp hoàn tất");
+  });
+
+  it("Trả về null khi tiến trình đã kết thúc (isProcessEnded = true)", () => {
+    const etr = computeETR({
+      elapsedSec: 150,
+      successCount: 10,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 0,
+      maxThreads: 2,
+      isProcessEnded: true,
+    });
+    assert.equal(etr, null);
   });
 });
 

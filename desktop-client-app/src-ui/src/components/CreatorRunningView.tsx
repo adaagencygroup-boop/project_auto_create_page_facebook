@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { parseToVietnamDate } from "@/lib/date-utils";
+import { calculateEstimatedTimeRemaining, formatDuration } from "@/lib/etr";
 
 export interface RunningTaskItem {
   uid: string;
@@ -668,27 +669,31 @@ export default function CreatorRunningView({
     return () => clearInterval(timer);
   }, [isProcessEnded]);
 
-  const formatDuration = (totalSec: number) => {
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (h > 0) {
-      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    }
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  };
+  const maxRunningPercent = useMemo(() => {
+    return activeThreads.length > 0 ? Math.max(...activeThreads.map((t) => t.percent || 0)) : 0;
+  }, [activeThreads]);
 
   const etrDisplay = useMemo(() => {
-    const doneCount = successCount + failedCount;
-    if (isProcessEnded) return null;
-    if (doneCount === 0 || elapsedSeconds < 5) return "Đang tính...";
-    const timePerTask = elapsedSeconds / doneCount;
-    const remainingTasks = totalCount - doneCount;
-    if (remainingTasks <= 0) return "Sắp hoàn tất";
-    const effectiveThreads = Math.max(1, activeThreads.length || maxThreads);
-    const remainingSec = Math.round((remainingTasks * timePerTask) / effectiveThreads);
-    return `~${formatDuration(remainingSec)}`;
-  }, [successCount, failedCount, totalCount, elapsedSeconds, isProcessEnded, activeThreads.length, maxThreads]);
+    return calculateEstimatedTimeRemaining({
+      successCount,
+      failedCount,
+      totalCount,
+      elapsedSeconds,
+      isProcessEnded,
+      activeThreadsCount: activeThreads.length,
+      maxThreads,
+      maxRunningPercent,
+    });
+  }, [
+    successCount,
+    failedCount,
+    totalCount,
+    elapsedSeconds,
+    isProcessEnded,
+    activeThreads.length,
+    maxThreads,
+    maxRunningPercent,
+  ]);
 
   // ── 2. Sound Chime & Desktop Web Notification ──
   const playSuccessChime = () => {
