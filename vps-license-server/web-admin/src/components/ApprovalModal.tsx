@@ -41,8 +41,12 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
 
   const handleCustomDaysChange = (val: string) => {
     setCustomDaysInput(val);
+    if (val === "" || val === "-") {
+      setDays(0);
+      return;
+    }
     const parsed = parseInt(val, 10);
-    if (!isNaN(parsed) && parsed > 0) {
+    if (!isNaN(parsed)) {
       setDays(parsed);
     }
   };
@@ -51,20 +55,28 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
     const val = e.target.value; // Format YYYY-MM-DD
     if (!val) return;
     const selectedDate = new Date(val);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    let base = new Date();
+    if (isExtend && user.expired_at) {
+      const curExp = parseUtcDate(user.expired_at);
+      if (curExp && curExp > new Date()) {
+        base = new Date(curExp);
+      }
+    }
+    base.setHours(0, 0, 0, 0);
     selectedDate.setHours(0, 0, 0, 0);
 
-    const diffTime = selectedDate.getTime() - today.getTime();
-    const calculatedDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const diffTime = selectedDate.getTime() - base.getTime();
+    const calculatedDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
-    if (calculatedDays > 0) {
-      setDays(calculatedDays);
-      setCustomDaysInput(String(calculatedDays));
-    }
+    setDays(calculatedDays);
+    setCustomDaysInput(String(calculatedDays));
   };
 
   const handleConfirm = async () => {
+    if (days === 0) {
+      setError("Vui lòng nhập số ngày khác 0");
+      return;
+    }
     setLoadingApprove(true);
     setError("");
     try {
@@ -76,7 +88,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
       onSuccess();
       onClose();
     } catch (e: any) {
-      setError(e.message || (isExtend ? "Gia hạn thất bại" : "Phê duyệt thất bại"));
+      setError(e.message || (isExtend ? "Cập nhật thời hạn thất bại" : "Phê duyệt thất bại"));
     } finally {
       setLoadingApprove(false);
     }
@@ -324,10 +336,9 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
               <div className="apm-input-time-wrap">
                 <input
                   type="number"
-                  min={1}
                   value={customDaysInput}
                   onChange={(e) => handleCustomDaysChange(e.target.value)}
-                  placeholder="Nhập số ngày sử dụng"
+                  placeholder={isExtend ? "Nhập số ngày (VD: 30 hoặc -10 để trừ)" : "Nhập số ngày sử dụng"}
                   className="apm-input-time"
                 />
                 <span className="apm-input-time-suffix">Ngày</span>
@@ -356,7 +367,6 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                 <input
                   ref={datePickerRef}
                   type="date"
-                  min={new Date().toISOString().split("T")[0]}
                   onChange={handleDatePickerChange}
                   className="sr-only absolute inset-0 opacity-0 w-full h-full cursor-pointer"
                 />
@@ -377,10 +387,14 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                 <span>
                   {loadingApprove
                     ? isExtend
-                      ? "Đang gia hạn..."
+                      ? days < 0
+                        ? "Đang trừ ngày..."
+                        : "Đang gia hạn..."
                       : "Đang duyệt..."
                     : isExtend
-                    ? "Gia hạn"
+                    ? days < 0
+                      ? "Trừ ngày"
+                      : "Gia hạn"
                     : "Duyệt"}
                 </span>
               </button>

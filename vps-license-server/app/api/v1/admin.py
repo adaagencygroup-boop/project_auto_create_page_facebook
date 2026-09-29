@@ -210,7 +210,7 @@ async def extend_user(
     payload: ExtendDaysPayload,
     db: Session = Depends(get_db)
 ):
-    """Gia hạn thêm số ngày sử dụng."""
+    """Gia hạn thêm số ngày sử dụng (hoặc trừ bớt nếu payload.days âm)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -219,15 +219,23 @@ async def extend_user(
     user.expired_at = base + timedelta(days=payload.days)
     db.commit()
 
+    if payload.days >= 0:
+        action_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!"
+        action_text = f"Extended {payload.days} days"
+    else:
+        action_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
+        action_text = f"Deducted {abs(payload.days)} days"
+
     broadcast_client_event(
         user.username,
         action="extended",
-        message=f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!",
+        message=action_msg,
         extra={"days_added": payload.days, "new_expired_at": user.expired_at.isoformat()}
     )
 
+    logger.info(f"{action_text} for user {user.username}")
     return {
-        "message": f"Extended {payload.days} days for {user.username}",
+        "message": f"{action_text} for {user.username}",
         "new_expired_at": user.expired_at.isoformat()
     }
 
