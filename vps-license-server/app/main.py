@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import engine
-from app.models import user, notification  # noqa: trigger model registration
+from app.models import user, notification, user_session  # noqa: trigger model registration
 from app.api.v1 import auth, admin
 
 logging.basicConfig(
@@ -22,12 +22,16 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Tạo tất cả bảng DB khi startup
+    # Tạo tất cả bảng DB khi startup (ignore_errors để tránh crash nếu có)
     from app.core.database import Base
     from app.models.user import User
     from app.models.notification import SystemNotification
-    Base.metadata.create_all(bind=engine)
-    logger.info("✅ VPS License Server started. Database initialized.")
+    from app.models.user_session import UserSession
+    try:
+        Base.metadata.create_all(bind=engine)
+        logger.info("✅ VPS License Server started. Database initialized.")
+    except Exception as e:
+        logger.warning(f"⚠️ Database init warning: {e}")
     yield
     logger.info("VPS License Server shutting down.")
 

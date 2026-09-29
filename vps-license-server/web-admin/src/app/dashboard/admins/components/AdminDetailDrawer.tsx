@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect } from "react";
-import { User } from "@/lib/api";
+import React, { useEffect, useState } from "react";
+import { User, UserSessionSummary, api } from "@/lib/api";
 import {
   IconDetailBadge,
   IconClose,
@@ -33,6 +33,9 @@ export function AdminDetailDrawer({
   onDelete,
   onViewLogs,
 }: AdminDetailDrawerProps) {
+  const [sessionData, setSessionData] = useState<UserSessionSummary | null>(null);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
@@ -49,12 +52,56 @@ export function AdminDetailDrawer({
     };
   }, [isOpen, onClose]);
 
+  // Fetch session data when drawer opens
+  useEffect(() => {
+    if (!isOpen || !admin) {
+      setSessionData(null);
+      return;
+    }
+
+    const fetchSessions = async () => {
+      setLoadingSessions(true);
+      try {
+        const data = await api.getUserSessions(admin.id);
+        setSessionData(data);
+      } catch (err) {
+        console.error("Failed to fetch sessions:", err);
+        setSessionData(null);
+      } finally {
+        setLoadingSessions(false);
+      }
+    };
+
+    fetchSessions();
+  }, [isOpen, admin]);
+
   if (!isOpen || !admin) return null;
 
   const isLocked = admin.status === "banned";
-  const loginDateStr = admin.expired_at ? fmtDateTime(admin.expired_at) : "Chưa đăng nhập";
-  const ipLocationStr = admin.hwid ? `HWID: ${admin.hwid.slice(0, 16)}...` : "IP: 14.161.42.108 (TP.HCM)";
-  const activeSessions = isLocked ? 0 : 2;
+  
+  // Lấy thông tin đăng nhập từ session data thật
+  const loginDateStr = sessionData?.last_login_at 
+    ? fmtDateTime(sessionData.last_login_at) 
+    : admin.last_login_at 
+      ? fmtDateTime(admin.last_login_at) 
+      : "Chưa đăng nhập";
+  
+  // IP từ session hoặc user.last_login_ip fallback
+  const ipLocationStr = sessionData?.last_login_ip 
+    ? `IP: ${sessionData.last_login_ip}` 
+    : admin.last_login_ip 
+      ? `IP: ${admin.last_login_ip}` 
+      : admin.hwid 
+        ? `HWID: ${admin.hwid.slice(0, 16)}...` 
+        : "Không có dữ liệu";
+  
+  // Số phiên hoạt động từ session data
+  const activeSessions = isLocked ? 0 : (sessionData?.active_sessions_count ?? 0);
+  
+  // Device info
+  const deviceInfo = sessionData?.last_device_type && sessionData?.last_browser 
+    ? `(${sessionData.last_device_type}, ${sessionData.last_browser})`
+    : "(macOS, Web)"; // Fallback như cũ
 
   return (
     <div className="adm-drawer-backdrop" onClick={onClose}>
@@ -129,7 +176,11 @@ export function AdminDetailDrawer({
                     <span className="adm-drawer-session-dot" />
                     <span>{activeSessions} phiên</span>
                   </div>
-                  <span className="adm-drawer-session-device">(macOS, Web)</span>
+                  {sessionData && sessionData.last_device_type && (
+                    <span className="adm-drawer-session-device">
+                      ({sessionData.last_device_type}, {sessionData.last_browser})
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
