@@ -169,8 +169,12 @@ export const localApi = {
       body: JSON.stringify(account),
     }).then((r) => r.json()),
 
-  getAccountDetail: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then((r) => r.json()),
+  getAccountDetail: (uid: string): Promise<Account> =>
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   deleteAccount: (uid: string) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
