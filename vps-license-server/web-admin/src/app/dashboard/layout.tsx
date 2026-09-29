@@ -6,26 +6,60 @@ import Link from "next/link";
 import NotificationBell from "@/components/NotificationBell";
 import "./dashboard-layout.css";
 
-const NAV = [
-  { href: "/dashboard/users", label: "Quản lý người dùng" },
-  { href: "/dashboard/admins", label: "Quản lý Admin" },
-  { href: "/dashboard/notifications", label: "Nhật ký hoạt động" },
-];
+interface AdminInfo {
+  username: string;
+  role: string;
+  contact_info: string;
+}
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null);
+
+  // Menu navigation - chỉ superadmin mới thấy "Quản lý Admin"
+  const isSuperAdmin = adminInfo?.role === "superadmin";
+  const NAV = [
+    { href: "/dashboard/users", label: "Quản lý người dùng" },
+    ...(isSuperAdmin ? [{ href: "/dashboard/admins", label: "Quản lý Admin" }] : []),
+    { href: "/dashboard/notifications", label: "Nhật ký hoạt động" },
+  ];
 
   useEffect(() => {
     const token = localStorage.getItem("admin_token");
-    if (!token) router.push("/login");
+    if (!token) {
+      router.push("/login");
+      return;
+    }
+
+    // Fetch thông tin admin hiện tại
+    fetch(`${process.env.NEXT_PUBLIC_VPS_URL || 'http://localhost:8000'}/api/v1/admin/me`, {
+      headers: {
+        "Authorization": `Bearer ${token}`
+      }
+    })
+      .then(res => {
+        if (!res.ok) throw new Error('Unauthorized');
+        return res.json();
+      })
+      .then(data => {
+        setAdminInfo(data);
+      })
+      .catch(() => {
+        localStorage.removeItem("admin_token");
+        router.push("/login");
+      });
   }, [router]);
 
   const handleLogout = () => {
     localStorage.removeItem("admin_token");
     router.push("/login");
   };
+
+  const displayName = adminInfo?.username || "...";
+  const displayRole = adminInfo?.role === "superadmin" ? "Super Admin" : "Admin";
+  const displayEmail = adminInfo?.contact_info || "";
 
   return (
     <div className="dash-shell">
@@ -67,8 +101,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <img src="/icons/users-avatar.svg" alt="" />
                 </div>
                 <div className="dash-profile-meta">
-                  <span className="dash-profile-name">Super Admin</span>
-                  <span className="dash-profile-email">root@fbtool.internal</span>
+                  <span className="dash-profile-name">{displayRole}</span>
+                  <span className="dash-profile-email">{displayName}</span>
                 </div>
                 <img src="/icons/users-chevron-down.svg" alt="" className="dash-profile-chevron" />
               </button>
