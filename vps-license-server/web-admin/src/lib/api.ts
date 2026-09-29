@@ -50,6 +50,7 @@ export interface Notification {
   id: number;
   user_id: number | null;
   type: string;
+  target?: string;
   message: string;
   is_read: boolean;
   created_at: string;
@@ -120,8 +121,8 @@ export const api = {
   resetHwid: (id: number) =>
     fetchApi(`/api/v1/admin/users/${id}/hwid`, { method: "DELETE", body: JSON.stringify({ reason: "User request" }) }),
 
-  getNotifications: (unreadOnly = false): Promise<Notification[]> =>
-    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}`),
+  getNotifications: (unreadOnly = false, target: string = "admin"): Promise<Notification[]> =>
+    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}&target=${encodeURIComponent(target)}`),
 
   markRead: (id: number) =>
     fetchApi(`/api/v1/admin/notifications/${id}/read`, { method: "PUT" }),
