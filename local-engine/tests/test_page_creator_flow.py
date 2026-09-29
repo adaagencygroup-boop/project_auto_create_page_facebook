@@ -900,6 +900,60 @@ class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([p for p in execution_order if p[0] == "10001" and p[2] == 2]), 1)
         self.assertEqual(len([p for p in execution_order if p[0] == "10003" and p[2] == 2]), 1)
 
+    # ── Test C4f: 2 hoặc nhiều nick cùng xong 1 lúc tuyệt đối không bao giờ bốc trùng 1 page ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_simultaneous_finish_cannot_claim_same_page(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        claimed_round_2 = []
+
+        def worker_func(item, *args, **kwargs):
+            # Tất cả các nick cùng hoàn thành Vòng 1 đồng thời và lao vào bốc Vòng 2
+            if item.get("loop_round", 1) == 2:
+                claimed_round_2.append((item["uid"], item["page_name"]))
+            return {"success": True}
+
+        mock_worker.side_effect = worker_func
+
+        pages = [
+            routes.CreatePageItem(uid="10001", page_name="P1", loop_round=1),
+            routes.CreatePageItem(uid="10002", page_name="P2", loop_round=1),
+            routes.CreatePageItem(uid="10003", page_name="P3", loop_round=1),
+            routes.CreatePageItem(uid="10004", page_name="P4", loop_round=1),
+            routes.CreatePageItem(uid="10005", page_name="P5", loop_round=1),
+            routes.CreatePageItem(uid="10001", page_name="P6", loop_round=2),
+            routes.CreatePageItem(uid="10002", page_name="P7", loop_round=2),
+            routes.CreatePageItem(uid="10003", page_name="P8", loop_round=2),
+            routes.CreatePageItem(uid="10004", page_name="P9", loop_round=2),
+            routes.CreatePageItem(uid="10005", page_name="P10", loop_round=2),
+        ]
+
+        req = routes.CreatePageRequest(
+            pages=pages,
+            target_admin_uid="20002",
+            threads=5,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=2,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        # Kiểm tra ở Vòng 2: Có đúng 5 page được bốc
+        self.assertEqual(len(claimed_round_2), 5)
+        # Các page được bốc ở Vòng 2 phải hoàn toàn duy nhất (tập hợp 5 phần tử khác nhau, không có trùng lặp)
+        round_2_page_names = [p[1] for p in claimed_round_2]
+        self.assertEqual(len(set(round_2_page_names)), 5)
+        self.assertEqual(set(round_2_page_names), {"P6", "P7", "P8", "P9", "P10"})
+        # Mỗi nick nhận đúng 1 page ở Vòng 2
+        round_2_uids = [p[0] for p in claimed_round_2]
+        self.assertEqual(len(set(round_2_uids)), 5)
+
     # ── Test C5: Dừng khẩn cấp giữa chừng khi nhiều luồng đang chạy ──
     @patch("app.local_api.sse_broadcaster.broadcast")
     @patch("app.local_api.routes.close_scoped_active_drivers")
