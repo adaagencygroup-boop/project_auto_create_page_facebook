@@ -674,11 +674,11 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
     driver = None
     try:
         if stop_task_requested:
-            return
+            return {"success": False, "reason": "stopped"}
         account = AccountRepo.get_by_uid(db, uid)
         if not account:
             broadcast("error", f"❌ [{uid}] Không tìm thấy tài khoản", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
-            return
+            return {"success": False, "reason": "not_found"}
 
         password = decrypt(account.password, HWID)
 
@@ -753,7 +753,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         if stop_task_requested:
             broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng khẩn cấp sau khi mở trình duyệt.", uid=uid)
-            return
+            return {"success": False, "reason": "stopped"}
 
         # ── ĐẢM BẢO ĐÃ ĐĂNG NHẬP (Tự động đăng nhập lại nếu phiên bị hết hạn) ──
         from app.automation.login_flow import ensure_logged_in
@@ -776,7 +776,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
                 "status": "FAILED",
                 "log_detail": f"Lỗi đăng nhập: {login_check['error']}",
             })
-            return
+            return {"success": False, "reason": "login_failed", "error": login_check["error"]}
 
         if login_check.get("reloaded"):
             AccountRepo.update_login_status(db, uid, "logged_in")
@@ -798,7 +798,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         wait_if_paused()
         if stop_task_requested:
             broadcast("warning", f"⏹️ [{uid}] Tiến trình bị ngắt bởi lệnh dừng khẩn cấp.", uid=uid)
-            return
+            return {"success": False, "reason": "stopped"}
 
         if not page_result["success"]:
             broadcast("error", f"❌ [{uid}] Tạo page thất bại: {page_result['error']}", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
@@ -809,7 +809,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
                 "status": "FAILED",
                 "log_detail": page_result["error"],
             })
-            return
+            return {"success": False, "reason": "page_create_failed", "error": page_result["error"]}
 
         # Hoàn tất (Skip WhatsApp, Done)
         actual_page_url = finalize_page(driver)
@@ -893,6 +893,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         url_msg = f" ({final_url_so_far})" if final_url_so_far else ""
         broadcast("success", f"🎉 [{uid}] Hoàn tất! Page '{page_name}'{url_msg} - Status: {status}", uid=uid, extra={"action": "completed", "page_name": page_name, "page_url": final_url_so_far, "percent": 100})
+        return {"success": True, "page_url": final_url_so_far, "status": status}
 
     except Exception as e:
         if stop_task_requested:
@@ -910,6 +911,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
                 })
             except Exception:
                 pass
+        return {"success": False, "error": str(e)}
 
     finally:
         if driver:
@@ -1007,23 +1009,28 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
         loop = asyncio.get_event_loop()
         semaphore = asyncio.Semaphore(req.threads)
 
-        # Nhóm danh sách page theo từng UID để mỗi nick xử lý tuần tự các page của mình
-        pages_by_account = {}
-        for p in req.pages:
-            pages_by_account.setdefault(p.uid, []).append(p)
+        # Tách danh sách pages thành hàng đợi động theo từng vòng lặp (Round 1, Round 2, ...)
+        pages_by_round = {}
+        for idx, p in enumerate(req.pages):
+            if getattr(p, "loop_round", None) and p.loop_round > 1:
+                rnd = p.loop_round
+            else:
+                uid_seen_count = sum(1 for prev_p in req.pages[:idx] if prev_p.uid == p.uid)
+                rnd = uid_seen_count + 1
+            pages_by_round.setdefault(rnd, []).append(p)
 
-        # Nếu danh sách truyền vào chưa được phân bổ theo số vòng lặp (caller chưa phân bổ trước):
-        max_pages_per_acc = max((len(plist) for plist in pages_by_account.values()), default=1)
-        if max_pages_per_acc < req.repeat_count and not any((getattr(p, 'loop_round', 1) or 1) > 1 for p in req.pages):
-            for uid, plist in list(pages_by_account.items()):
-                base_pages = list(plist)
-                for rep in range(1, req.repeat_count):
-                    for bp in base_pages:
-                        cloned = bp.copy(update={"loop_round": rep + 1})
-                        pages_by_account[uid].append(cloned)
+        # Nếu danh sách truyền vào chưa đủ số vòng lặp theo req.repeat_count: nhân bản
+        if len(pages_by_round) < req.repeat_count and not any((getattr(p, 'loop_round', 1) or 1) > 1 for p in req.pages):
+            base_pages = list(pages_by_round.get(1, []))
+            for rep in range(len(pages_by_round) + 1, req.repeat_count + 1):
+                pages_by_round[rep] = [bp.model_copy(update={"loop_round": rep}) for bp in base_pages]
 
-        async def account_worker(uid, pages_for_acc):
-            for i, page_item in enumerate(pages_for_acc):
+        max_rounds = max(req.repeat_count, max(pages_by_round.keys(), default=1))
+        round_locks = {rnd: asyncio.Lock() for rnd in range(1, max_rounds + 1)}
+        uids = list(dict.fromkeys(p.uid for p in req.pages))
+
+        async def account_worker(uid):
+            for r in range(1, max_rounds + 1):
                 if stop_task_requested:
                     break
                 while pause_task_requested and not stop_task_requested:
@@ -1031,6 +1038,37 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
                 if stop_task_requested:
                     break
 
+                if r not in pages_by_round:
+                    break
+
+                # Bốc page tiếp theo trong hàng đợi của vòng r
+                page_item = None
+                async with round_locks[r]:
+                    if pages_by_round[r]:
+                        page_item = pages_by_round[r].pop(0)
+
+                # Nếu vòng này đã hết page để bốc -> nick này dừng
+                if not page_item:
+                    break
+
+                page_dict = page_item.model_dump() if hasattr(page_item, "model_dump") else page_item.dict()
+                page_dict["uid"] = uid
+                page_name = page_item.page_name
+
+                # Thông báo cho FE cập nhật dòng page này gán cho UID này
+                broadcast(
+                    "info",
+                    f"🎬 [{uid}] Bốc page '{page_name}' (Vòng {r})...",
+                    uid=uid,
+                    extra={
+                        "action": "claim",
+                        "page_name": page_name,
+                        "uid": uid,
+                        "loop_round": r,
+                    },
+                )
+
+                worker_succeeded = False
                 async with semaphore:
                     if stop_task_requested:
                         break
@@ -1039,30 +1077,42 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
                     if stop_task_requested:
                         break
 
-                    cur_round = getattr(page_item, "loop_round", None) or (i + 1)
-                    round_str = f" (Vòng {cur_round})" if (req.repeat_count > 1 or cur_round > 1) else ""
-                    broadcast("info", f"🎬 [{uid}] Bắt đầu thực hiện page '{page_item.page_name}'{round_str}...", uid=uid)
-
                     try:
-                        await loop.run_in_executor(
+                        res = await loop.run_in_executor(
                             executor,
                             _create_page_worker,
-                            page_item.dict(),
+                            page_dict,
                             req.target_admin_uid,
                             req.country_code,
                         )
+                        if isinstance(res, dict):
+                            worker_succeeded = res.get("success", False)
+                        else:
+                            worker_succeeded = True
                     except asyncio.CancelledError:
                         return
                     except Exception as worker_err:
                         logger.info(f"Worker task error: {worker_err}")
+                        worker_succeeded = False
 
-                # Nếu tài khoản này còn page ở vòng tiếp theo, nghỉ độc lập delay_min..delay_max
-                if not stop_task_requested and i < len(pages_for_acc) - 1:
+                # Nếu dừng khẩn cấp hoặc nick gặp lỗi checkpoint/die/thất bại: dừng nick này
+                if stop_task_requested:
+                    break
+                if not worker_succeeded:
+                    broadcast("warning", f"🛑 [{uid}] Gặp lỗi khi tạo page, dừng nick này không tiếp tục các vòng sau.", uid=uid)
+                    break
+
+                # Nếu còn vòng tiếp theo và vòng tiếp theo còn page trong pool, nghỉ delay
+                next_round = r + 1
+                has_next_pages = False
+                if next_round in pages_by_round:
+                    async with round_locks[next_round]:
+                        has_next_pages = len(pages_by_round[next_round]) > 0
+
+                if not stop_task_requested and worker_succeeded and has_next_pages:
                     delay_sec = round(random.uniform(req.delay_min, req.delay_max), 1) if req.delay_max > 0 else 0
                     if delay_sec > 0:
-                        cur_round = getattr(page_item, "loop_round", None) or (i + 1)
-                        next_round = cur_round + 1
-                        broadcast("info", f"⏳ Nick [{uid}] hoàn tất Vòng {cur_round}, tạm nghỉ {delay_sec}s trước Vòng {next_round}...")
+                        broadcast("info", f"⏳ Nick [{uid}] hoàn tất Vòng {r}, tạm nghỉ {delay_sec}s trước khi bốc page Vòng {next_round}...")
                         slept = 0.0
                         while slept < delay_sec and not stop_task_requested:
                             while pause_task_requested and not stop_task_requested:
@@ -1072,10 +1122,7 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
                             slept += step_sleep
 
         try:
-            account_tasks = [
-                account_worker(uid, acc_pages)
-                for uid, acc_pages in pages_by_account.items()
-            ]
+            account_tasks = [account_worker(uid) for uid in uids]
             await asyncio.gather(*account_tasks)
         except asyncio.CancelledError:
             logger.info("Main create pages task was cancelled.")

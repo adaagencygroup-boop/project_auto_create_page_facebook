@@ -783,13 +783,122 @@ class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         await routes.active_creator_task
 
         self.assertEqual(len(execution_order), 7)
-        # 10001 & 10002 chạy 2 page (Vòng 1 & Vòng 2)
-        self.assertEqual(len([p for p in execution_order if p[0] == "10001"]), 2)
-        self.assertEqual(len([p for p in execution_order if p[0] == "10002"]), 2)
-        # 10003, 10004, 10005 chỉ chạy 1 page vì danh sách đã hết
-        self.assertEqual(len([p for p in execution_order if p[0] == "10003"]), 1)
-        self.assertEqual(len([p for p in execution_order if p[0] == "10004"]), 1)
-        self.assertEqual(len([p for p in execution_order if p[0] == "10005"]), 1)
+        # Vòng 1 có đủ 5 nick chạy 5 page
+        round_1_items = [p for p in execution_order if p[2] == 1]
+        self.assertEqual(len(round_1_items), 5)
+        # Vòng 2 chỉ có đúng 2 nick chạy 2 page còn lại (vì danh sách chỉ có 7 page)
+        round_2_items = [p for p in execution_order if p[2] == 2]
+        self.assertEqual(len(round_2_items), 2)
+        # 2 nick chạy vòng 2 là 2 nick khác nhau
+        self.assertEqual(len(set(p[0] for p in round_2_items)), 2)
+
+    # ── Test C4d: Nick 3 xong trước ở Vòng 1 sẽ bốc ngay Page 6 (Page đầu tiên của Vòng 2) ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_fastest_account_claims_first_page_of_round_2(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        import time
+        execution_order = []
+
+        def worker_func(item, *args, **kwargs):
+            uid = item["uid"]
+            page_name = item["page_name"]
+            # Cho nick 10003 chạy siêu nhanh ở Vòng 1 (xong trước các nick khác)
+            if uid == "10003" and page_name == "Page 3":
+                time.sleep(0.001)
+            elif item.get("loop_round", 1) == 1:
+                time.sleep(0.03)
+            execution_order.append((uid, page_name, item.get("loop_round", 1)))
+            return {"success": True}
+
+        mock_worker.side_effect = worker_func
+
+        pages = [
+            routes.CreatePageItem(uid="10001", page_name="Page 1", loop_round=1),
+            routes.CreatePageItem(uid="10002", page_name="Page 2", loop_round=1),
+            routes.CreatePageItem(uid="10003", page_name="Page 3", loop_round=1),
+            routes.CreatePageItem(uid="10004", page_name="Page 4", loop_round=1),
+            routes.CreatePageItem(uid="10005", page_name="Page 5", loop_round=1),
+            routes.CreatePageItem(uid="10001", page_name="Page 6", loop_round=2),
+            routes.CreatePageItem(uid="10002", page_name="Page 7", loop_round=2),
+            routes.CreatePageItem(uid="10003", page_name="Page 8", loop_round=2),
+            routes.CreatePageItem(uid="10004", page_name="Page 9", loop_round=2),
+            routes.CreatePageItem(uid="10005", page_name="Page 10", loop_round=2),
+        ]
+
+        req = routes.CreatePageRequest(
+            pages=pages,
+            target_admin_uid="20002",
+            threads=5,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=2,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        self.assertEqual(len(execution_order), 10)
+        # Nick 10003 xong Vòng 1 trước tiên -> phải bốc được Page 6 ở Vòng 2!
+        nick_3_pages = [p for p in execution_order if p[0] == "10003"]
+        self.assertEqual(len(nick_3_pages), 2)
+        self.assertEqual(nick_3_pages[0], ("10003", "Page 3", 1))  # Vòng 1
+        self.assertEqual(nick_3_pages[1], ("10003", "Page 6", 2))  # Vòng 2: Bốc đúng Page 6!
+
+    # ── Test C4e: Nick lỗi nặng ở Vòng 1 dừng lại, các nick sống khác tiếp tục bốc Vòng 2 ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_faulty_account_stops_healthy_accounts_continue_round2(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        execution_order = []
+
+        def worker_func(item, *args, **kwargs):
+            uid = item["uid"]
+            if uid == "10002":
+                execution_order.append((uid, item["page_name"], "FAILED"))
+                return {"success": False, "reason": "checkpoint"}
+            execution_order.append((uid, item["page_name"], item.get("loop_round", 1)))
+            return {"success": True}
+
+        mock_worker.side_effect = worker_func
+
+        pages = [
+            routes.CreatePageItem(uid="10001", page_name="Page 1", loop_round=1),
+            routes.CreatePageItem(uid="10002", page_name="Page 2", loop_round=1),
+            routes.CreatePageItem(uid="10003", page_name="Page 3", loop_round=1),
+            routes.CreatePageItem(uid="10001", page_name="Page 4", loop_round=2),
+            routes.CreatePageItem(uid="10002", page_name="Page 5", loop_round=2),
+            routes.CreatePageItem(uid="10003", page_name="Page 6", loop_round=2),
+        ]
+
+        req = routes.CreatePageRequest(
+            pages=pages,
+            target_admin_uid="20002",
+            threads=3,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=2,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        # Nick 10002 bị lỗi ở Vòng 1 -> không bao giờ nhận page ở Vòng 2
+        nick_2_tasks = [p for p in execution_order if p[0] == "10002"]
+        self.assertEqual(len(nick_2_tasks), 1)
+        self.assertEqual(nick_2_tasks[0][2], "FAILED")
+
+        # Các nick 10001 và 10003 sống bình thường -> hoàn tất cả Vòng 1 và Vòng 2
+        self.assertEqual(len([p for p in execution_order if p[0] == "10001" and p[2] == 2]), 1)
+        self.assertEqual(len([p for p in execution_order if p[0] == "10003" and p[2] == 2]), 1)
 
     # ── Test C5: Dừng khẩn cấp giữa chừng khi nhiều luồng đang chạy ──
     @patch("app.local_api.sse_broadcaster.broadcast")

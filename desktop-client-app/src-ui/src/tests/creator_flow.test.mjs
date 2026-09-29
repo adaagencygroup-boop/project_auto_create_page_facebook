@@ -207,6 +207,18 @@ function processSSELog(prevTasks, isStopped, logItem) {
     targetIndex = updatedList.findIndex(
       (t) => t.uid === matchedUid && t.page_name === matchedPageName
     );
+    if (targetIndex === -1) {
+      targetIndex = updatedList.findIndex(
+        (t) => t.page_name === matchedPageName && t.status !== "completed"
+      );
+      if (targetIndex !== -1) {
+        updatedList[targetIndex] = {
+          ...updatedList[targetIndex],
+          uid: matchedUid,
+          loop_round: extra.loop_round || updatedList[targetIndex].loop_round,
+        };
+      }
+    }
   }
   if (targetIndex === -1) {
     targetIndex = updatedList.findIndex(
@@ -227,7 +239,18 @@ function processSSELog(prevTasks, isStopped, logItem) {
   }
 
   let updated = { ...t };
-  if (extra.action === "step") {
+  if (extra.action === "claim") {
+    if (!isStopped) {
+      updated = {
+        ...updated,
+        uid: matchedUid,
+        loop_round: extra.loop_round || updated.loop_round,
+        status: "running",
+        step: `Đã bốc bởi nick ${matchedUid}, bắt đầu xử lý...`,
+        percent: 5,
+      };
+    }
+  } else if (extra.action === "step") {
     if (!isStopped) {
       const cleanUrl =
         extra.page_url && !extra.page_url.includes("pages/creation")
@@ -765,6 +788,26 @@ describe("8. Concurrent SSE Log De-confliction Suite", () => {
     const updated = processSSELog(tasks, false, logMsg);
     assert.equal(updated[1].status, "running");
     assert.equal(updated[1].percent, 15);
+  });
+
+  it("Hàng đợi động: Khi Nick 3 bốc Page 6 (trước đó tạm gán Nick 1), dòng Page 6 tự động cập nhật UID sang Nick 3", () => {
+    const tasks = [
+      { uid: "Acc3", page_name: "Page 3", status: "completed", percent: 100 },
+      { uid: "Acc1", page_name: "Page 6", status: "pending", percent: 0, loop_round: 2 },
+    ];
+
+    const claimLog = {
+      uid: "Acc3",
+      message: "🎬 [Acc3] Bốc page 'Page 6' (Vòng 2)...",
+      extra: { action: "claim", page_name: "Page 6", uid: "Acc3", loop_round: 2 },
+    };
+
+    const updated = processSSELog(tasks, false, claimLog);
+    // Page 6 trước đây tạm gán cho Acc1, nay tự động chuyển sang Acc3!
+    assert.equal(updated[1].uid, "Acc3");
+    assert.equal(updated[1].page_name, "Page 6");
+    assert.equal(updated[1].status, "running");
+    assert.equal(updated[1].loop_round, 2);
   });
 });
 

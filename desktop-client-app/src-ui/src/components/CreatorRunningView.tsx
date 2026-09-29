@@ -240,6 +240,20 @@ export default function CreatorRunningView({
             targetIndex = currentList.findIndex(
               (t) => t.uid === matchedUid && t.page_name === matchedPageName
             );
+            // 1b. Hàng đợi động: Nếu page này được bốc bởi nick khác (chưa cập nhật UID thực tế), tìm theo Tên Page
+            if (targetIndex === -1) {
+              targetIndex = currentList.findIndex(
+                (t) => t.page_name === matchedPageName && t.status !== "completed"
+              );
+              if (targetIndex !== -1) {
+                currentList[targetIndex] = {
+                  ...currentList[targetIndex],
+                  uid: matchedUid,
+                  loop_round: extra.loop_round || currentList[targetIndex].loop_round,
+                };
+                anyChanged = true;
+              }
+            }
           }
 
           // 2. Nếu log không mang tên page: tìm page đang "running" của nick này
@@ -268,7 +282,20 @@ export default function CreatorRunningView({
             let taskChanged = false;
 
             // Priority 1: Structured extra actions from local engine
-            if (extra.action === "step") {
+            if (extra.action === "claim") {
+              if (!isStoppedRef.current) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  uid: matchedUid,
+                  loop_round: extra.loop_round || updatedTask.loop_round,
+                  status: "running" as const,
+                  step: `Đã bốc bởi nick ${matchedUid}, bắt đầu xử lý...`,
+                  subStage: "Khởi tạo môi trường",
+                  percent: 5,
+                };
+              }
+            } else if (extra.action === "step") {
               if (!isStoppedRef.current) {
                 taskChanged = true;
                 const cleanPageUrl =
