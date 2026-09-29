@@ -409,17 +409,13 @@ export default function UserTable({
                             <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
                           </Link>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedUserForEdit(u);
-                              setIsEditModalOpen(true);
-                            }}
+                          <Link
+                            href={`/dashboard/users/${u.id}/edit`}
                             className="ut-action-btn"
                             title="Sửa"
                           >
                             <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                          </button>
+                          </Link>
 
                           <div className="ut-action-menu-wrap">
                             <button
