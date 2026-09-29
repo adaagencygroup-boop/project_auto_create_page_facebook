@@ -50,6 +50,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     notification = SystemNotification(
         user_id=user.id,
         type="NEW_REGISTRATION",
+        target="admin",
         message=f"Người dùng mới đăng ký: {req.username} | Liên hệ: {req.contact_info}"
     )
     db.add(notification)
@@ -335,7 +336,7 @@ async def list_user_notifications(
     if target_username:
         user = db.query(User).filter(User.username == target_username).first()
 
-    query = db.query(SystemNotification).filter(SystemNotification.type != "NEW_REGISTRATION")
+    query = db.query(SystemNotification).filter(SystemNotification.target.in_(["user", "all"]))
     if user:
         # Lấy thông báo gửi riêng cho user này HOẶC thông báo hệ thống chung (user_id IS NULL)
         query = query.filter(
@@ -389,7 +390,7 @@ async def mark_all_user_notifications_read(
 
     query = db.query(SystemNotification).filter(
         SystemNotification.is_read == False,
-        SystemNotification.type != "NEW_REGISTRATION"
+        SystemNotification.target.in_(["user", "all"])
     )
     if user:
         query = query.filter(
