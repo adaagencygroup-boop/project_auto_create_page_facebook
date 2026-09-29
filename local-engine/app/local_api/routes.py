@@ -353,7 +353,7 @@ def _open_live_browser_worker(uid: str):
         human_sleep(2.0, 3.0)
 
         # Nếu chưa login, thực hiện login
-        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa
+        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, _handle_post_login_popups
         from app.automation.locators import LOGIN
         from app.automation.browser_manager import wait_and_find, human_type
 
@@ -391,6 +391,9 @@ def _open_live_browser_worker(uid: str):
                         _handle_2fa(driver, two_fa_plain)
                 except Exception as e:
                     logger.warning(f"Auto-login form attempt note: {e}")
+
+        # Tự động đóng popup Dismiss nếu xuất hiện sau khi mở trình duyệt
+        _handle_post_login_popups(driver)
 
         if _check_logged_in(driver):
             from app.automation.login_flow import _get_profile_name
