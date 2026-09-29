@@ -337,7 +337,7 @@ async def extend_user(
     payload: ExtendDaysPayload,
     db: Session = Depends(get_db)
 ):
-    """Gia hạn thêm số ngày sử dụng."""
+    """Gia hạn thêm số ngày sử dụng (hoặc trừ bớt nếu payload.days âm)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -345,11 +345,20 @@ async def extend_user(
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
     user.expired_at = base + timedelta(days=payload.days)
 
+    if payload.days >= 0:
+        notif_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày sử dụng!"
+        action_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!"
+        action_text = f"Extended {payload.days} days"
+    else:
+        notif_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
+        action_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
+        action_text = f"Deducted {abs(payload.days)} days"
+
     notif = SystemNotification(
         user_id=user.id,
         type="LICENSE_EXTENDED",
         target="user",
-        message=f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày sử dụng!"
+        message=notif_msg
     )
     db.add(notif)
     db.commit()
@@ -357,7 +366,7 @@ async def extend_user(
     broadcast_client_event(
         user.username,
         action="extended",
-        message=f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!",
+        message=action_msg,
         extra={
             "id": notif.id,
             "type": notif.type,
@@ -367,8 +376,9 @@ async def extend_user(
         }
     )
 
+    logger.info(f"{action_text} for user {user.username}")
     return {
-        "message": f"Extended {payload.days} days for {user.username}",
+        "message": f"{action_text} for {user.username}",
         "new_expired_at": user.expired_at.isoformat()
     }
 
