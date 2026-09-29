@@ -374,18 +374,22 @@ async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get
     errors = []
 
     for uid in req.uids:
-        if not AccountRepo.get_by_uid(db, uid):
-            errors.append({"uid": uid, "error": "Không tìm thấy tài khoản"})
-            continue
+        account_exists = AccountRepo.get_by_uid(db, uid) is not None
 
         try:
-            deleted_profile_count += len(delete_profiles_by_uid(uid))
+            removed_profiles = delete_profiles_by_uid(uid)
+            deleted_profile_count += len(removed_profiles)
         except (ValueError, RuntimeError) as exc:
             errors.append({"uid": uid, "error": str(exc)})
             continue
 
-        if AccountRepo.delete(db, uid):
-            deleted_count += 1
+        if account_exists:
+            if AccountRepo.delete(db, uid):
+                deleted_count += 1
+            else:
+                errors.append({"uid": uid, "error": "Không thể xóa tài khoản khỏi cơ sở dữ liệu"})
+        elif not removed_profiles:
+            errors.append({"uid": uid, "error": "Không tìm thấy tài khoản hoặc thư mục profile"})
 
     broadcast("info", f"🗑️ Đã xóa {deleted_count} tài khoản khỏi danh sách")
     return {
@@ -398,8 +402,7 @@ async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get
 @router.delete("/accounts/{uid}")
 async def delete_account(uid: str, db: Session = Depends(get_db)):
     """Xóa tài khoản và folder UID tại cả hai nơi lưu browser profile."""
-    if not AccountRepo.get_by_uid(db, uid):
-        raise HTTPException(status_code=404, detail="Account not found")
+    account_exists = AccountRepo.get_by_uid(db, uid) is not None
 
     try:
         deleted_profiles = delete_profiles_by_uid(uid)
@@ -411,11 +414,13 @@ async def delete_account(uid: str, db: Session = Depends(get_db)):
             detail=f"Không thể xóa folder profile của UID {uid}: {exc}",
         ) from exc
 
-    deleted = AccountRepo.delete(db, uid)
-    if not deleted:
+    deleted = AccountRepo.delete(db, uid) if account_exists else False
+    if account_exists and not deleted:
+        raise HTTPException(status_code=500, detail="Không thể xóa tài khoản khỏi cơ sở dữ liệu")
+    if not deleted and not deleted_profiles:
         raise HTTPException(status_code=404, detail="Account not found")
-    broadcast("info", f"🗑️ Đã xóa tài khoản UID: {uid}")
-    return {"deleted": True, "profiles_deleted": deleted_profiles}
+    broadcast("info", f"🗑️ Đã xóa tài khoản và/hoặc browser profile UID: {uid}")
+    return {"deleted": deleted, "profiles_deleted": deleted_profiles}
 
 
 # ── Nút Auto-Login (Mở Live Chrome Browser) ──
