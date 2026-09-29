@@ -281,6 +281,8 @@
   background: none;
   border: none;
   cursor: pointer;
+  text-decoration: none;
+  color: inherit;
 }
 
 .ut-action-btn:hover {

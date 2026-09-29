@@ -17,12 +17,40 @@ export interface User {
   expired_at: string | null;
   created_at: string;
   days_remaining: number | null;
+  // Login session info
+  last_login_at: string | null;
+  last_login_ip: string | null;
+}
+
+export interface UserSession {
+  id: number;
+  user_id: number;
+  ip_address: string | null;
+  device_type: string | null;
+  browser: string | null;
+  os: string | null;
+  login_at: string;
+  last_active_at: string;
+  is_active: boolean;
+  logout_at: string | null;
+}
+
+export interface UserSessionSummary {
+  last_login_at: string | null;
+  last_login_ip: string | null;
+  last_device_type: string | null;
+  last_browser: string | null;
+  last_os: string | null;
+  active_sessions_count: number;
+  total_sessions: number;
+  sessions: UserSession[];
 }
 
 export interface Notification {
   id: number;
   user_id: number | null;
   type: string;
+  target?: string;
   message: string;
   is_read: boolean;
   created_at: string;
@@ -93,13 +121,19 @@ export const api = {
   resetHwid: (id: number) =>
     fetchApi(`/api/v1/admin/users/${id}/hwid`, { method: "DELETE", body: JSON.stringify({ reason: "User request" }) }),
 
-  getNotifications: (unreadOnly = false): Promise<Notification[]> =>
-    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}`),
+  getNotifications: (unreadOnly = false, target: string = "admin"): Promise<Notification[]> =>
+    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}&target=${encodeURIComponent(target)}`),
 
   markRead: (id: number) =>
     fetchApi(`/api/v1/admin/notifications/${id}/read`, { method: "PUT" }),
 
   markAllRead: () =>
     fetchApi("/api/v1/admin/notifications/read-all", { method: "PUT" }),
+
+  getUserSessions: (userId: number): Promise<UserSessionSummary> =>
+    fetchApi(`/api/v1/auth/user-sessions/${userId}`),
+
+  getMySessions: (): Promise<UserSessionSummary> =>
+    fetchApi("/api/v1/auth/my-sessions"),
 };
 

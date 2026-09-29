@@ -6,53 +6,160 @@ export interface LogMessage {
   timestamp: string;
   type: "info" | "success" | "warning" | "error";
   message: string;
+  uid?: string;
+  extra?: any;
 }
 
-export function useLocalSSE(enabled = true) {
-  const [logs, setLogs] = useState<LogMessage[]>([]);
-  const [connected, setConnected] = useState(false);
+const STORAGE_KEY = "pageforge_terminal_logs";
+const MAX_LOGS = 600;
 
-  useEffect(() => {
-    if (!enabled) return;
+// In-memory global buffer (persists across route navigation)
+let globalLogs: LogMessage[] = [];
+let hasLoadedFromStorage = false;
 
-    const eventSource = new EventSource("http://127.0.0.1:28129/stream");
+function loadFromStorage(): LogMessage[] {
+  if (hasLoadedFromStorage && globalLogs.length > 0) return globalLogs;
+  if (typeof window !== "undefined") {
+    try {
+      const saved = sessionStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          globalLogs = parsed;
+          hasLoadedFromStorage = true;
+          return globalLogs;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to read sessionStorage logs", e);
+    }
+  }
+  hasLoadedFromStorage = true;
+  return globalLogs;
+}
 
-    eventSource.onopen = () => {
-      setConnected(true);
-      setLogs((prev) => [
-        ...prev,
-        { timestamp: new Date().toLocaleTimeString(), type: "info", message: "Đã kết nối với Local Python Engine (SSE Stream)" },
-      ]);
+function persistLogs(logs: LogMessage[]) {
+  globalLogs = logs.slice(-MAX_LOGS);
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(globalLogs));
+    } catch (e) {}
+  }
+}
+
+export function clearAllLogs() {
+  globalLogs = [];
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch (e) {}
+  }
+  listeners.forEach((l) => l([]));
+}
+
+// Active subscribers for log updates
+const listeners = new Set<(logs: LogMessage[]) => void>();
+
+// Singleton EventSource so logs are not lost during route transitions
+let activeEventSource: EventSource | null = null;
+let activeSubscribersCount = 0;
+let isConnectedGlobal = false;
+const connectionListeners = new Set<(connected: boolean) => void>();
+
+function getOrCreateEventSource() {
+  if (typeof window === "undefined") return;
+  if (activeEventSource && activeEventSource.readyState !== EventSource.CLOSED) {
+    return;
+  }
+
+  try {
+    const es = new EventSource("http://127.0.0.1:28129/stream");
+    activeEventSource = es;
+
+    es.onopen = () => {
+      isConnectedGlobal = true;
+      connectionListeners.forEach((l) => l(true));
+
+      const logs = loadFromStorage();
+      const lastMsg = logs.length > 0 ? logs[logs.length - 1].message : "";
+      if (!lastMsg.includes("Đã kết nối với Local Python Engine")) {
+        const connMsg: LogMessage = {
+          timestamp: new Date().toLocaleTimeString(),
+          type: "info",
+          message: "Đã kết nối với Local Python Engine (SSE Stream)",
+        };
+        const next = [...logs, connMsg];
+        persistLogs(next);
+        listeners.forEach((l) => l(next));
+      }
     };
 
-    eventSource.onmessage = (event) => {
+    es.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
         if (data.heartbeat) return;
 
-        setLogs((prev) => [
-          ...prev,
-          {
-            timestamp: new Date().toLocaleTimeString(),
-            type: data.type || "info",
-            message: data.message || JSON.stringify(data),
-          },
-        ]);
+        const currentLogs = loadFromStorage();
+        const newMsg: LogMessage = {
+          timestamp: data.time || new Date().toLocaleTimeString(),
+          type: (data.level || data.type || "info") as any,
+          message: data.message || JSON.stringify(data),
+          uid: data.uid,
+          extra: data,
+        };
+
+        const next = [...currentLogs, newMsg].slice(-MAX_LOGS);
+        persistLogs(next);
+        listeners.forEach((l) => l(next));
       } catch (e) {
         console.error("SSE parse error", e);
       }
     };
 
-    eventSource.onerror = () => {
-      setConnected(false);
+    es.onerror = () => {
+      isConnectedGlobal = false;
+      connectionListeners.forEach((l) => l(false));
+    };
+  } catch (err) {
+    console.error("Failed to initialize SSE EventSource:", err);
+  }
+}
+
+export function useLocalSSE(enabled = true) {
+  const [logs, setLogs] = useState<LogMessage[]>(() => loadFromStorage());
+  const [connected, setConnected] = useState<boolean>(() => isConnectedGlobal);
+
+  useEffect(() => {
+    if (!enabled) return;
+
+    activeSubscribersCount++;
+    getOrCreateEventSource();
+
+    // Sync initial state
+    setLogs([...loadFromStorage()]);
+    setConnected(isConnectedGlobal);
+
+    const logListener = (updatedLogs: LogMessage[]) => {
+      setLogs([...updatedLogs]);
     };
 
+    const connListener = (status: boolean) => {
+      setConnected(status);
+    };
+
+    listeners.add(logListener);
+    connectionListeners.add(connListener);
+
     return () => {
-      eventSource.close();
+      listeners.delete(logListener);
+      connectionListeners.delete(connListener);
+      activeSubscribersCount = Math.max(0, activeSubscribersCount - 1);
     };
   }, [enabled]);
 
-  const clearLogs = () => setLogs([]);
+  const clearLogs = () => {
+    clearAllLogs();
+  };
 
   return { logs, connected, clearLogs };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { User, api } from "@/lib/api";
 import ApprovalModal from "./ApprovalModal";
@@ -400,29 +401,21 @@ export default function UserTable({
 
                       <td className="ut-td ut-td--actions">
                         <div className="ut-actions">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedUserForEdit(u);
-                              setIsEditModalOpen(true);
-                            }}
+                          <Link
+                            href={`/dashboard/users/${u.id}`}
                             className="ut-action-btn"
                             title="Xem chi tiết"
                           >
                             <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
-                          </button>
+                          </Link>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedUserForEdit(u);
-                              setIsEditModalOpen(true);
-                            }}
+                          <Link
+                            href={`/dashboard/users/${u.id}/edit`}
                             className="ut-action-btn"
                             title="Sửa"
                           >
                             <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                          </button>
+                          </Link>
 
                           <div className="ut-action-menu-wrap">
                             <button
@@ -508,8 +501,9 @@ export default function UserTable({
         onSuccess={onRefresh}
       />
 
-      <ExtendModal
+      <ApprovalModal
         user={selectedUserForExtend}
+        mode="extend"
         onClose={() => setSelectedUserForExtend(null)}
         onSuccess={onRefresh}
       />

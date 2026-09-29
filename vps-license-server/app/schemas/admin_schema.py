@@ -46,7 +46,11 @@ class UserResponse(BaseModel):
     expired_at: Optional[datetime]
     created_at: datetime
     days_remaining: Optional[int]
-
+    
+    # Login session info
+    last_login_at: Optional[datetime] = None
+    last_login_ip: Optional[str] = None
+    
     class Config:
         from_attributes = True
 
@@ -55,6 +59,7 @@ class NotificationResponse(BaseModel):
     id: int
     user_id: Optional[int]
     type: str
+    target: str = "admin"
     message: str
     is_read: bool
     created_at: datetime

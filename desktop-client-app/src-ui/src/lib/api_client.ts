@@ -67,7 +67,7 @@ export const vpsApi = {
       return data;
     }),
 
-  getMyProfile: (username?: string, token?: string): Promise<UserProfile> => {
+  getMyProfile: (username?: string | null, token?: string | null): Promise<UserProfile> => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const authToken = token || getAuthToken();
     if (authToken) {
@@ -85,7 +85,7 @@ export const vpsApi = {
     });
   },
 
-  changePassword: (old_password: string, new_password: string, username?: string, token?: string) => {
+  changePassword: (old_password: string, new_password: string, username?: string | null, token?: string | null) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const authToken = token || getAuthToken();
     if (authToken) {
@@ -127,6 +127,58 @@ export const vpsApi = {
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
+
+  getNotifications: (username?: string | null, token?: string | null, unreadOnly: boolean = false): Promise<any[]> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const params = new URLSearchParams();
+    if (targetUser) params.set("username", targetUser);
+    if (unreadOnly) params.set("unread_only", "true");
+
+    return fetch(`${getVpsBase()}/api/v1/auth/notifications?${params.toString()}`, {
+      method: "GET",
+      headers,
+    }).then(async (r) => {
+      if (!r.ok) return [];
+      const data = await r.json();
+      return Array.isArray(data) ? data : [];
+    }).catch(() => []);
+  },
+
+  markNotificationRead: (notifId: number): Promise<{ marked: boolean }> =>
+    fetch(`${getVpsBase()}/api/v1/auth/notifications/${notifId}/read`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
+  markAllNotificationsRead: (username?: string | null, token?: string | null): Promise<{ marked: boolean }> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const url = targetUser
+      ? `${getVpsBase()}/api/v1/auth/notifications/read-all?username=${encodeURIComponent(targetUser)}`
+      : `${getVpsBase()}/api/v1/auth/notifications/read-all`;
+
+    return fetch(url, {
+      method: "PUT",
+      headers,
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
 };
 
 export const localApi = {
@@ -223,11 +275,61 @@ export const localApi = {
       return data;
     }),
 
+  pausePageCreation: () =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/pause`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (r.status === 404) {
+          throw new Error("Local Engine chưa cập nhật tính năng Tạm dừng. Vui lòng khởi động lại Engine!");
+        }
+        throw new Error(formatApiError(data));
+      }
+      return data;
+    }),
+
+  resumePageCreation: () =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (r.status === 404) {
+          throw new Error("Local Engine chưa cập nhật tính năng Tiếp tục. Vui lòng khởi động lại Engine!");
+        }
+        throw new Error(formatApiError(data));
+      }
+      return data;
+    }),
+
+  getTaskStatus: (): Promise<{
+    running: boolean;
+    paused?: boolean;
+    stopped?: boolean;
+    pages?: CreatePageItem[];
+    target_admin_uid?: string;
+    total_pages?: number;
+    repeat_count?: number;
+    threads?: number;
+    start_time?: number;
+  }> =>
+    fetch(`${LOCAL_ENGINE_BASE}/tasks/status`)
+      .then(async (r) => {
+        if (!r.ok) return { running: false };
+        const data = await r.json().catch(() => ({ running: false }));
+        return data || { running: false };
+      })
+      .catch(() => ({ running: false })),
+
   stopPageCreation: () =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/stop`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
     }).then(async (r) => {
-      const data = await r.json();
+      const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
@@ -238,6 +340,13 @@ export const localApi = {
       const data = await r.json();
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
+
+  getSettings: (): Promise<Record<string, string>> =>
+    fetch(`${LOCAL_ENGINE_BASE}/settings`).then(async (r) => {
+      if (!r.ok) return {};
+      const data = await r.json();
+      return data || {};
+    }).catch(() => ({})),
 
   saveSetting: (key: string, value: string) =>
     fetch(`${LOCAL_ENGINE_BASE}/settings`, {

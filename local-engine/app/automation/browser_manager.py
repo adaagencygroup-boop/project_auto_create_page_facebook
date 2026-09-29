@@ -163,6 +163,10 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-infobars")
+    options.add_argument("--disable-background-mode")
+    options.add_argument("--no-first-run")
+    options.add_argument("--no-default-browser-check")
+    options.add_argument("--disable-sync")
     options.add_argument("--lang=vi-VN")
     options.add_argument("--window-size=1280,900")
 
@@ -201,8 +205,23 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
         options.add_argument("--headless=new")
         options.add_argument("--window-size=1920,1080")
 
-    service = Service(ChromeDriverManager().install())
-    driver = webdriver.Chrome(service=service, options=options)
+    # Dọn dẹp lockfile cũ nếu có để tránh xung đột phiên Chrome
+    lock_files = ["lockfile", "parent.lock", "SingletonLock", "SingletonCookie", "SingletonSocket"]
+    for lf in lock_files:
+        p = os.path.join(profile_path, lf)
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+
+    try:
+        service = Service(ChromeDriverManager().install())
+        driver = webdriver.Chrome(service=service, options=options)
+    except Exception as e:
+        logger.warning(f"[{uid}] ChromeDriverManager failed ({e}), falling back to built-in Selenium Manager...")
+        service = Service()
+        driver = webdriver.Chrome(service=service, options=options)
 
     # Xóa webdriver flag trong navigator object
     driver.execute_cdp_cmd(
@@ -237,9 +256,21 @@ def human_type(element, text: str, min_delay: float = 0.03, max_delay: float = 0
 
 
 def human_sleep(min_s: float = 2.0, max_s: float = 4.5):
-    """Dừng ngẫu nhiên trong khoảng [min_s, max_s] giây."""
+    """Dừng ngẫu nhiên trong khoảng [min_s, max_s] giây và hỗ trợ tạm dừng / dừng khẩn cấp."""
     duration = random.uniform(min_s, max_s)
-    time.sleep(duration)
+    slept = 0.0
+    while slept < duration:
+        try:
+            from app.local_api.routes import pause_task_requested, stop_task_requested
+            if stop_task_requested:
+                break
+            while pause_task_requested and not stop_task_requested:
+                time.sleep(0.5)
+        except Exception:
+            pass
+        step = min(0.5, duration - slept)
+        time.sleep(step)
+        slept += step
 
 
 def wait_and_find(driver: webdriver.Chrome, locators: list, timeout: int = 15):
@@ -272,8 +303,15 @@ def load_cookies(driver: webdriver.Chrome, cookie_string: str):
     driver.get("https://www.facebook.com")
     time.sleep(1)
 
-    # Xóa cookie cũ
-    driver.delete_all_cookies()
+    # Chỉ xóa cookie cũ nếu trong browser chưa có phiên đăng nhập c_user hợp lệ
+    try:
+        current_cuser = driver.get_cookie("c_user")
+        if not (current_cuser and current_cuser.get("value")):
+            driver.delete_all_cookies()
+        else:
+            logger.info("Phiên c_user đang hoạt động, giữ nguyên cookie và nạp bổ sung.")
+    except Exception:
+        pass
 
     # Parse và thêm từng cookie
     for cookie_part in cookie_string.split(";"):
@@ -289,5 +327,16 @@ def load_cookies(driver: webdriver.Chrome, cookie_string: str):
                 })
             except Exception as e:
                 logger.warning(f"Failed to add cookie '{name}': {e}")
+
+    # Ép ngôn ngữ Facebook sang Tiếng Việt (locale=vi_VN)
+    try:
+        driver.add_cookie({
+            "name": "locale",
+            "value": "vi_VN",
+            "domain": ".facebook.com",
+            "path": "/",
+        })
+    except Exception:
+        pass
 
     logger.info(f"Loaded {len(cookie_string.split(';'))} cookies")
