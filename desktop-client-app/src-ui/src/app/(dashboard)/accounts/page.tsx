@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Account, localApi } from "@/lib/api_client";
-import { useLocalSSE } from "@/hooks/useLocalSSE";
+import { useLocalSSE, type LogMessage } from "@/hooks/useLocalSSE";
 import AccountTable from "@/components/AccountTable";
 import DynamicImportModal from "@/components/DynamicImportModal";
 import SingleAccountModal from "@/components/SingleAccountModal";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
-import { AlertTriangle, Gauge, LogIn, PlusCircle, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
+import { AlertTriangle, ChevronDown, Gauge, LogIn, Maximize2, Minimize2, PlusCircle, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
 
 type DeleteTarget = { kind: "single"; uid: string } | { kind: "bulk"; uids: string[] };
 
@@ -23,9 +23,18 @@ export default function AccountsPage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [isLogExpanded, setIsLogExpanded] = useState(false);
+  const [expandedLog, setExpandedLog] = useState<LogMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const { logs, connected, clearLogs } = useLocalSSE();
+  const logListRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
+
+  useEffect(() => {
+    if (shouldAutoScrollRef.current && logListRef.current) {
+      logListRef.current.scrollTop = logListRef.current.scrollHeight;
+    }
+  }, [logs]);
 
   const fetchAccounts = async () => {
     try { setAccounts(await localApi.getAccounts()); } catch (error) { console.error(error); }
@@ -117,6 +126,7 @@ export default function AccountsPage() {
     { label: "Die", value: checked ? dead : "--", icon: AlertTriangle, color: "#FFB4AB", iconBg: "#471D28" },
     { label: "Tỷ lệ khả dụng", value: availability, icon: Gauge, color: "#66CFFF", iconBg: "#143A54" },
   ];
+  const visibleLogs = logs.slice(-100);
 
   return (
     <div className="space-y-5 font-inter">
@@ -139,30 +149,41 @@ export default function AccountsPage() {
         <button onClick={handleLogin} disabled={isLoggingIn || !accounts.length} className="btn-blue-gradient flex h-9 items-center gap-2 rounded-xl px-5 text-[12px] font-semibold text-white disabled:opacity-50"><LogIn className="h-4 w-4" />{isLoggingIn ? "Đang chạy..." : "Đăng nhập"}</button>
       </div>
 
-      <section className={`flex w-full flex-col items-start gap-2 overflow-hidden rounded-xl bg-[#080E19] p-4 shadow-[0_12px_32px_rgba(0,0,0,.6)] transition-[height] duration-200 ${isLogExpanded ? "h-[260px]" : "h-[158px]"}`}>
-        <div className="flex h-9 w-full shrink-0 items-center justify-between border-0 bg-[#080E19] pb-2">
-          <div className="flex h-[18px] items-center gap-2">
-            <span className={`h-[10px] w-[10px] rounded-full ${connected ? "bg-[#4EDEA3] shadow-[0_0_8px_rgba(78,222,163,.8)]" : "bg-[#F08B83] shadow-[0_0_8px_rgba(240,139,131,.55)]"}`} />
-            <span className="text-[13px] font-semibold leading-[18px] tracking-[.13px] text-[#DDE2F3]">Nhật ký hoạt động (Live Logs)</span>
-            <span className="text-[12px] font-medium leading-4 tracking-[.24px] text-[#C1C6D6]">session#4910</span>
+      <section className={`flex w-full flex-col overflow-hidden rounded-xl border border-[#263247] bg-[#0B1220] shadow-[0_12px_32px_rgba(0,0,0,.35)] transition-[height] duration-200 ${isLogExpanded ? "h-[360px]" : "h-[190px]"}`}>
+        <div className="flex min-h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[#263247] px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${connected ? "bg-[#4EDEA3] shadow-[0_0_8px_rgba(78,222,163,.6)]" : "bg-[#F08B83]"}`} />
+            <span className="truncate text-[13px] font-semibold text-[#DDE2F3]">Nhật ký hoạt động</span>
+            <span className="shrink-0 text-[11px] text-[#8E9BB0]">{logs.length} dòng</span>
           </div>
-          <div className="flex h-7 items-center gap-1">
-            <button onClick={clearLogs} className="flex h-6 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 tracking-[.24px] text-[#C1C6D6] transition-colors hover:bg-white/[.05] hover:text-white">
-              <svg width="11" height="7" viewBox="0 0 11 7" fill="none" aria-hidden="true"><path d="M1 1.25H10M2.5 3.5H10M4 5.75H10" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" /></svg>
-              Xóa logs
-            </button>
-            <button onClick={() => setIsLogExpanded((value) => !value)} title={isLogExpanded ? "Thu nhỏ nhật ký" : "Mở rộng nhật ký"} className="flex h-7 w-5 items-start justify-center rounded px-1 pb-[10px] pt-[6px] text-[#C1C6D6] transition-colors hover:bg-white/[.05] hover:text-white">
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M0 12V6.66667H1.33333V9.73333L9.73333 1.33333H6.66667V0H12V5.33333H10.6667V2.26667L2.26667 10.6667H5.33333V12H0Z" fill="currentColor" /></svg>
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={() => { clearLogs(); setExpandedLog(null); }} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-[#AAB7CC] transition-colors hover:bg-white/[.06] hover:text-white">Xóa logs</button>
+            <button type="button" onClick={() => setIsLogExpanded((value) => !value)} title={isLogExpanded ? "Thu nhỏ nhật ký" : "Mở rộng nhật ký"} aria-label={isLogExpanded ? "Thu nhỏ nhật ký" : "Mở rộng nhật ký"} className="flex h-7 w-7 items-center justify-center rounded-lg text-[#AAB7CC] transition-colors hover:bg-white/[.06] hover:text-white">
+              {isLogExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
-        <div className={`flex w-full flex-col items-start gap-[6px] overflow-y-auto ${isLogExpanded ? "h-[184px]" : "h-[82px]"}`}>
-          {logs.length ? logs.slice(isLogExpanded ? -10 : -4).map((log, index) => {
-            const isSuccess = log.type === "success";
-            const isError = log.type === "error";
-            const isWarning = log.type === "warning";
-            return <p key={`${log.timestamp}-${index}`} className={`flex min-h-4 w-full items-start gap-2 text-[12px] font-medium leading-4 tracking-[.24px] ${isSuccess ? "text-[#4EDEA3]" : isError ? "text-[#FF8F8D]" : isWarning ? "text-[#F6BE6C]" : "text-[#C1C6D6] opacity-60"}`}><span className={`w-3 shrink-0 font-bold ${isSuccess ? "text-[#4EDEA3]" : isError ? "text-[#FF8F8D]" : isWarning ? "text-[#F6BE6C]" : "text-[#ADC6FF]"}`}>{isSuccess ? "✓" : isError ? "×" : isWarning ? "!" : "•"}</span><span>{log.message}</span></p>;
-          }) : <p className="flex min-h-4 items-start gap-2 text-[12px] font-medium leading-4 tracking-[.24px] text-[#C1C6D6] opacity-60"><span className="w-3 text-[#ADC6FF]">•</span>Đang chờ hoạt động từ Local Engine...</p>}
+        <div ref={logListRef} onScroll={(event) => {
+          const list = event.currentTarget;
+          shouldAutoScrollRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        }} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2" aria-label="Danh sách nhật ký hoạt động">
+          {visibleLogs.length ? visibleLogs.map((log, index) => {
+            const isOpen = expandedLog === log;
+            const color = log.type === "success" ? "text-[#4EDEA3]" : log.type === "error" ? "text-[#FF8F8D]" : log.type === "warning" ? "text-[#F6BE6C]" : "text-[#9AC8FF]";
+            const symbol = log.type === "success" ? "✓" : log.type === "error" ? "×" : log.type === "warning" ? "!" : "•";
+            const summary = log.message.split(/stacktrace:/i)[0].trim() || log.message;
+            return (
+              <div key={`${log.timestamp}-${index}`} className="rounded-lg border border-transparent bg-[#141D2C] transition-colors hover:border-[#2C3B52]">
+                <button type="button" onClick={() => setExpandedLog(isOpen ? null : log)} aria-expanded={isOpen} className="flex min-h-8 w-full items-center gap-2 px-3 py-1.5 text-left">
+                  <span className={`w-3 shrink-0 text-center text-[13px] font-bold ${color}`}>{symbol}</span>
+                  <time className="w-[72px] shrink-0 text-[11px] tabular-nums text-[#8E9BB0]">{log.timestamp}</time>
+                  <span className={`min-w-0 flex-1 truncate text-[12px] leading-5 ${color}`}>{summary}</span>
+                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-[#8E9BB0] transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+                {isOpen && <div className="select-text whitespace-pre-wrap border-t border-[#263247] px-3 py-2 pl-[108px] text-[12px] leading-5 text-[#C8D2E1] [overflow-wrap:anywhere]">{log.message}</div>}
+              </div>
+            );
+          }) : <p className="px-3 py-3 text-[12px] text-[#9AA8BC]">Đang chờ hoạt động từ Local Engine...</p>}
         </div>
       </section>
 
