@@ -297,6 +297,7 @@ export default function AdminsPage() {
           showToast(msg);
           loadAdmins(false);
         }}
+        onDelete={handleDelete}
       />
 
       {/* ── Toast Alert ── */}

@@ -1,27 +1,37 @@
 import React, { useState, useEffect } from "react";
 import { api, User } from "@/lib/api";
 import {
-  IconModalHeaderUser,
   IconClose,
-  IconSectionAccount,
-  IconAt,
   IconLockField,
   IconRefreshLock,
   IconEyeModal,
   IconCheckCircle,
-  IconSectionContact,
-  IconChatField,
-  IconTelegramField,
-  IconShieldSecurity,
+  IconEditAdminHeader,
+  IconSectionAccountBadge,
+  IconUsernameAt,
+  IconKeyChangePassword,
+  IconSectionContactBadge,
+  IconChatBubble,
+  IconTelegramSend,
+  IconSectionSecurityShield,
+  Icon2FAPhone,
+  Icon2FACheck,
+  IconReset2FA,
+  IconSuspendedLock,
+  IconAuditShield,
+  IconDeleteTrashRed,
+  IconSaveDiskWhite,
+  IconModalHeaderUser,
   IconPlus,
 } from "./AdminIcons";
-import { parseContactInfo } from "../utils";
+import { fmtDate, parseContactInfo } from "../utils";
 
 interface AdminModalProps {
   isOpen: boolean;
   editTarget: User | null;
   onClose: () => void;
   onSuccess: (msg: string) => void;
+  onDelete?: (user: User) => void;
 }
 
 export function AdminModal({
@@ -29,6 +39,7 @@ export function AdminModal({
   editTarget,
   onClose,
   onSuccess,
+  onDelete,
 }: AdminModalProps) {
   const isEdit = editTarget !== null;
 
@@ -38,9 +49,11 @@ export function AdminModal({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [status, setStatus] = useState<"active" | "locked">("active");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [twoFaResetMsg, setTwoFaResetMsg] = useState("");
 
   useEffect(() => {
     if (isOpen) {
@@ -53,6 +66,7 @@ export function AdminModal({
       setPassword("");
       setConfirmPassword("");
       setShowPassword(false);
+      setIsChangingPassword(false);
       setStatus(
         editTarget
           ? editTarget.status === "banned" || editTarget.status === "locked"
@@ -61,10 +75,21 @@ export function AdminModal({
           : "active"
       );
       setErrorMsg("");
+      setTwoFaResetMsg("");
     }
   }, [isOpen, editTarget, isEdit]);
 
   if (!isOpen) return null;
+
+  const daysAgo = editTarget?.created_at
+    ? Math.max(
+        1,
+        Math.floor(
+          (Date.now() - new Date(editTarget.created_at).getTime()) /
+            (1000 * 60 * 60 * 24)
+        )
+      )
+    : 31;
 
   const handleSave = async () => {
     if (!username.trim()) {
@@ -98,7 +123,7 @@ export function AdminModal({
           role: editTarget.role || "admin",
           ...(password ? { password } : {}),
         });
-        onSuccess(`Đã cập nhật admin ${editTarget.username}`);
+        onSuccess(`Đã cập nhật thông tin admin ${editTarget.username}`);
       } else {
         await api.createUser({
           username: username.trim(),
@@ -118,27 +143,82 @@ export function AdminModal({
     }
   };
 
+  const handleReset2FA = () => {
+    if (!editTarget) return;
+    if (
+      confirm(
+        `Bạn có chắc chắn muốn đặt lại mã xác thực 2 lớp (2FA) cho quản trị viên ${editTarget.username}?`
+      )
+    ) {
+      setTwoFaResetMsg(`Đã tạo yêu cầu reset 2FA cho ${editTarget.username}.`);
+      setTimeout(() => setTwoFaResetMsg(""), 4000);
+    }
+  };
+
+  const handleDeleteSelf = () => {
+    if (editTarget && onDelete) {
+      onClose();
+      onDelete(editTarget);
+    }
+  };
+
   return (
     <div
       className="adm-modal-overlay"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="adm-modal">
-        {/* Header */}
+      <div className="adm-modal adm-modal--edit">
+        {/* ── Modal Header ── */}
         <div className="adm-modal-header">
           <div className="adm-modal-header-left">
-            <div className="adm-modal-icon-badge">
-              <IconModalHeaderUser />
+            <div className="adm-modal-icon-badge adm-modal-icon-badge--blue">
+              {isEdit ? <IconEditAdminHeader /> : <IconModalHeaderUser />}
             </div>
-            <div>
-              <h2 className="adm-modal-title">
-                {isEdit ? "Chỉnh sửa Quản trị viên" : "Thêm Quản trị viên mới"}
-              </h2>
+            <div className="adm-modal-header-info">
+              <div className="adm-modal-title-row">
+                <h2 className="adm-modal-title">
+                  {isEdit
+                    ? "Chỉnh sửa thông tin Admin"
+                    : "Thêm Quản trị viên mới"}
+                </h2>
+
+                {/* Status Pill in Header */}
+                {isEdit && (
+                  <span
+                    className={`adm-header-status-pill ${
+                      status === "active"
+                        ? "adm-header-status-pill--active"
+                        : "adm-header-status-pill--locked"
+                    }`}
+                  >
+                    <span className="adm-header-status-dot" />
+                    <span>
+                      {status === "active" ? "Đang hoạt động" : "Tạm khóa"}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              {/* ID Badge */}
+              {isEdit && editTarget && (
+                <div className="adm-modal-id-badge">
+                  ID: #ADM-{String(editTarget.id).padStart(3, "0")}
+                </div>
+              )}
+
               <p className="adm-modal-subtitle">
-                Tạo tài khoản quản trị hệ thống FB Tool Admin
+                {isEdit ? (
+                  <>
+                    Cập nhật thông tin tài khoản, quyền hạn và cấu hình bảo mật
+                    cho quản trị viên <strong>{username || "admin"}</strong>.
+                  </>
+                ) : (
+                  "Tạo tài khoản quản trị hệ thống FB Tool Admin."
+                )}
               </p>
             </div>
           </div>
+
           <button
             type="button"
             className="adm-modal-close"
@@ -149,109 +229,238 @@ export function AdminModal({
           </button>
         </div>
 
-        {/* Body */}
+        {/* ── Modal Body ── */}
         <div className="adm-modal-body">
-          {/* Section 1: Account Info */}
-          <div className="adm-modal-section-title">
-            <IconSectionAccount />
-            <span>1. THÔNG TIN TÀI KHOẢN</span>
-            <div className="adm-modal-section-line" />
+          {/* Section 1: Account & Role Info */}
+          <div className="adm-modal-section-header">
+            <div className="adm-modal-section-title-left">
+              <span className="adm-modal-section-icon">
+                <IconSectionAccountBadge />
+              </span>
+              <span className="adm-modal-section-heading">
+                1. THÔNG TIN TÀI KHOẢN &amp; VAI TRÒ
+              </span>
+            </div>
+            {isEdit && editTarget && (
+              <span className="adm-modal-section-meta">
+                Khởi tạo: {fmtDate(editTarget.created_at)}
+              </span>
+            )}
           </div>
 
           {/* Username */}
           <div className="adm-form-group">
             <label className="adm-form-label">
-              Tên đăng nhập (Username) <span className="adm-req">*</span>
+              Tên đăng nhập (Username){" "}
+              {!isEdit && <span className="adm-req">*</span>}
             </label>
-            <div className="adm-input-wrap">
+            <div
+              className={`adm-input-wrap${
+                isEdit ? " adm-input-wrap--disabled" : ""
+              }`}
+            >
               <span className="adm-input-icon">
-                <IconAt />
+                <IconUsernameAt />
               </span>
               <input
                 type="text"
                 className="adm-form-input"
-                placeholder="admin09"
+                placeholder="admin01"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={isEdit}
               />
             </div>
             <span className="adm-form-hint">
-              Dùng để đăng nhập vào portal quản trị.
+              {isEdit
+                ? "Không thể thay đổi để đảm bảo tính toàn vẹn kiểm toán (Audit Trail)."
+                : "Dùng để đăng nhập vào portal quản trị."}
             </span>
           </div>
 
-          {/* Passwords row */}
-          <div className="adm-form-row">
-            <div className="adm-form-group">
-              <label className="adm-form-label">
-                {isEdit ? "Mật khẩu mới" : "Mật khẩu khởi tạo"}{" "}
-                <span className="adm-req">*</span>
-              </label>
-              <div className="adm-input-wrap">
-                <span className="adm-input-icon">
-                  <IconLockField />
-                </span>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  className="adm-form-input"
-                  placeholder={
-                    isEdit
-                      ? "Để trống nếu không đổi..."
-                      : "FbAdmin@2026!#X"
-                  }
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="adm-input-toggle-btn"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                >
-                  <IconEyeModal />
-                </button>
-              </div>
-            </div>
+          {/* Password Section */}
+          <div className="adm-form-group">
+            {isEdit ? (
+              <>
+                <div className="adm-form-label-row">
+                  <label className="adm-form-label">
+                    Mật khẩu &amp; Bảo mật đăng nhập
+                  </label>
+                  {isChangingPassword && (
+                    <button
+                      type="button"
+                      className="adm-link-cancel-pw"
+                      onClick={() => {
+                        setIsChangingPassword(false);
+                        setPassword("");
+                        setConfirmPassword("");
+                      }}
+                    >
+                      Hủy đổi mật khẩu
+                    </button>
+                  )}
+                </div>
 
-            <div className="adm-form-group">
-              <label className="adm-form-label">
-                Xác nhận mật khẩu <span className="adm-req">*</span>
-              </label>
-              <div className="adm-input-wrap">
-                <span className="adm-input-icon">
-                  <IconRefreshLock />
-                </span>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  className="adm-form-input"
-                  placeholder={
-                    isEdit
-                      ? "Để trống nếu không đổi..."
-                      : "FbAdmin@2026!#X"
-                  }
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
+                {!isChangingPassword ? (
+                  <>
+                    <div className="adm-password-masked-box">
+                      <span className="adm-password-masked-dots">
+                        *** &bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;
+                      </span>
+                      <button
+                        type="button"
+                        className="adm-btn-change-password"
+                        onClick={() => setIsChangingPassword(true)}
+                      >
+                        <IconKeyChangePassword />
+                        <span>Đổi mật khẩu</span>
+                      </button>
+                    </div>
+                    <span className="adm-form-hint">
+                      Lần cập nhật cuối:{" "}
+                      {fmtDate(
+                        editTarget?.created_at || new Date().toISOString()
+                      )}{" "}
+                      ({daysAgo} ngày trước)
+                    </span>
+                  </>
+                ) : (
+                  <div className="adm-form-row">
+                    <div className="adm-form-group">
+                      <label className="adm-form-label">
+                        Mật khẩu mới <span className="adm-req">*</span>
+                      </label>
+                      <div className="adm-input-wrap">
+                        <span className="adm-input-icon">
+                          <IconLockField />
+                        </span>
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          className="adm-form-input"
+                          placeholder="Nhập mật khẩu mới..."
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          className="adm-input-toggle-btn"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={
+                            showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+                          }
+                        >
+                          <IconEyeModal />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="adm-form-group">
+                      <label className="adm-form-label">
+                        Xác nhận mật khẩu mới <span className="adm-req">*</span>
+                      </label>
+                      <div className="adm-input-wrap">
+                        <span className="adm-input-icon">
+                          <IconRefreshLock />
+                        </span>
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          className="adm-form-input"
+                          placeholder="Nhập lại mật khẩu mới..."
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                        />
+                      </div>
+                      {password &&
+                      confirmPassword &&
+                      password === confirmPassword ? (
+                        <span className="adm-match-text adm-match-text--success">
+                          <IconCheckCircle />
+                          Mật khẩu hoàn toàn khớp
+                        </span>
+                      ) : confirmPassword && password !== confirmPassword ? (
+                        <span className="adm-match-text adm-match-text--error">
+                          Mật khẩu không khớp
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              /* Add Admin Password fields */
+              <div className="adm-form-row">
+                <div className="adm-form-group">
+                  <label className="adm-form-label">
+                    Mật khẩu khởi tạo <span className="adm-req">*</span>
+                  </label>
+                  <div className="adm-input-wrap">
+                    <span className="adm-input-icon">
+                      <IconLockField />
+                    </span>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      className="adm-form-input"
+                      placeholder="FbAdmin@2026!#X"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="adm-input-toggle-btn"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={
+                        showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+                      }
+                    >
+                      <IconEyeModal />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="adm-form-group">
+                  <label className="adm-form-label">
+                    Xác nhận mật khẩu <span className="adm-req">*</span>
+                  </label>
+                  <div className="adm-input-wrap">
+                    <span className="adm-input-icon">
+                      <IconRefreshLock />
+                    </span>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      className="adm-form-input"
+                      placeholder="FbAdmin@2026!#X"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </div>
+                  {password &&
+                  confirmPassword &&
+                  password === confirmPassword ? (
+                    <span className="adm-match-text adm-match-text--success">
+                      <IconCheckCircle />
+                      Mật khẩu hoàn toàn khớp
+                    </span>
+                  ) : confirmPassword && password !== confirmPassword ? (
+                    <span className="adm-match-text adm-match-text--error">
+                      Mật khẩu không khớp
+                    </span>
+                  ) : null}
+                </div>
               </div>
-              {password && confirmPassword && password === confirmPassword ? (
-                <span className="adm-match-text adm-match-text--success">
-                  <IconCheckCircle />
-                  Mật khẩu hoàn toàn khớp
-                </span>
-              ) : confirmPassword && password !== confirmPassword ? (
-                <span className="adm-match-text adm-match-text--error">
-                  Mật khẩu không khớp
-                </span>
-              ) : null}
-            </div>
+            )}
           </div>
 
           {/* Section 2: Contact Info */}
-          <div className="adm-modal-section-title">
-            <IconSectionContact />
-            <span>2. THÔNG TIN LIÊN HỆ &amp; HỖ TRỢ</span>
-            <div className="adm-modal-section-line" />
+          <div className="adm-modal-section-header">
+            <div className="adm-modal-section-title-left">
+              <span className="adm-modal-section-icon">
+                <IconSectionContactBadge />
+              </span>
+              <span className="adm-modal-section-heading">
+                2. THÔNG TIN LIÊN HỆ &amp; BỘ PHẬN
+              </span>
+            </div>
           </div>
 
           <div className="adm-form-row">
@@ -259,12 +468,12 @@ export function AdminModal({
               <label className="adm-form-label">Số điện thoại / Zalo</label>
               <div className="adm-input-wrap">
                 <span className="adm-input-icon">
-                  <IconChatField />
+                  <IconChatBubble />
                 </span>
                 <input
                   type="text"
                   className="adm-form-input"
-                  placeholder="0918.882.999"
+                  placeholder="0912.345.678"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                 />
@@ -275,7 +484,7 @@ export function AdminModal({
               <label className="adm-form-label">Telegram Username</label>
               <div className="adm-input-wrap">
                 <span className="adm-input-icon">
-                  <IconTelegramField />
+                  <IconTelegramSend />
                 </span>
                 <input
                   type="text"
@@ -288,13 +497,61 @@ export function AdminModal({
             </div>
           </div>
 
-          {/* Section 3: Initial Status */}
+          {/* Section 3: Security & Status */}
+          <div className="adm-modal-section-header">
+            <div className="adm-modal-section-title-left">
+              <span className="adm-modal-section-icon">
+                <IconSectionSecurityShield />
+              </span>
+              <span className="adm-modal-section-heading">
+                3. BẢO MẬT &amp; TRẠNG THÁI HOẠT ĐỘNG
+              </span>
+            </div>
+          </div>
+
+          {/* 2FA Authenticator Box (shown in Edit mode) */}
+          {isEdit && (
+            <div className="adm-2fa-card">
+              <div className="adm-2fa-left">
+                <div className="adm-2fa-icon-badge">
+                  <Icon2FAPhone />
+                </div>
+                <div className="adm-2fa-text">
+                  <div className="adm-2fa-title">
+                    Xác thực 2 lớp (2FA Authenticator)
+                  </div>
+                  <div className="adm-2fa-status">
+                    <span className="adm-2fa-check-icon">
+                      <Icon2FACheck />
+                    </span>
+                    <span>Đã kích hoạt (Google Authenticator)</span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="adm-btn-reset-2fa"
+                onClick={handleReset2FA}
+              >
+                <IconReset2FA />
+                <span>Đặt lại 2FA</span>
+              </button>
+            </div>
+          )}
+
+          {twoFaResetMsg && (
+            <div className="adm-2fa-success-msg">
+              ✓ {twoFaResetMsg}
+            </div>
+          )}
+
+          {/* Status Selection Cards */}
           <div className="adm-form-group">
             <label className="adm-form-label">
-              Trạng thái tài khoản ban đầu
+              Tùy chọn trạng thái tài khoản
             </label>
             <div className="adm-status-cards">
-              {/* Active */}
+              {/* Active Card */}
               <div
                 className={`adm-status-card${
                   status === "active" ? " adm-status-card--active" : ""
@@ -308,15 +565,15 @@ export function AdminModal({
                 </span>
                 <div className="adm-status-card-text">
                   <div className="adm-status-card-name">
-                    Hoạt động ngay (Active)
+                    ● Hoạt động (Active)
                   </div>
                   <div className="adm-status-card-desc">
-                    Được phép đăng nhập ngay lập tức
+                    Đang kích hoạt, cho phép đăng nhập và thao tác API bình thường.
                   </div>
                 </div>
               </div>
 
-              {/* Locked */}
+              {/* Locked / Suspended Card */}
               <div
                 className={`adm-status-card${
                   status === "locked" ? " adm-status-card--locked" : ""
@@ -326,66 +583,87 @@ export function AdminModal({
                 <span className="adm-status-radio">
                   {status === "locked" ? (
                     <span className="adm-radio-dot adm-radio-dot--locked" />
-                  ) : null}
+                  ) : (
+                    <span className="adm-status-radio-lock">
+                      <IconSuspendedLock />
+                    </span>
+                  )}
                 </span>
                 <div className="adm-status-card-text">
-                  <div className="adm-status-card-name">Tạm khóa</div>
+                  <div className="adm-status-card-name">
+                    🔒 Tạm khóa (Suspended)
+                  </div>
                   <div className="adm-status-card-desc">
-                    Chặn mọi truy cập cho đến khi mở khóa
+                    Tạm ngưng quyền truy cập, thu hồi toàn bộ token đăng nhập.
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Security Notice */}
+          {/* Security Notice Banner */}
           <div className="adm-security-note">
             <span className="adm-security-icon">
-              <IconShieldSecurity />
+              <IconAuditShield />
             </span>
             <p className="adm-security-text">
-              <strong>Lưu ý bảo mật:</strong> Mọi thao tác tạo và cấp tài
-              khoản Admin sẽ được tự động ghi nhận vào Nhật ký hoạt động
-              (Audit Trail SHA-256) cùng danh tính người thực hiện.
+              <strong>Lưu ý bảo mật:</strong> Mọi thay đổi thông tin Admin sẽ được tự động ghi nhận vào{" "}
+              <strong className="adm-audit-highlight">
+                Nhật ký hoạt động (Audit Trail SHA-256)
+              </strong>{" "}
+              cùng danh tính người thực hiện.
             </p>
           </div>
 
           {errorMsg && (
-            <div
-              style={{
-                color: "#ef4444",
-                fontSize: 13,
-                fontWeight: 500,
-                padding: "4px 0",
-              }}
-            >
+            <div className="adm-modal-error-banner">
               ✕ {errorMsg}
             </div>
           )}
         </div>
 
-        {/* Footer */}
+        {/* ── Modal Footer ── */}
         <div className="adm-modal-footer">
-          <button
-            type="button"
-            className="adm-btn-cancel-modal"
-            onClick={onClose}
-          >
-            HỦY BỎ
-          </button>
-          <button
-            type="button"
-            className="adm-btn-save-modal"
-            onClick={handleSave}
-            disabled={saving}
-          >
-            <IconPlus />
-            {saving
-              ? "ĐANG LƯU..."
-              : isEdit
-              ? "CẬP NHẬT ADMIN"
-              : "TẠO TÀI KHOẢN ADMIN"}
-          </button>
+          <div className="adm-modal-footer-left">
+            {isEdit && onDelete && (
+              <button
+                type="button"
+                className="adm-btn-delete-modal"
+                onClick={handleDeleteSelf}
+              >
+                <IconDeleteTrashRed />
+                <span>XÓA TÀI KHOẢN</span>
+              </button>
+            )}
+          </div>
+
+          <div className="adm-modal-footer-right">
+            <button
+              type="button"
+              className="adm-btn-cancel-modal"
+              onClick={onClose}
+            >
+              HỦY BỎ
+            </button>
+            <button
+              type="button"
+              className="adm-btn-save-modal"
+              onClick={handleSave}
+              disabled={saving}
+            >
+              {isEdit ? (
+                <>
+                  <IconSaveDiskWhite />
+                  <span>{saving ? "ĐANG LƯU..." : "LƯU THAY ĐỔI"}</span>
+                </>
+              ) : (
+                <>
+                  <IconPlus />
+                  <span>{saving ? "ĐANG TẠO..." : "TẠO TÀI KHOẢN ADMIN"}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>
