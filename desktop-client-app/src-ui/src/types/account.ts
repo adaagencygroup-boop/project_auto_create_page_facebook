@@ -1,4 +1,5 @@
-export type AccountStatusType = "live" | "die" | "checkpoint" | "ready" | string;
+export type AccountStatusType = "live" | "die";
+export type LoginStatusType = "not_logged_in" | "logged_in" | "failed";
 
 export interface Account {
   id?: number;
@@ -18,8 +19,8 @@ export interface Account {
   tokenhotmail?: string;
   client_id?: string;
   proxy?: string;
-  status?: AccountStatusType;
-  login_status?: "logged_in" | "not_logged_in" | "failed" | string;
+  status?: AccountStatusType | null;
+  login_status?: LoginStatusType;
   last_login_at?: string | null;
   created_pages_count?: number;
 }

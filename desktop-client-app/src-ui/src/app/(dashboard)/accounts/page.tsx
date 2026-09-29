@@ -16,6 +16,7 @@ export default function AccountsPage() {
   const [editUid, setEditUid] = useState<string | null>(null);
   const [threads, setThreads] = useState(5);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [isLogExpanded, setIsLogExpanded] = useState(false);
   const { logs, connected, clearLogs } = useLocalSSE();
 
@@ -28,14 +29,21 @@ export default function AccountsPage() {
   useEffect(() => {
     const latestLog = logs[logs.length - 1];
     if (!latestLog) return;
-    if (latestLog.message.includes("Đăng nhập thành công") || latestLog.message.includes("Hoàn tất đăng nhập") || latestLog.message.includes("đã sẵn sàng")) {
+    if (latestLog.message.includes("Đăng nhập thành công") || latestLog.message.includes("Đăng nhập thất bại") || latestLog.message.includes("Đăng nhập lỗi (checkpoint)") || latestLog.message.includes("Hoàn tất đăng nhập") || latestLog.message.includes("Trình duyệt nick") || latestLog.message.includes("Không xác nhận được profile") || latestLog.message.toLocaleLowerCase("vi-VN").includes("kiểm tra live/die sau import")) {
       fetchAccounts();
     }
   }, [logs.length]);
 
-  const handleImportBulk = async (newAccounts: Account[]) => {
-    try { await localApi.importAccounts(newAccounts); await fetchAccounts(); }
-    catch { alert("Lỗi khi lưu danh sách tài khoản vào Local DB"); }
+  const handleImportBulk = async (newAccounts: Account[], checkAfterImport: boolean) => {
+    try {
+      const result = await localApi.importAccounts(newAccounts, checkAfterImport);
+      await fetchAccounts();
+      if (result.errors?.length) alert(`Không thể import ${result.errors.length} tài khoản. Hãy kiểm tra dữ liệu và thử lại.`);
+      return result.imported > 0;
+    } catch (error) {
+      alert(`Lỗi khi lưu danh sách tài khoản vào Local DB: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
   };
   const handleOpenAddSingle = () => { setEditUid(null); setIsSingleModalOpen(true); };
   const handleOpenEdit = (uid: string) => { setEditUid(uid); setIsSingleModalOpen(true); };
@@ -46,7 +54,15 @@ export default function AccountsPage() {
   };
   const handleBulkDelete = async () => {
     if (!selectedUids.length || !confirm(`Xóa ${selectedUids.length} tài khoản đã chọn?`)) return;
-    try { await localApi.bulkDeleteAccounts(selectedUids); setSelectedUids([]); await fetchAccounts(); }
+    try {
+      const result = await localApi.bulkDeleteAccounts(selectedUids);
+      const failedUids = (result.errors || []).map((item: { uid: string }) => item.uid);
+      setSelectedUids(failedUids);
+      await fetchAccounts();
+      if (result.errors?.length) {
+        alert(`Không thể xóa profile của UID: ${failedUids.join(", ")}. Hãy đóng Chrome của các tài khoản này rồi thử lại.`);
+      }
+    }
     catch (error: any) { alert("Lỗi khi xóa danh sách: " + error.message); }
   };
   const handleOpenBrowser = async (uid: string) => {
@@ -63,13 +79,26 @@ export default function AccountsPage() {
   };
   const handleSelectAll = () => setSelectedUids(selectedUids.length === accounts.length ? [] : accounts.map((account) => account.uid));
 
-  const active = accounts.filter((account) => !["die", "dead", "checkpoint"].includes(String(account.status || "live").toLowerCase())).length;
-  const checkpoint = accounts.filter((account) => String(account.status || "").toLowerCase() === "checkpoint").length;
-  const availability = accounts.length ? `${((active / accounts.length) * 100).toFixed(1)}%` : "0%";
+  const handleCheckStatus = async () => {
+    setIsCheckingStatus(true);
+    try {
+      await localApi.checkAccountStatuses();
+      await fetchAccounts();
+    } catch (error) {
+      alert(`Không thể kiểm tra trạng thái tài khoản: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  };
+
+  const active = accounts.filter((account) => account.status === "live").length;
+  const dead = accounts.filter((account) => account.status === "die").length;
+  const checked = active + dead;
+  const availability = checked ? `${((active / checked) * 100).toFixed(1)}%` : "--";
   const metricCards = [
     { label: "Tổng tài khoản", value: accounts.length, icon: Users, color: "#B9C8E4", iconBg: "#283449" },
-    { label: "Đang hoạt động", value: active, icon: ShieldCheck, color: "#4EDEA3", iconBg: "#073F38" },
-    { label: "Checkpoint", value: checkpoint, icon: AlertTriangle, color: "#FFB4AB", iconBg: "#471D28" },
+    { label: "Đang hoạt động", value: checked ? active : "--", icon: ShieldCheck, color: "#4EDEA3", iconBg: "#073F38" },
+    { label: "Die", value: checked ? dead : "--", icon: AlertTriangle, color: "#FFB4AB", iconBg: "#471D28" },
     { label: "Tỷ lệ khả dụng", value: availability, icon: Gauge, color: "#66CFFF", iconBg: "#143A54" },
   ];
 
@@ -87,7 +116,7 @@ export default function AccountsPage() {
         {metricCards.map(({ label, value, icon: Icon, color, iconBg }) => <div key={label} className="flex h-[80px] items-center justify-between rounded-xl bg-[#161D2A] px-4 shadow-[0_4px_8px_rgba(0,0,0,.15)]"><div><p className="text-[10px] font-semibold uppercase tracking-[.09em] text-[#AAB3C3]">{label}</p><p className="mt-1 text-[22px] font-bold leading-7" style={{ color }}>{value}</p></div><span className="flex h-9 w-9 items-center justify-center rounded-xl" style={{ backgroundColor: iconBg, color }}><Icon className="h-[18px] w-[18px]" /></span></div>)}
       </div>
 
-      <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={fetchAccounts} />
+      <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} />
 
       <div className="flex justify-end gap-3">
         <label className="flex h-9 items-center gap-2 rounded-xl bg-[#202838] px-3 text-[12px] text-[#C9D1DF]"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={10} value={threads} onChange={(event) => setThreads(Math.max(1, Math.min(10, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
@@ -121,7 +150,7 @@ export default function AccountsPage() {
         </div>
       </section>
 
-      <DynamicImportModal isOpen={isDynamicImportOpen} onClose={() => setIsDynamicImportOpen(false)} onImport={handleImportBulk} />
+      <DynamicImportModal isOpen={isDynamicImportOpen} onClose={() => setIsDynamicImportOpen(false)} onImport={handleImportBulk} existingAccounts={accounts} />
       <SingleAccountModal isOpen={isSingleModalOpen} editUid={editUid} onClose={() => setIsSingleModalOpen(false)} onSuccess={fetchAccounts} />
     </div>
   );

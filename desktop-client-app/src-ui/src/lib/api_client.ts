@@ -188,12 +188,16 @@ export const localApi = {
   getHwid: (): Promise<{ hwid: string }> =>
     fetch(`${LOCAL_ENGINE_BASE}/hwid`).then((r) => r.json()),
 
-  importAccounts: (accounts: Account[]) =>
+  importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accounts }),
-    }).then((r) => r.json()),
+      body: JSON.stringify({ accounts, check_status: checkStatus }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   getAccounts: (): Promise<Account[]> =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts`).then(async (r) => {
@@ -202,6 +206,14 @@ export const localApi = {
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
 
+  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> =>
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/check-status`, { method: "POST" }).then(async (r) => {
+      const data = await r.json();
+      if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
   addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/single`, {
       method: "POST",
@@ -209,18 +221,30 @@ export const localApi = {
       body: JSON.stringify(account),
     }).then((r) => r.json()),
 
-  getAccountDetail: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then((r) => r.json()),
+  getAccountDetail: (uid: string): Promise<Account> =>
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   deleteAccount: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then((r) => r.json()),
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   bulkDeleteAccounts: (uids: string[]) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/bulk-delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uids }),
-    }).then((r) => r.json()),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   openLiveBrowser: (uid: string) =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/open-browser`, {
