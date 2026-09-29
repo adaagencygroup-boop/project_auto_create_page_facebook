@@ -564,8 +564,12 @@ export default function PageCreatorRunnerPage() {
         setRunning(false);
         const savedMode = localStorage.getItem("pageforge_creator_view_mode");
         if (savedMode === "running") {
+          // Engine đã dừng — giữ running view để hiện banner "đã kết thúc"
+          // nhưng KHÔNG reset viewMode về setup tự động (user tự bấm Quay lại)
           setViewMode("running");
         }
+        // Xóa cờ view_mode khỏi localStorage để lần tải trang tiếp theo bắt đầu từ setup
+        try { localStorage.removeItem("pageforge_creator_view_mode"); } catch (e) {}
       }
     } catch (err) {
       console.error("Failed to load initial data:", err);

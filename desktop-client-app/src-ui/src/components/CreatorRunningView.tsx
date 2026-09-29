@@ -484,58 +484,96 @@ export default function CreatorRunningView({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <h1 className="text-2xl font-extrabold text-white tracking-tight">
-              Đang tạo Fanpage
+              {isProcessEnded ? "Tiến trình đã kết thúc" : "Đang tạo Fanpage"}
             </h1>
+            {!isProcessEnded && (
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-400 bg-sky-400/10 border border-sky-400/20 px-2 py-0.5 rounded-full animate-pulse">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 animate-pulse" />
+                Đang chạy
+              </span>
+            )}
           </div>
           <p className="text-xs text-gray-400 mt-1 pl-9">
-            Quá trình tạo Fanpage đang diễn ra, vui lòng không đóng cửa sổ để tránh ngắt quãng luồng xử lý.
+            {isProcessEnded
+              ? isStopped
+                ? "Tiến trình đã được dừng thủ công. Bấm Quay lại để cấu hình và chạy mới."
+                : "Tất cả tác vụ đã hoàn tất. Bấm Quay lại để bắt đầu một batch mới."
+              : "Quá trình tạo Fanpage đang diễn ra, vui lòng không đóng cửa sổ để tránh ngắt quãng luồng xử lý."}
           </p>
         </div>
 
         {/* Action Controls */}
         <div className="flex items-center gap-3">
-          {/* Pause / Resume Button */}
-          <button
-            type="button"
-            disabled={isProcessEnded || pausing}
-            onClick={handleTogglePause}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
-              isProcessEnded
-                ? "bg-[#0F1B2F]/40 border border-white/5 text-gray-500 opacity-40 cursor-not-allowed pointer-events-none"
-                : isPaused
-                ? "bg-[#2D2108] border border-[#785412] hover:bg-[#3D2C0B] text-amber-300 animate-pulse"
-                : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF]"
-            }`}
-          >
-            {isPaused ? (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Tiếp tục chạy</span>
-              </>
-            ) : (
-              <>
-                <Pause className="w-3.5 h-3.5 fill-current" />
-                <span>Tạm dừng</span>
-              </>
-            )}
-          </button>
+          {isProcessEnded ? (
+            /* Tiến trình đã kết thúc — chỉ hiện nút Quay lại Setup nổi bật */
+            <button
+              type="button"
+              onClick={onBackToSetup}
+              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF] shadow-sm"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Quay lại Setup</span>
+            </button>
+          ) : (
+            <>
+              {/* Pause / Resume Button */}
+              <button
+                type="button"
+                disabled={pausing}
+                onClick={handleTogglePause}
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
+                  isPaused
+                    ? "bg-[#2D2108] border border-[#785412] hover:bg-[#3D2C0B] text-amber-300 animate-pulse"
+                    : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF]"
+                }`}
+              >
+                {isPaused ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Tiếp tục chạy</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3.5 h-3.5 fill-current" />
+                    <span>Tạm dừng</span>
+                  </>
+                )}
+              </button>
 
-          {/* Emergency Stop Button - Dimmed when all stopped */}
-          <button
-            type="button"
-            disabled={isProcessEnded || stopping}
-            onClick={handleEmergencyStop}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-              isProcessEnded
-                ? "bg-[#3A1416]/50 text-gray-500 opacity-35 cursor-not-allowed border border-white/5 shadow-none pointer-events-none"
-                : "bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95"
-            }`}
-          >
-            <Power className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>{stopping ? "Đang dừng..." : isProcessEnded ? "Đã dừng hoàn toàn" : "Dừng khẩn cấp"}</span>
-          </button>
+              {/* Emergency Stop Button */}
+              <button
+                type="button"
+                disabled={stopping}
+                onClick={handleEmergencyStop}
+                className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95"
+              >
+                <Power className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{stopping ? "Đang dừng..." : "Dừng khẩn cấp"}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* ── Banner kết thúc ── */}
+      {isProcessEnded && (
+        <div className={`flex items-center gap-3 rounded-xl px-4 py-3 border text-sm font-medium ${
+          isStopped
+            ? "bg-rose-950/30 border-rose-700/40 text-rose-300"
+            : "bg-emerald-950/30 border-emerald-700/40 text-emerald-300"
+        }`}>
+          {isStopped ? (
+            <XCircle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
+          <span>
+            {isStopped
+              ? `Đã dừng khẩn cấp — ${successCount}/${totalCount} Page hoàn tất, ${failedCount} lỗi.`
+              : `Hoàn tất tất cả ${totalCount} Page — ${successCount} thành công, ${failedCount} thất bại.`}
+          </span>
+        </div>
+      )}
 
       {/* ── Main Two-Column Layout ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

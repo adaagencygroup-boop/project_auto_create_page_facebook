@@ -732,8 +732,15 @@ current_task_status = {
 
 @router.get("/tasks/status")
 async def get_task_status():
-    """Lấy trạng thái thực thi hiện tại của Local Engine."""
+    """Lấy trạng thái thực thi hiện tại của Local Engine.
+    Tự động reset cờ stop khi tiến trình đã kết thúc (để lần chạy mới không bị mờ nút).
+    """
     global current_task_status, pause_task_requested, stop_task_requested
+    is_running = current_task_status.get("running", False)
+    # Auto-clear stop/pause flags khi engine đã không còn chạy (session mới)
+    if not is_running and stop_task_requested:
+        stop_task_requested = False
+        pause_task_requested = False
     return {
         **current_task_status,
         "paused": pause_task_requested,
