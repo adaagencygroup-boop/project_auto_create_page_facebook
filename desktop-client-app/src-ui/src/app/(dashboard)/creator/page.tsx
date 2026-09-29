@@ -433,7 +433,9 @@ export default function PageCreatorRunnerPage() {
         if (Array.isArray(parsed) && parsed.length > 0) setLaunchedPages(parsed);
       }
 
-      const savedStartTime = sessionStorage.getItem("pageforge_creator_start_time");
+      const savedStartTime =
+        localStorage.getItem("pageforge_creator_start_time") ||
+        sessionStorage.getItem("pageforge_creator_start_time");
       if (savedStartTime) setTaskStartTime(Number(savedStartTime));
     } catch (e) {
       console.error("Error restoring creator state from storage:", e);
@@ -1040,6 +1042,8 @@ export default function PageCreatorRunnerPage() {
       try {
         localStorage.setItem("pageforge_creator_view_mode", "running");
         localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(pages));
+        localStorage.setItem("pageforge_creator_start_time", String(now));
+        sessionStorage.setItem("pageforge_creator_start_time", String(now));
       } catch (e) {}
     } catch (e: any) {
       alert("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"));

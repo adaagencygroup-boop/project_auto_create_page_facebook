@@ -1420,5 +1420,166 @@ describe("16. Batch Session Persistence & UI Action Optimization Suite", () => {
   });
 });
 
+describe("7. Notification Idempotency & Desktop Lifecycle Deduplication", () => {
+  // Pure logic simulation of CreatorRunningView notification decision engine
+  function evaluateNotificationTrigger({
+    isProcessEnded,
+    hasStarted,
+    wasActivelyRunning,
+    hasPlayedRef,
+    currentBatchId,
+    notifiedBatchId,
+    soundEnabled = true,
+    notifyEnabled = true,
+  }) {
+    const isAlreadyNotified = Boolean(notifiedBatchId && notifiedBatchId === currentBatchId);
+
+    const shouldTrigger =
+      isProcessEnded &&
+      hasStarted &&
+      wasActivelyRunning &&
+      !hasPlayedRef &&
+      !isAlreadyNotified;
+
+    if (!shouldTrigger) {
+      return {
+        triggered: false,
+        soundPlayed: false,
+        notificationSent: false,
+        newNotifiedBatchId: notifiedBatchId,
+      };
+    }
+
+    return {
+      triggered: true,
+      soundPlayed: soundEnabled,
+      notificationSent: notifyEnabled,
+      newNotifiedBatchId: currentBatchId,
+    };
+  }
+
+  it("Mẻ chạy mới vừa hoàn tất: Bắn thông báo và phát chuông ĐÚNG 1 LẦN duy nhất, lưu batchId vào storage", () => {
+    const batchId = "batch_1743329000000";
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true, // vừa chạy xong trong phiên này
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: null,
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, true, "Phải kích hoạt thông báo");
+    assert.equal(result.soundPlayed, true, "Phải phát âm báo");
+    assert.equal(result.notificationSent, true, "Phải gửi push notification");
+    assert.equal(result.newNotifiedBatchId, batchId, "Phải ghi nhận batchId vào storage");
+  });
+
+  it("Tải lại trang (F5 / App Restart) khi mẻ chạy đã xong từ trước: KHÔNG ĐƯỢC bắn thông báo hay reo chuông", () => {
+    const batchId = "batch_1743329000000";
+    // Giả lập trạng thái sau khi F5:
+    // 1. wasActivelyRunning khởi tạo = false (vì taskList load từ cache đã hoàn tất 100%)
+    // 2. notifiedBatchId trong storage đã có batchId
+    // 3. hasPlayedRef khởi tạo = false
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: false, // khôi phục từ cache, không có task nào đang chạy
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: batchId, // đã lưu từ lần trước
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, false, "Tuyệt đối không được kích hoạt thông báo khi tải lại trang");
+    assert.equal(result.soundPlayed, false, "Chuông không được kêu");
+    assert.equal(result.notificationSent, false, "Không bắn push notification");
+  });
+
+  it("Chuyển tab Sidebar rồi quay lại màn hình chạy: KHÔNG ĐƯỢC reo chuông hay bắn thông báo lặp lại", () => {
+    const batchId = "batch_1743329000000";
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: false,
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: batchId,
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, false, "Không bị lặp thông báo khi chuyển tab menu");
+  });
+
+  it("Bắt đầu mẻ chạy tiếp theo (Batch ID mới): Sẵn sàng thông báo khi mẻ mới hoàn tất", () => {
+    const previousBatchId = "batch_1743329000000";
+    const newBatchId = "batch_1743335000000"; // Mẻ chạy mới sau 6000s
+
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true,
+      hasPlayedRef: false,
+      currentBatchId: newBatchId,
+      notifiedBatchId: previousBatchId, // Storage đang lưu mẻ cũ, mẻ mới chưa có
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, true, "Mẻ mới phải được kích hoạt thông báo bình thường");
+    assert.equal(result.newNotifiedBatchId, newBatchId, "Đã cập nhật batchId mới");
+  });
+
+  it("Tôn trọng cấu hình người dùng: Tắt âm báo hoặc tắt thông báo đẩy", () => {
+    const batchId = "batch_1743340000000";
+
+    // Trường hợp 1: Người dùng tắt âm báo, bật thông báo
+    const r1 = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true,
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: null,
+      soundEnabled: false,
+      notifyEnabled: true,
+    });
+    assert.equal(r1.triggered, true);
+    assert.equal(r1.soundPlayed, false, "Âm báo phải tắt");
+    assert.equal(r1.notificationSent, true, "Thông báo đẩy vẫn bật");
+
+    // Trường hợp 2: Người dùng tắt thông báo đẩy, bật âm báo
+    const r2 = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true,
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: null,
+      soundEnabled: true,
+      notifyEnabled: false,
+    });
+    assert.equal(r2.triggered, true);
+    assert.equal(r2.soundPlayed, true, "Âm báo vẫn bật");
+    assert.equal(r2.notificationSent, false, "Thông báo đẩy phải tắt");
+  });
+
+  it("Chặn phím tắt F5 và Ctrl+R trong môi trường Desktop App", () => {
+    const isReloadEvent = (e) =>
+      Boolean(e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R")));
+
+    assert.equal(isReloadEvent({ key: "F5" }), true);
+    assert.equal(isReloadEvent({ ctrlKey: true, key: "r" }), true);
+    assert.equal(isReloadEvent({ ctrlKey: true, key: "R" }), true);
+    assert.equal(isReloadEvent({ metaKey: true, key: "r" }), true);
+    assert.equal(isReloadEvent({ key: "a" }), false);
+    assert.equal(isReloadEvent({ ctrlKey: true, key: "c" }), false);
+  });
+});
+
 
 

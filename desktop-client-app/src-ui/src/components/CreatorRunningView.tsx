@@ -29,6 +29,7 @@ import {
   Volume2,
   VolumeX,
   Bell,
+  BellOff,
   FileSpreadsheet,
   AlertCircle,
   HelpCircle,
@@ -91,8 +92,26 @@ export default function CreatorRunningView({
   const [selectedErrorTask, setSelectedErrorTask] = useState<RunningTaskItem | null>(null);
   const [tableFilter, setTableFilter] = useState<"all" | "running" | "completed" | "failed" | "pending">("all");
   const [tableSearch, setTableSearch] = useState("");
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_sound_enabled");
+        if (saved !== null) return saved === "true";
+      } catch {}
+    }
+    return true;
+  });
+  const [notifyEnabled, setNotifyEnabled] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_notify_enabled");
+        if (saved !== null) return saved === "true";
+      } catch {}
+    }
+    return true;
+  });
   const hasPlayedFinishedSoundRef = useRef(false);
+  const wasActivelyRunningRef = useRef(false);
 
   // Map UID to account details for quick lookup
   const accountMap = useMemo(() => {
@@ -146,9 +165,49 @@ export default function CreatorRunningView({
   const mountTimeRef = useRef(
     startTime ||
       (typeof window !== "undefined"
-        ? Number(sessionStorage.getItem("pageforge_creator_start_time")) || Date.now()
+        ? Number(localStorage.getItem("pageforge_creator_start_time")) ||
+          Number(sessionStorage.getItem("pageforge_creator_start_time")) ||
+          Date.now()
         : Date.now())
   );
+
+  const currentBatchId = useMemo(() => {
+    return `batch_${mountTimeRef.current}`;
+  }, []);
+
+  const isBatchAlreadyNotified = (batchId: string): boolean => {
+    if (typeof window === "undefined") return true;
+    try {
+      const notifiedId = localStorage.getItem("pageforge_notified_batch_id");
+      return notifiedId === batchId;
+    } catch {
+      return false;
+    }
+  };
+
+  const markBatchAsNotified = (batchId: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem("pageforge_notified_batch_id", batchId);
+    } catch {}
+  };
+
+  // Check on mount if any task is actively running or queued to run
+  useEffect(() => {
+    const hasActiveTasks = taskList.some(
+      (t) => t.status === "running" || t.status === "pending"
+    );
+    if (hasActiveTasks) {
+      wasActivelyRunningRef.current = true;
+    }
+  }, []);
+
+  // Update wasActivelyRunningRef whenever tasks change state to running
+  useEffect(() => {
+    if (taskList.some((t) => t.status === "running")) {
+      wasActivelyRunningRef.current = true;
+    }
+  }, [taskList]);
 
   // Sync initial paused/stopped status from backend
   useEffect(() => {
@@ -644,7 +703,7 @@ export default function CreatorRunningView({
   };
 
   const triggerFinishedNotification = (success: number, total: number, failed: number) => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (!notifyEnabled || typeof window === "undefined" || !("Notification" in window)) return;
     if (Notification.permission === "granted") {
       new Notification("PageForge - Hoàn tất tạo Fanpage!", {
         body: `Đã hoàn tất ${total} Fanpage (${success} thành công, ${failed} lỗi).`,
@@ -653,13 +712,34 @@ export default function CreatorRunningView({
     }
   };
 
+  // Idempotent finished notification: Only fires when batch transitions to ended during an active run
   useEffect(() => {
-    if (isProcessEnded && !hasPlayedFinishedSoundRef.current && hasStarted) {
+    if (
+      isProcessEnded &&
+      hasStarted &&
+      wasActivelyRunningRef.current &&
+      !hasPlayedFinishedSoundRef.current &&
+      !isBatchAlreadyNotified(currentBatchId)
+    ) {
       hasPlayedFinishedSoundRef.current = true;
-      playSuccessChime();
-      triggerFinishedNotification(successCount, totalCount, failedCount);
+      markBatchAsNotified(currentBatchId);
+      if (soundEnabled) {
+        playSuccessChime();
+      }
+      if (notifyEnabled) {
+        triggerFinishedNotification(successCount, totalCount, failedCount);
+      }
     }
-  }, [isProcessEnded, hasStarted, successCount, totalCount, failedCount]);
+  }, [
+    isProcessEnded,
+    hasStarted,
+    currentBatchId,
+    soundEnabled,
+    notifyEnabled,
+    successCount,
+    totalCount,
+    failedCount,
+  ]);
 
   // Request notification permission on first mount if available
   useEffect(() => {
@@ -676,6 +756,45 @@ export default function CreatorRunningView({
     setTimeout(() => {
       setToastMessage(null);
     }, 3500);
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    try {
+      localStorage.setItem("pageforge_creator_sound_enabled", String(next));
+    } catch {}
+    showToast(next ? "Đã bật âm báo khi hoàn tất" : "Đã tắt âm báo khi hoàn tất");
+  };
+
+  const handleToggleNotify = async () => {
+    if (!notifyEnabled) {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        if (Notification.permission === "default") {
+          try {
+            const perm = await Notification.requestPermission();
+            if (perm !== "granted") {
+              showToast("Vui lòng cho phép quyền thông báo trong trình duyệt / máy tính");
+              return;
+            }
+          } catch {}
+        } else if (Notification.permission === "denied") {
+          showToast("Quyền thông báo đang bị chặn trong cài đặt máy tính");
+          return;
+        }
+      }
+      setNotifyEnabled(true);
+      try {
+        localStorage.setItem("pageforge_creator_notify_enabled", "true");
+      } catch {}
+      showToast("Đã bật thông báo đẩy khi hoàn tất");
+    } else {
+      setNotifyEnabled(false);
+      try {
+        localStorage.setItem("pageforge_creator_notify_enabled", "false");
+      } catch {}
+      showToast("Đã tắt thông báo đẩy khi hoàn tất");
+    }
   };
 
   // ── 4. Export CSV (UTF-8 BOM for Excel) ──
@@ -879,9 +998,10 @@ export default function CreatorRunningView({
               </div>
             )}
 
+            {/* Nút Âm báo */}
             <button
               type="button"
-              onClick={() => setSoundEnabled(!soundEnabled)}
+              onClick={handleToggleSound}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
                 soundEnabled
                   ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
@@ -891,6 +1011,21 @@ export default function CreatorRunningView({
             >
               {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-sky-400" /> : <VolumeX className="w-3.5 h-3.5 text-gray-500" />}
               <span>{soundEnabled ? "Âm báo: BẬT" : "Âm báo: TẮT"}</span>
+            </button>
+
+            {/* Nút Thông báo đẩy Windows */}
+            <button
+              type="button"
+              onClick={handleToggleNotify}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                notifyEnabled
+                  ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
+                  : "bg-[#111620] border-[#1b2333] text-gray-500 hover:bg-[#18202d]"
+              }`}
+              title={notifyEnabled ? "Tắt thông báo đẩy Windows khi hoàn tất" : "Bật thông báo đẩy Windows khi hoàn tất"}
+            >
+              {notifyEnabled ? <Bell className="w-3.5 h-3.5 text-sky-400" /> : <BellOff className="w-3.5 h-3.5 text-gray-500" />}
+              <span>{notifyEnabled ? "Thông báo: BẬT" : "Thông báo: TẮT"}</span>
             </button>
           </div>
         </div>
