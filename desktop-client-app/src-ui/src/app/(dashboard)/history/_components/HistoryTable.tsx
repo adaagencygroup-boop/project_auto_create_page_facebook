@@ -19,6 +19,7 @@ import Pagination from "@/components/common/Pagination";
 import CustomSelect from "@/components/common/CustomSelect";
 import HistoryFilterBar from "./HistoryFilterBar";
 import HistoryErrorModal from "./HistoryErrorModal";
+import { formatVietnamDateTime } from "@/lib/date-utils";
 
 export function formatStandardFbUid(rawUid?: string | null): string {
   if (!rawUid) return "--";
@@ -185,28 +186,6 @@ export default function HistoryTable({
     return <Flag className="w-[16px] h-[16px] text-[#7BD0FF]" />;
   };
 
-  // Format Date and Time
-  const formatDateTime = (dateStr?: string) => {
-    if (!dateStr) return { date: "--/--/----", time: "--:--" };
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return { date: dateStr, time: "" };
-      const dateFormatted = d.toLocaleDateString("vi-VN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      });
-      const timeFormatted = d.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      });
-      return { date: dateFormatted, time: timeFormatted };
-    } catch {
-      return { date: dateStr, time: "" };
-    }
-  };
-
   return (
     <div className="w-full flex flex-col gap-[20px] p-[24px] rounded-[16px] bg-[#161C27]/90 border border-white/5 backdrop-blur-[12px] shadow-[0px_20px_25px_-5px_rgba(0,0,0,0.1),0px_8px_10px_-6px_rgba(0,0,0,0.1)] select-none">
       {/* 1. Filter & Search Command Bar */}
@@ -280,7 +259,7 @@ export default function HistoryTable({
               {currentItems.length > 0 ? (
                 currentItems.map((item) => {
                   const isSuccess = item.status === "SUCCESS";
-                  const { date, time } = formatDateTime(item.created_at);
+                  const { date, time, full } = formatVietnamDateTime(item.created_at);
 
                   return (
                     <tr
@@ -403,12 +382,12 @@ export default function HistoryTable({
 
                       {/* 6. Thời gian */}
                       <td className="px-[16px] py-[12px]">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-[12px] text-[#DDE2F3]">
-                            {date}
-                          </span>
-                          <span className="font-medium text-[11px] text-[#8B90A0]">
+                        <div className="flex flex-col" title={`Thời gian hoàn tất: ${full}`}>
+                          <span className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] font-mono tracking-tight">
                             {time}
+                          </span>
+                          <span className="font-medium text-[11px] leading-[15px] text-[#8B90A0]">
+                            {date}
                           </span>
                         </div>
                       </td>
@@ -521,7 +500,7 @@ export default function HistoryTable({
         item={selectedErrorItem}
         onClose={() => setSelectedErrorItem(null)}
         formatStandardFbUid={formatStandardFbUid}
-        formatDateTime={formatDateTime}
+        formatDateTime={formatVietnamDateTime}
         getVietnameseErrorMessage={getVietnameseErrorMessage}
       />
     </div>

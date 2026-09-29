@@ -37,6 +37,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { parseToVietnamDate } from "@/lib/date-utils";
 
 export interface RunningTaskItem {
   uid: string;
@@ -456,8 +457,9 @@ export default function CreatorRunningView({
           // Filter ONLY records created after this run started
           const currentRunHistory = history.filter((h: any) => {
             if (!h.created_at) return false;
-            const createdAtMs = new Date(h.created_at).getTime();
-            return !isNaN(createdAtMs) && createdAtMs >= mountTimeRef.current - 5000;
+            const parsed = parseToVietnamDate(h.created_at);
+            const createdAtMs = parsed ? parsed.getTime() : 0;
+            return createdAtMs >= mountTimeRef.current - 5000;
           });
 
           if (currentRunHistory.length === 0) return;

@@ -5,6 +5,7 @@ import { Account } from "@/lib/api_client";
 import AccountDetailPanel from "@/components/AccountDetailPanel";
 import CustomSelect from "@/components/common/CustomSelect";
 import { Copy, Edit3, Eye, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { formatVietnamDateTime } from "@/lib/date-utils";
 
 interface Props {
   accounts: Account[];
@@ -36,13 +37,9 @@ const loginFilterOptions = [
 
 function formatLastLogin(value?: string | null) {
   if (!value) return "--";
-  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
-  const normalized = hasTimezone ? value : `${value.replace(" ", "T")}Z`;
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return "--";
-  const time = date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Ho_Chi_Minh" });
-  const day = date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" });
-  return `${time} ${day}`;
+  const { time, date } = formatVietnamDateTime(value);
+  if (time === "--:--") return "--";
+  return `${time} ${date}`;
 }
 
 export default function AccountTable({ accounts, selectedUids, onToggleSelect, onSelectAll, onEditAccount, onDeleteAccount, onOpenBrowser, onBulkDelete, onRefresh, isCheckingStatus }: Props) {

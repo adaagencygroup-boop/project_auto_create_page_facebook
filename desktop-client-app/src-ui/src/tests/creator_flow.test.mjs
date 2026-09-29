@@ -1122,3 +1122,143 @@ describe("14. Product Optimization: Error Message Capture & Diagnostics Suite", 
   });
 });
 
+// ── 15. Vietnam Timezone Standardization Suite ──
+const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh";
+
+function parseToVietnamDate(dateStr) {
+  if (!dateStr || typeof dateStr !== "string") return null;
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+  const hasTimezone = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(trimmed);
+  const normalized = hasTimezone ? trimmed : `${trimmed.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+function formatVietnamDateTime(dateStr) {
+  const defaultRes = { time: "--:--", timeWithSeconds: "--:--:--", date: "--/--/----", full: "--" };
+  const d = parseToVietnamDate(dateStr);
+  if (!d) return defaultRes;
+  try {
+    const dateFormatted = d.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    const time = d.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    const timeWithSeconds = d.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    return { time, timeWithSeconds, date: dateFormatted, full: `${timeWithSeconds} - ${dateFormatted}` };
+  } catch {
+    return defaultRes;
+  }
+}
+
+function isSameDayVietnam(dateStr, compareDate = new Date()) {
+  const d = parseToVietnamDate(dateStr);
+  if (!d) return false;
+  try {
+    const itemDay = d.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    const compareDay = compareDate.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    return itemDay === compareDay;
+  } catch {
+    return false;
+  }
+}
+
+function isWithinDaysVietnam(dateStr, days = 7, compareDate = new Date()) {
+  const d = parseToVietnamDate(dateStr);
+  if (!d) return false;
+  const thresholdMs = compareDate.getTime() - days * 24 * 3600 * 1000;
+  return d.getTime() >= thresholdMs;
+}
+
+describe("15. Vietnam Timezone Standardization Suite", () => {
+  it("Parse chuỗi ISO có múi giờ +07:00 chuẩn xác", () => {
+    const date = parseToVietnamDate("2026-09-29T22:38:00+07:00");
+    assert.ok(date);
+    assert.equal(isNaN(date.getTime()), false);
+  });
+
+  it("Parse chuỗi ISO UTC có hậu tố Z chuẩn xác", () => {
+    const date = parseToVietnamDate("2026-09-29T15:38:00Z");
+    assert.ok(date);
+    const formatted = formatVietnamDateTime("2026-09-29T15:38:00Z");
+    assert.equal(formatted.time, "22:38");
+  });
+
+  it("Tự động chuẩn hóa chuỗi naive từ DB cũ (chưa có múi giờ) để không bị lùi 7 tiếng", () => {
+    // Backend lưu UTC 15:38:00 -> tại VN phải hiển thị đúng 22:38:00
+    const formatted = formatVietnamDateTime("2026-09-29T15:38:00");
+    assert.equal(formatted.time, "22:38");
+    assert.equal(formatted.date, "29/09/2026");
+    assert.ok(!formatted.time.includes("AM") && !formatted.time.includes("PM"));
+  });
+
+  it("Bảo đảm định dạng giờ 24h không bị lẫn ký tự AM/PM kiểu Mỹ", () => {
+    const formatted = formatVietnamDateTime("2026-09-29T08:05:00+07:00");
+    assert.equal(formatted.time, "08:05");
+    assert.equal(formatted.date, "29/09/2026");
+    assert.equal(formatted.full, "08:05:00 - 29/09/2026");
+  });
+
+  it("Bộ lọc TODAY nhận diện chính xác Page tạo lúc 01:00 AM VN (18:00 UTC hôm trước)", () => {
+    const pageCreatedAtUtc = "2026-09-28T18:00:00Z"; // 01:00 sáng ngày 29/09 tại VN
+    const clientNowVn = new Date("2026-09-29T15:00:00+07:00"); // 15:00 chiều ngày 29/09 tại VN
+    assert.equal(isSameDayVietnam(pageCreatedAtUtc, clientNowVn), true);
+  });
+
+  it("Bộ lọc TODAY loại bỏ chính xác Page tạo lúc 23:30 tối hôm qua giờ VN", () => {
+    const pageCreatedAtUtc = "2026-09-28T16:30:00Z"; // 23:30 tối ngày 28/09 tại VN
+    const clientNowVn = new Date("2026-09-29T10:00:00+07:00"); // 10:00 sáng ngày 29/09 tại VN
+    assert.equal(isSameDayVietnam(pageCreatedAtUtc, clientNowVn), false);
+  });
+
+  it("Running View: Khắc phục triệt để lỗi điều kiện sync lịch sử không bị trễ 7 tiếng", () => {
+    const mountTime = Date.now();
+    // Một page vừa được tạo cách đây 3 giây
+    const recentPageIso = new Date(mountTime - 3000).toISOString();
+    const parsed = parseToVietnamDate(recentPageIso);
+    const createdAtMs = parsed ? parsed.getTime() : 0;
+
+    assert.ok(createdAtMs >= mountTime - 5000, "Page vừa tạo trong 3s phải được đồng bộ thành công");
+
+    // Một page cũ từ 1 tiếng trước
+    const oldPageIso = new Date(mountTime - 3600 * 1000).toISOString();
+    const oldParsed = parseToVietnamDate(oldPageIso);
+    const oldCreatedAtMs = oldParsed ? oldParsed.getTime() : 0;
+    assert.ok(!(oldCreatedAtMs >= mountTime - 5000), "Page cũ không được lẫn vào phiên chạy hiện tại");
+  });
+
+  it("isWithinDaysVietnam tính toán chính xác số ngày", () => {
+    const baseDate = new Date("2026-09-29T12:00:00+07:00");
+    const fourDaysAgo = new Date(baseDate.getTime() - 4 * 24 * 3600 * 1000).toISOString();
+    const tenDaysAgo = new Date(baseDate.getTime() - 10 * 24 * 3600 * 1000).toISOString();
+
+    assert.equal(isWithinDaysVietnam(fourDaysAgo, 7, baseDate), true);
+    assert.equal(isWithinDaysVietnam(tenDaysAgo, 7, baseDate), false);
+  });
+});
+
+

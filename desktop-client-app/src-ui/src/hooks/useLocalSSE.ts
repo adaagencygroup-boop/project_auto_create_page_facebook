@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatVietnamTime } from "@/lib/date-utils";
 
 export interface LogMessage {
   timestamp: string;
@@ -84,7 +85,7 @@ function getOrCreateEventSource() {
       const lastMsg = logs.length > 0 ? logs[logs.length - 1].message : "";
       if (!lastMsg.includes("Đã kết nối với Local Python Engine")) {
         const connMsg: LogMessage = {
-          timestamp: new Date().toLocaleTimeString(),
+          timestamp: formatVietnamTime(),
           type: "info",
           message: "Đã kết nối với Local Python Engine (SSE Stream)",
         };
@@ -101,7 +102,7 @@ function getOrCreateEventSource() {
 
         const currentLogs = loadFromStorage();
         const newMsg: LogMessage = {
-          timestamp: data.time || new Date().toLocaleTimeString(),
+          timestamp: data.time || formatVietnamTime(),
           type: (data.level || data.type || "info") as any,
           message: data.message || JSON.stringify(data),
           uid: data.uid,

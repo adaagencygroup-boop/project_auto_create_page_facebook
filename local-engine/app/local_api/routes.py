@@ -1147,6 +1147,7 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
 async def page_history(db: Session = Depends(get_db)):
     """Lấy toàn bộ lịch sử Page đã tạo."""
     from app.automation.page_flow import clean_facebook_page_url
+    from app.database.local_db import to_vn_iso
     pages = PageRepo.get_all(db)
     return [
         {
@@ -1158,7 +1159,7 @@ async def page_history(db: Session = Depends(get_db)):
             "page_url": clean_facebook_page_url(p.page_url) if p.page_url else None,
             "status": p.status,
             "log_detail": p.log_detail,
-            "created_at": p.created_at.isoformat() if p.created_at else None,
+            "created_at": to_vn_iso(p.created_at),
         }
         for p in pages
     ]
