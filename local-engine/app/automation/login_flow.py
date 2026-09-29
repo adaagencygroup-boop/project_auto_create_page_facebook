@@ -44,8 +44,10 @@ def _check_logged_in(driver: webdriver.Chrome) -> bool:
     logged_in_markers = [
         '//div[@aria-label="Facebook" and @role="navigation"]',
         '//div[@role="navigation"]',
+        '//div[@role="banner"]',
         '//*[@aria-label="Tài khoản" or @aria-label="Account" or @aria-label="Your profile"]',
-        '//a[contains(@href, "/me/") or @aria-label="Trang cá nhân"]',
+        '//a[contains(@href, "/me/") or contains(@href, "/profile.php") or @aria-label="Trang cá nhân"]',
+        '//input[@aria-label="Tìm kiếm trên Facebook" or @aria-label="Search Facebook"]',
     ]
 
     try:

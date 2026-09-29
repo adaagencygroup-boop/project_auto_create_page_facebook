@@ -71,10 +71,19 @@ app.include_router(router, prefix="")
 
 
 if __name__ == "__main__":
+    current_dir = os.path.dirname(os.path.abspath(__file__))
     uvicorn.run(
         "local_engine:app",
         host="127.0.0.1",
         port=28129,
         reload=True,
+        reload_dirs=[os.path.join(current_dir, "app")],
+        reload_excludes=[
+            "*.log",
+            "*.db*",
+            "*.sqlite*",
+            "*browser_profiles*",
+            "*generated_assets*",
+        ],
         log_level="info",
     )
