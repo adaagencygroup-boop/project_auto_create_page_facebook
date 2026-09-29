@@ -50,6 +50,7 @@ export interface Notification {
   id: number;
   user_id: number | null;
   type: string;
+  target?: string;
   message: string;
   is_read: boolean;
   created_at: string;
@@ -81,9 +82,23 @@ async function fetchApi(path: string, options?: RequestInit) {
   return res.json();
 }
 
+export interface AdminMe {
+  id: number;
+  username: string;
+  role: string;
+  contact_info: string;
+  status: string;
+  created_at: string | null;
+  last_login_at?: string | null;
+  last_login_ip?: string | null;
+}
+
 export const api = {
   adminLogin: (username: string, password: string) =>
     fetchApi(`/api/v1/admin/login?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`, { method: "POST" }),
+
+  getAdminMe: (): Promise<AdminMe> =>
+    fetchApi("/api/v1/admin/me"),
 
   getStats: (): Promise<Stats> => fetchApi("/api/v1/admin/stats"),
 
@@ -120,8 +135,8 @@ export const api = {
   resetHwid: (id: number) =>
     fetchApi(`/api/v1/admin/users/${id}/hwid`, { method: "DELETE", body: JSON.stringify({ reason: "User request" }) }),
 
-  getNotifications: (unreadOnly = false): Promise<Notification[]> =>
-    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}`),
+  getNotifications: (unreadOnly = false, target: string = "admin"): Promise<Notification[]> =>
+    fetchApi(`/api/v1/admin/notifications?unread_only=${unreadOnly}&target=${encodeURIComponent(target)}`),
 
   markRead: (id: number) =>
     fetchApi(`/api/v1/admin/notifications/${id}/read`, { method: "PUT" }),

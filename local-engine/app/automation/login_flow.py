@@ -8,6 +8,7 @@ Kịch bản tự động đăng nhập Facebook:
 """
 import time
 import logging
+from urllib.parse import urlparse
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
@@ -26,46 +27,27 @@ FB_HOME = "https://www.facebook.com"
 FB_ME = "https://www.facebook.com/me"
 
 
+def is_checkpoint_url(url: str) -> bool:
+    """A checkpoint page is a failed login, even when Facebook set c_user."""
+    path = urlparse(url).path.lower()
+    return path == "/checkpoint" or path.startswith("/checkpoint/")
+
+
 def _check_logged_in(driver: webdriver.Chrome) -> bool:
-    """
-    Kiểm tra phiên đăng nhập bằng cookie c_user trước, sau đó mới dùng
-    các dấu hiệu giao diện. Cookie ổn định hơn XPath của Facebook.
-    """
+    """Only an authenticated Facebook session outside login/checkpoint is valid."""
     try:
+        current_url = driver.current_url or ""
+        parsed = urlparse(current_url)
+        if parsed.hostname not in {"facebook.com", "www.facebook.com", "web.facebook.com", "m.facebook.com"}:
+            return False
+        if is_checkpoint_url(current_url) or parsed.path.lower().startswith(("/login", "/recover", "/two_step", "/approvals", "/two_factor")):
+            return False
         has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in driver.get_cookies())
-        current_url = (driver.current_url or "").lower()
-        blocked_paths = ("/login", "checkpoint", "two_step", "approvals", "two_factor")
         has_login_form = bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
-        if has_user_cookie and not has_login_form and not any(path in current_url for path in blocked_paths):
-            return True
+        return bool(has_user_cookie and not has_login_form)
     except Exception as cookie_error:
         logger.debug(f"Could not inspect Facebook cookies: {cookie_error}")
-
-    logged_in_markers = [
-        '//div[@aria-label="Facebook" and @role="navigation"]',
-        '//div[@role="navigation"]',
-        '//div[@role="banner"]',
-        '//*[@aria-label="Tài khoản" or @aria-label="Account" or @aria-label="Your profile"]',
-        '//a[contains(@href, "/me/") or contains(@href, "/profile.php") or @aria-label="Trang cá nhân"]',
-        '//input[@aria-label="Tìm kiếm trên Facebook" or @aria-label="Search Facebook"]',
-    ]
-
-    try:
-        for marker in logged_in_markers:
-            if driver.find_elements(By.XPATH, marker):
-                return True
-    except Exception as marker_error:
-        logger.debug(f"Could not inspect Facebook logged-in markers: {marker_error}")
-
-    current_url = (driver.current_url or "").lower()
-    blocked_paths = ("/login", "checkpoint", "two_step", "approvals", "two_factor")
-    if "facebook.com" in current_url and not any(path in current_url for path in blocked_paths):
-        try:
-            return not bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
-        except Exception:
-            pass
-
-    return False
+        return False
 
 
 def _try_cookie_login(driver: webdriver.Chrome, cookie_string: str) -> bool:
@@ -177,6 +159,8 @@ def _handle_2fa(driver: webdriver.Chrome, two_fa_secret: str) -> bool:
 
 def _is_2fa_required(driver: webdriver.Chrome) -> bool:
     """Kiểm tra có màn hình 2FA không."""
+    if is_checkpoint_url(driver.current_url or ""):
+        return False
     # Kiểm tra element 2FA cũ
     try:
         driver.find_element(By.XPATH, '//input[@id="approvals_code"]')
@@ -205,7 +189,7 @@ def _is_2fa_required(driver: webdriver.Chrome) -> bool:
         pass
 
     url = driver.current_url.lower()
-    return "checkpoint" in url or "two_step" in url or "approvals" in url or "two_factor" in url
+    return "two_step" in url or "approvals" in url or "two_factor" in url
 
 
 def _handle_post_login_popups(driver: webdriver.Chrome, max_wait_sec: float = 3.0) -> bool:
@@ -286,6 +270,8 @@ def _get_profile_name(driver: webdriver.Chrome) -> str:
     try:
         driver.get(FB_ME)
         human_sleep(2.5, 4.0)
+        if not _check_logged_in(driver):
+            return ""
 
         # Đóng popup Dismiss nếu có
         _handle_post_login_popups(driver, max_wait_sec=1.5)
@@ -303,7 +289,7 @@ def _get_profile_name(driver: webdriver.Chrome) -> str:
                 continue
 
         # Fallback qua thẻ H1
-        for locator in LOGIN.get("profile_name_h1", []):
+        for locator in LOGIN.get("profile_name_h1", ["//h1"]):
             try:
                 h1 = WebDriverWait(driver, 3).until(
                     EC.presence_of_element_located((By.XPATH, locator))
@@ -340,14 +326,23 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
         # ── Bước 1: Thử cookie login ──
         if cookie and cookie.strip():
             if _try_cookie_login(driver, cookie):
-                logger.info(f"[{uid}] Cookie login SUCCESS")
                 _handle_post_login_popups(driver)
                 result["profile_name"] = _get_profile_name(driver)
+                if not _check_logged_in(driver):
+                    result["error"] = f"Checkpoint or profile unavailable, URL: {driver.current_url}"
+                    return result
+                logger.info(f"[{uid}] Cookie login SUCCESS")
                 result["success"] = True
+                return result
+            if is_checkpoint_url(driver.current_url or ""):
+                result["error"] = f"Checkpoint, URL: {driver.current_url}"
                 return result
             logger.info(f"[{uid}] Cookie expired, falling back to form login")
 
         # ── Bước 2: Form login ──
+        if not password:
+            result["error"] = "No usable password and no authenticated cookie session"
+            return result
         driver.get(FB_HOME)
         human_sleep(2.0, 3.5)
 
@@ -377,12 +372,15 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
             pass_el.send_keys(Keys.ENTER)
 
         human_sleep(4.0, 6.0)
+        if is_checkpoint_url(driver.current_url or ""):
+            result["error"] = f"Checkpoint, URL: {driver.current_url}"
+            return result
 
         # ── Bước 3: Xử lý 2FA nếu cần ──
         if _is_2fa_required(driver):
             if two_fa:
                 if not _handle_2fa(driver, two_fa):
-                    result["error"] = "2FA authentication failed"
+                    result["error"] = f"Checkpoint, URL: {driver.current_url}" if is_checkpoint_url(driver.current_url or "") else "2FA authentication failed"
                     return result
             else:
                 result["error"] = "2FA required but no secret key provided"
@@ -402,6 +400,9 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
         # ── Bước 5: Bắt Dismiss popup (nếu có) & Lấy tên profile ──
         _handle_post_login_popups(driver)
         result["profile_name"] = _get_profile_name(driver)
+        if not _check_logged_in(driver):
+            result["error"] = f"Checkpoint or profile unavailable, URL: {driver.current_url}"
+            return result
         result["success"] = True
         logger.info(f"[{uid}] Login SUCCESS, name='{result['profile_name']}'")
 

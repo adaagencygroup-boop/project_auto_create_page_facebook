@@ -295,6 +295,14 @@ async def approve_user(
 
     user.status = "approved"
     user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="LICENSE_EXTENDED",
+        target="user",
+        message=f"Tài khoản của bạn đã được Admin phê duyệt ({payload.days} ngày sử dụng)!"
+    )
+    db.add(notif)
     db.commit()
 
     from app.core.security import create_access_token
@@ -307,6 +315,9 @@ async def approve_user(
         action="approved",
         message=f"Tài khoản của bạn đã được Admin phê duyệt ({payload.days} ngày sử dụng)!",
         extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
             "days": payload.days,
             "expired_at": user.expired_at.isoformat(),
             "access_token": token
@@ -326,24 +337,48 @@ async def extend_user(
     payload: ExtendDaysPayload,
     db: Session = Depends(get_db)
 ):
-    """Gia hạn thêm số ngày sử dụng."""
+    """Gia hạn thêm số ngày sử dụng (hoặc trừ bớt nếu payload.days âm)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
     user.expired_at = base + timedelta(days=payload.days)
+
+    if payload.days >= 0:
+        notif_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày sử dụng!"
+        action_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!"
+        action_text = f"Extended {payload.days} days"
+    else:
+        notif_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
+        action_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
+        action_text = f"Deducted {abs(payload.days)} days"
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="LICENSE_EXTENDED",
+        target="user",
+        message=notif_msg
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="extended",
-        message=f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!",
-        extra={"days_added": payload.days, "new_expired_at": user.expired_at.isoformat()}
+        message=action_msg,
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
+            "days_added": payload.days,
+            "new_expired_at": user.expired_at.isoformat()
+        }
     )
 
+    logger.info(f"{action_text} for user {user.username}")
     return {
-        "message": f"Extended {payload.days} days for {user.username}",
+        "message": f"{action_text} for {user.username}",
         "new_expired_at": user.expired_at.isoformat()
     }
 
@@ -364,12 +399,25 @@ async def ban_user(
         require_superadmin(request)
     
     user.status = "banned"
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="ACCOUNT_ALERT",
+        target="user",
+        message="Tài khoản của bạn đã bị KHÓA bởi Quản trị viên hệ thống!"
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="banned",
-        message="Tài khoản của bạn đã bị KHÓA bởi quản trị viên hệ thống!"
+        message="Tài khoản của bạn đã bị KHÓA bởi quản trị viên hệ thống!",
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+        }
     )
 
     return {"message": f"User {user.username} banned"}
@@ -391,12 +439,25 @@ async def unban_user(
         require_superadmin(request)
     
     user.status = "approved"
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="ACCOUNT_ALERT",
+        target="user",
+        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!"
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="unbanned",
-        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!"
+        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!",
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+        }
     )
 
     return {"message": f"User {user.username} unbanned"}
@@ -471,12 +532,25 @@ async def reset_hwid(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.hwid = None
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="SYSTEM_UPDATE",
+        target="user",
+        message="Mã máy HWID của bạn đã được đặt lại thành công bởi Admin."
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="hwid_reset",
-        message="HWID liên kết thiết bị của bạn đã được Reset bởi Admin."
+        message="HWID liên kết thiết bị của bạn đã được Reset bởi Admin.",
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+        }
     )
 
     logger.info(f"HWID reset for user {user.username}, reason: {payload.reason}")
@@ -501,7 +575,8 @@ async def dashboard_stats(db: Session = Depends(get_db)):
     ).count()
 
     unread_notif = db.query(SystemNotification).filter(
-        SystemNotification.is_read == False
+        SystemNotification.is_read == False,
+        SystemNotification.target.in_(["admin", "all"])
     ).count()
 
     return {
@@ -517,11 +592,17 @@ async def dashboard_stats(db: Session = Depends(get_db)):
 # ─────────────── NOTIFICATIONS ───────────────
 
 @router.get("/notifications", response_model=List[NotificationResponse])
-async def list_notifications(unread_only: bool = False, db: Session = Depends(get_db)):
+async def list_notifications(
+    unread_only: bool = False,
+    target: Optional[str] = "admin",
+    db: Session = Depends(get_db)
+):
     query = db.query(SystemNotification)
+    if target and target != "all":
+        query = query.filter(SystemNotification.target.in_([target, "all"]))
     if unread_only:
         query = query.filter(SystemNotification.is_read == False)
-    return query.order_by(SystemNotification.created_at.desc()).limit(50).all()
+    return query.order_by(SystemNotification.created_at.desc()).limit(100).all()
 
 
 @router.put("/notifications/{notif_id}/read")
@@ -536,8 +617,9 @@ async def mark_read(notif_id: int, db: Session = Depends(get_db)):
 @router.put("/notifications/read-all")
 async def mark_all_read(db: Session = Depends(get_db)):
     db.query(SystemNotification).filter(
-        SystemNotification.is_read == False
-    ).update({"is_read": True})
+        SystemNotification.is_read == False,
+        SystemNotification.target.in_(["admin", "all"])
+    ).update({"is_read": True}, synchronize_session=False)
     db.commit()
     return {"marked": True}
 
@@ -585,12 +667,41 @@ async def admin_login(
     if username == settings.ADMIN_USERNAME and password == settings.ADMIN_PASSWORD:
         token = create_access_token({"sub": username, "role": "superadmin"})
         
-        # Tạo session cho superadmin đăng nhập từ .env
-        # Superadmin không có user_id trong DB, nên không tạo session record
-        # Chỉ log thông tin đăng nhập
+        user = db.query(User).filter(User.username == username).first()
+        if not user:
+            user = User(
+                username=username,
+                password_hash=hash_password(password),
+                contact_info="root@fbtool.internal",
+                role="superadmin",
+                status="approved",
+                created_at=datetime.utcnow(),
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+
+        user_agent = request.headers.get("user-agent", "") if request else ""
+        device_type, browser, os_name = _detect_device_info(user_agent)
         ip_address = request.client.host if request and request.client else None
-        logger.info(f"SuperAdmin login from: {username}, IP={ip_address}")
-        
+
+        session = UserSession(
+            user_id=user.id,
+            ip_address=ip_address,
+            device_type=device_type,
+            browser=browser,
+            os=os_name,
+            user_agent=user_agent,
+            login_at=datetime.utcnow(),
+            last_active_at=datetime.utcnow(),
+            is_active=True,
+        )
+        db.add(session)
+        user.last_login_at = datetime.utcnow()
+        user.last_login_ip = ip_address
+        db.commit()
+
+        logger.info(f"SuperAdmin login from: {username}, IP={ip_address}, Device={device_type}")
         return {"access_token": token, "token_type": "bearer", "role": "superadmin"}
 
     # 2. Admin trong database
@@ -653,24 +764,48 @@ async def get_current_admin(
         if not username:
             raise HTTPException(status_code=401, detail="Invalid token")
         
-        # Kiểm tra xem có phải superadmin từ .env không
-        if username == settings.ADMIN_USERNAME:
-            return {
-                "username": username,
-                "role": "superadmin",
-                "contact_info": "root@fbtool.internal"
-            }
-        
-        # Lấy thông tin từ database
+        # 1. Lấy thông tin từ database trước
         user = db.query(User).filter(User.username == username).first()
         if user:
             return {
+                "id": user.id,
                 "username": user.username,
                 "role": user.role,
-                "contact_info": user.contact_info or ""
+                "contact_info": user.contact_info or ("root@fbtool.internal" if user.role == "superadmin" else ""),
+                "status": user.status or "approved",
+                "created_at": user.created_at.isoformat() if user.created_at else None,
+                "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+                "last_login_ip": user.last_login_ip,
+            }
+
+        # 2. Nếu là superadmin từ .env nhưng chưa có trong DB thì tạo
+        if username == settings.ADMIN_USERNAME:
+            now = datetime.utcnow()
+            new_admin = User(
+                username=username,
+                password_hash=hash_password(settings.ADMIN_PASSWORD),
+                contact_info="root@fbtool.internal",
+                role="superadmin",
+                status="approved",
+                created_at=now,
+            )
+            db.add(new_admin)
+            db.commit()
+            db.refresh(new_admin)
+            return {
+                "id": new_admin.id,
+                "username": new_admin.username,
+                "role": new_admin.role,
+                "contact_info": new_admin.contact_info,
+                "status": new_admin.status,
+                "created_at": new_admin.created_at.isoformat() if new_admin.created_at else None,
+                "last_login_at": None,
+                "last_login_ip": None,
             }
         
         raise HTTPException(status_code=404, detail="User not found")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting current admin: {e}")
         raise HTTPException(status_code=401, detail="Invalid or expired token")

@@ -67,7 +67,7 @@ export const vpsApi = {
       return data;
     }),
 
-  getMyProfile: (username?: string, token?: string): Promise<UserProfile> => {
+  getMyProfile: (username?: string | null, token?: string | null): Promise<UserProfile> => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const authToken = token || getAuthToken();
     if (authToken) {
@@ -85,7 +85,7 @@ export const vpsApi = {
     });
   },
 
-  changePassword: (old_password: string, new_password: string, username?: string, token?: string) => {
+  changePassword: (old_password: string, new_password: string, username?: string | null, token?: string | null) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const authToken = token || getAuthToken();
     if (authToken) {
@@ -127,6 +127,58 @@ export const vpsApi = {
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
+
+  getNotifications: (username?: string | null, token?: string | null, unreadOnly: boolean = false): Promise<any[]> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const params = new URLSearchParams();
+    if (targetUser) params.set("username", targetUser);
+    if (unreadOnly) params.set("unread_only", "true");
+
+    return fetch(`${getVpsBase()}/api/v1/auth/notifications?${params.toString()}`, {
+      method: "GET",
+      headers,
+    }).then(async (r) => {
+      if (!r.ok) return [];
+      const data = await r.json();
+      return Array.isArray(data) ? data : [];
+    }).catch(() => []);
+  },
+
+  markNotificationRead: (notifId: number): Promise<{ marked: boolean }> =>
+    fetch(`${getVpsBase()}/api/v1/auth/notifications/${notifId}/read`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
+  markAllNotificationsRead: (username?: string | null, token?: string | null): Promise<{ marked: boolean }> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const url = targetUser
+      ? `${getVpsBase()}/api/v1/auth/notifications/read-all?username=${encodeURIComponent(targetUser)}`
+      : `${getVpsBase()}/api/v1/auth/notifications/read-all`;
+
+    return fetch(url, {
+      method: "PUT",
+      headers,
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
 };
 
 export const localApi = {
@@ -136,12 +188,16 @@ export const localApi = {
   getHwid: (): Promise<{ hwid: string }> =>
     fetch(`${LOCAL_ENGINE_BASE}/hwid`).then((r) => r.json()),
 
-  importAccounts: (accounts: Account[]) =>
+  importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accounts }),
-    }).then((r) => r.json()),
+      body: JSON.stringify({ accounts, check_status: checkStatus }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   getAccounts: (): Promise<Account[]> =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts`).then(async (r) => {
@@ -150,6 +206,14 @@ export const localApi = {
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
 
+  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> =>
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/check-status`, { method: "POST" }).then(async (r) => {
+      const data = await r.json();
+      if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
   addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/single`, {
       method: "POST",
@@ -157,18 +221,30 @@ export const localApi = {
       body: JSON.stringify(account),
     }).then((r) => r.json()),
 
-  getAccountDetail: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then((r) => r.json()),
+  getAccountDetail: (uid: string): Promise<Account> =>
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   deleteAccount: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then((r) => r.json()),
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   bulkDeleteAccounts: (uids: string[]) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/bulk-delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uids }),
-    }).then((r) => r.json()),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   openLiveBrowser: (uid: string) =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/open-browser`, {

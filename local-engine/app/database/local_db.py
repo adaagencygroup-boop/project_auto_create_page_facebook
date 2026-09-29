@@ -64,6 +64,8 @@ class FbAccount(Base):
     profile_name = Column(String(150), nullable=True)
     profile_path = Column(String(255), nullable=False)
     login_status = Column(String(30), default="not_logged_in")
+    status = Column(String(10), nullable=True)
+    status_checked_at = Column(DateTime, nullable=True)
     last_login_at = Column(DateTime, nullable=True)
 
 
@@ -99,6 +101,15 @@ def init_db():
             if "proxy" not in cols:
                 logger.info("Migrating SQLite DB: Adding 'proxy' column to fb_accounts...")
                 conn.execute(text("ALTER TABLE fb_accounts ADD COLUMN proxy VARCHAR(255)"))
+                conn.commit()
+            if "status" not in cols:
+                conn.execute(text("ALTER TABLE fb_accounts ADD COLUMN status VARCHAR(10)"))
+                conn.commit()
+            if "status_checked_at" not in cols:
+                conn.execute(text("ALTER TABLE fb_accounts ADD COLUMN status_checked_at DATETIME"))
+                if "status" in cols:
+                    # Legacy 'die' was a default, so only 'live' proves an earlier check.
+                    conn.execute(text("UPDATE fb_accounts SET status_checked_at = CURRENT_TIMESTAMP WHERE status = 'live'"))
                 conn.commit()
     except Exception as e:
         logger.warning(f"DB auto-migration note: {e}")
@@ -157,6 +168,15 @@ class AccountRepo:
             if profile_name:
                 account.profile_name = profile_name
             db.commit()
+
+    @staticmethod
+    def update_profile_statuses(db: Session, statuses: dict):
+        if not statuses:
+            return
+        for account in db.query(FbAccount).filter(FbAccount.uid.in_(statuses)).all():
+            account.status = statuses[account.uid]
+            account.status_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.commit()
 
     @staticmethod
     def delete(db: Session, uid: str) -> bool:

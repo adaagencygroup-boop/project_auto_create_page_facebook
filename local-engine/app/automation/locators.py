@@ -89,6 +89,14 @@ LOGIN = {
         '//h1',
         '//*[@role="main"]//h1',
     ],
+    "profile_name_h1": [
+        '//span[contains(@class, "x1lliihq")]',
+                '//span[contains(@class, "x6ikm8r")]',
+                '//span[contains(@class, "x10wlt62")]',
+                '//span[contains(@class, "x1n2onr6")]',
+                '//span',
+        '//h1',
+    ],
 }
 
 # ─────────────── UC-05: PAGE CREATION FLOW ───────────────

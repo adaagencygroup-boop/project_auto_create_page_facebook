@@ -9,6 +9,7 @@ import io
 import logging
 import os
 import threading
+import time
 from datetime import timezone
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,8 @@ from sqlalchemy.orm import Session
 from app.database.local_db import get_db, AccountRepo, PageRepo, SettingRepo, init_db
 from app.database.encryption import encrypt, decrypt
 from app.utils.hwid_collector import get_hwid
+from app.utils.profile_storage import delete_profiles_by_uid
+from app.utils.facebook_profile_status import check_profile_status
 from app.local_api.sse_broadcaster import broadcast, event_stream
 
 logger = logging.getLogger(__name__)
@@ -54,6 +57,7 @@ class AccountImportItem(BaseModel):
 
 class ImportRequest(BaseModel):
     accounts: List[AccountImportItem]
+    check_status: bool = False
 
 
 class LoginRequest(BaseModel):
@@ -114,10 +118,43 @@ async def get_hwid_endpoint():
 
 # ── Import tài khoản ──
 
+async def _check_imported_account_statuses(uids: List[str]):
+    """Check only successfully imported UIDs after the import response is sent."""
+    from app.database.local_db import SessionLocal
+
+    db = SessionLocal()
+    semaphore = asyncio.Semaphore(2)
+    checked = 0
+    live = 0
+    try:
+        async def check(uid: str):
+            async with semaphore:
+                try:
+                    return uid, await asyncio.to_thread(check_profile_status, uid)
+                except Exception as exc:
+                    logger.warning(f"[{uid}] Profile status check failed: {exc}")
+                    return uid, "die"
+
+        for start in range(0, len(uids), 20):
+            batch = dict(await asyncio.gather(*(check(uid) for uid in uids[start:start + 20])))
+            AccountRepo.update_profile_statuses(db, batch)
+            checked += len(batch)
+            live += sum(status == "live" for status in batch.values())
+            broadcast("info", f"Đã kiểm tra Live/Die sau import: {checked}/{len(uids)} UID")
+
+        broadcast("success", f"Hoàn tất kiểm tra Live/Die sau import: {live} Live, {checked - live} Die")
+    except Exception as exc:
+        logger.exception(f"Import status check stopped: {exc}")
+        broadcast("error", f"Kiểm tra Live/Die sau import bị gián đoạn sau {checked}/{len(uids)} UID")
+    finally:
+        db.close()
+
+
 @router.post("/accounts/import")
-async def import_accounts(req: ImportRequest, db: Session = Depends(get_db)):
+async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa)."""
     imported = 0
+    imported_uids = []
     errors = []
 
     for item in req.accounts:
@@ -152,13 +189,18 @@ async def import_accounts(req: ImportRequest, db: Session = Depends(get_db)):
             }
             AccountRepo.upsert(db, data)
             imported += 1
+            imported_uids.append(item.uid)
 
         except Exception as e:
             logger.error(f"Import failed for UID {item.uid}: {e}")
             errors.append({"uid": item.uid, "error": str(e)})
 
     broadcast("success", f"✅ Đã import {imported} tài khoản đầy đủ trường vào database")
-    return {"imported": imported, "errors": errors}
+    unique_imported_uids = list(dict.fromkeys(imported_uids))
+    if req.check_status and unique_imported_uids:
+        background_tasks.add_task(_check_imported_account_statuses, unique_imported_uids)
+        broadcast("info", f"Đang kiểm tra Live/Die sau import cho {len(unique_imported_uids)} UID")
+    return {"imported": imported, "errors": errors, "checking": len(unique_imported_uids) if req.check_status else 0}
 
 
 @router.get("/accounts")
@@ -202,9 +244,28 @@ async def list_accounts(db: Session = Depends(get_db)):
             "client_id": a.client_id,
             "proxy": a.proxy or "",
             "login_status": a.login_status,
+            "status": a.status if a.status_checked_at and a.status in ("live", "die") else None,
             "last_login_at": a.last_login_at.replace(tzinfo=timezone.utc).isoformat() if a.last_login_at else None,
         })
     return result
+
+
+@router.post("/accounts/check-status")
+async def check_account_statuses(db: Session = Depends(get_db)):
+    """Check each saved UID's public Facebook profile and persist Live/Die."""
+    uids = [account.uid for account in AccountRepo.get_all(db)]
+    semaphore = asyncio.Semaphore(2)
+
+    async def check(uid: str):
+        async with semaphore:
+            return uid, await asyncio.to_thread(check_profile_status, uid)
+
+    statuses = dict(await asyncio.gather(*(check(uid) for uid in uids)))
+
+    AccountRepo.update_profile_statuses(db, statuses)
+    live_count = sum(status == "live" for status in statuses.values())
+    broadcast("info", f"Đã kiểm tra {len(statuses)} UID: {live_count} Live, {len(statuses) - live_count} Die")
+    return {"statuses": statuses, "live": live_count, "die": len(statuses) - live_count}
 
 
 # ── Single Account & Auto-login Schemas ──
@@ -308,31 +369,90 @@ async def get_account_detail(uid: str, db: Session = Depends(get_db)):
 
 @router.post("/accounts/bulk-delete")
 async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get_db)):
-    """Xóa nhiều tài khoản đã chọn."""
+    """Xóa nhiều tài khoản và các browser profile có UID tương ứng."""
     deleted_count = 0
+    deleted_profile_count = 0
+    errors = []
+
     for uid in req.uids:
-        if AccountRepo.delete(db, uid):
-            deleted_count += 1
+        account_exists = AccountRepo.get_by_uid(db, uid) is not None
+
+        try:
+            removed_profiles = delete_profiles_by_uid(uid)
+            deleted_profile_count += len(removed_profiles)
+        except (ValueError, RuntimeError) as exc:
+            errors.append({"uid": uid, "error": str(exc)})
+            continue
+
+        if account_exists:
+            if AccountRepo.delete(db, uid):
+                deleted_count += 1
+            else:
+                errors.append({"uid": uid, "error": "Không thể xóa tài khoản khỏi cơ sở dữ liệu"})
+        elif not removed_profiles:
+            errors.append({"uid": uid, "error": "Không tìm thấy tài khoản hoặc thư mục profile"})
+
     broadcast("info", f"🗑️ Đã xóa {deleted_count} tài khoản khỏi danh sách")
-    return {"deleted": deleted_count}
+    return {
+        "deleted": deleted_count,
+        "profiles_deleted": deleted_profile_count,
+        "errors": errors,
+    }
 
 
 @router.delete("/accounts/{uid}")
 async def delete_account(uid: str, db: Session = Depends(get_db)):
-    """Xóa tài khoản khỏi local DB."""
-    deleted = AccountRepo.delete(db, uid)
-    if not deleted:
+    """Xóa tài khoản và folder UID tại cả hai nơi lưu browser profile."""
+    account_exists = AccountRepo.get_by_uid(db, uid) is not None
+
+    try:
+        deleted_profiles = delete_profiles_by_uid(uid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Không thể xóa folder profile của UID {uid}: {exc}",
+        ) from exc
+
+    deleted = AccountRepo.delete(db, uid) if account_exists else False
+    if account_exists and not deleted:
+        raise HTTPException(status_code=500, detail="Không thể xóa tài khoản khỏi cơ sở dữ liệu")
+    if not deleted and not deleted_profiles:
         raise HTTPException(status_code=404, detail="Account not found")
-    broadcast("info", f"🗑️ Đã xóa tài khoản UID: {uid}")
-    return {"deleted": True}
+    broadcast("info", f"🗑️ Đã xóa tài khoản và/hoặc browser profile UID: {uid}")
+    return {"deleted": deleted, "profiles_deleted": deleted_profiles}
 
 
 # ── Nút Auto-Login (Mở Live Chrome Browser) ──
 
+def _watch_open_browser_login(driver, db: Session, uid: str, checks: int = 45, interval: float = 2.0):
+    """Update the saved status if the user signs in manually in the opened browser."""
+    from app.automation.login_flow import _check_logged_in, _get_profile_name, is_checkpoint_url
+
+    for _ in range(checks):
+        time.sleep(interval)
+        try:
+            if is_checkpoint_url(driver.current_url or ""):
+                AccountRepo.update_login_status(db, uid, "failed")
+                broadcast("error", f"❌ Đăng nhập lỗi (checkpoint): {uid}", uid=uid)
+                return
+            if not _check_logged_in(driver):
+                continue
+            profile_name = _get_profile_name(driver)
+            if _check_logged_in(driver):
+                AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
+                display_name = f" — {profile_name}" if profile_name else ""
+                broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+                return
+        except Exception as exc:
+            logger.info(f"[{uid}] Stopped watching browser login: {exc}")
+            return
+
+
 def _open_live_browser_worker(uid: str):
     """Mở Chrome với profile của nick, tự động login và giữ trình duyệt chạy trên màn hình."""
-    from app.automation.browser_manager import create_driver, human_sleep, load_cookies, get_profile_lock
-    from app.automation.login_flow import run_login
+    from app.automation.browser_manager import create_driver, human_sleep, get_profile_lock
     from app.database.local_db import SessionLocal, AccountRepo
 
     profile_lock = get_profile_lock(uid)
@@ -346,25 +466,29 @@ def _open_live_browser_worker(uid: str):
 
             broadcast("info", f"🌐 Đang mở trình duyệt Chrome cho nick: {uid}...")
 
-            password_plain = decrypt(account.password, HWID) if account.password else ""
-            two_fa_plain = decrypt(account.two_fa, HWID) if account.two_fa else None
-
             # Gọi run_login hoặc tạo driver và đăng nhập với detach=True để giữ trình duyệt mở trên màn hình
             driver = create_driver(uid, detach=True, proxy=account.proxy if account else None, scope="live")
             driver.get("https://www.facebook.com")
             human_sleep(2.0, 3.0)
 
             # Nếu chưa login, thực hiện login
-            from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, _handle_post_login_popups
+            from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, _handle_post_login_popups, is_checkpoint_url, _get_profile_name
             from app.automation.locators import LOGIN
             from app.automation.browser_manager import wait_and_find, human_type
 
+            attempted_login = False
             if not _check_logged_in(driver):
                 if account.cookie:
-                    _try_cookie_login(driver, account.cookie)
-
-                if not _check_logged_in(driver) and password_plain:
+                    attempted_login = True
                     try:
+                        _try_cookie_login(driver, account.cookie)
+                    except Exception as cookie_error:
+                        logger.warning(f"[{uid}] Cookie login attempt failed: {cookie_error}")
+
+                if not _check_logged_in(driver) and account.password and not is_checkpoint_url(driver.current_url or ""):
+                    attempted_login = True
+                    try:
+                        password_plain = decrypt(account.password, HWID)
                         email_el = wait_and_find(driver, LOGIN["email_input"], timeout=5)
                         human_type(email_el, uid)
                         pass_el = wait_and_find(driver, LOGIN["password_input"], timeout=5)
@@ -389,23 +513,25 @@ def _open_live_browser_worker(uid: str):
 
                         human_sleep(4.0, 6.0)
 
-                        if _is_2fa_required(driver) and two_fa_plain:
-                            _handle_2fa(driver, two_fa_plain)
+                        if _is_2fa_required(driver) and account.two_fa:
+                            _handle_2fa(driver, decrypt(account.two_fa, HWID))
                     except Exception as e:
                         logger.warning(f"Auto-login form attempt note: {e}")
 
-            # Tự động đóng popup Dismiss nếu xuất hiện sau khi mở trình duyệt
-            _handle_post_login_popups(driver)
+                # Tự động đóng popup Dismiss nếu xuất hiện sau khi mở trình duyệt
+                _handle_post_login_popups(driver)
 
             if _check_logged_in(driver):
-                from app.automation.login_flow import _get_profile_name
-
                 profile_name = _get_profile_name(driver)
                 AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
                 display_name = f" — {profile_name}" if profile_name else ""
                 broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
             else:
+                login_status = "failed" if attempted_login or is_checkpoint_url(driver.current_url or "") else "not_logged_in"
+                AccountRepo.update_login_status(db, uid, login_status)
                 broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở nhưng chưa đăng nhập thành công.")
+                if not is_checkpoint_url(driver.current_url or ""):
+                    _watch_open_browser_login(driver, db, uid)
 
         except Exception as e:
             logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")
@@ -442,8 +568,16 @@ def _login_worker(uid: str, db_session):
 
             broadcast("info", f"🔐 Đang đăng nhập UID: {uid}...", uid=uid)
 
-            password = decrypt(account.password, HWID)
-            two_fa = decrypt(account.two_fa, HWID) if account.two_fa else None
+            try:
+                password = decrypt(account.password, HWID) if account.password else ""
+            except ValueError:
+                password = ""
+                logger.warning(f"[{uid}] Saved password cannot be decrypted; checking existing cookie session")
+            try:
+                two_fa = decrypt(account.two_fa, HWID) if account.two_fa else None
+            except ValueError:
+                two_fa = None
+                logger.warning(f"[{uid}] Saved 2FA secret cannot be decrypted")
 
             result = run_login(
                 uid=uid,
