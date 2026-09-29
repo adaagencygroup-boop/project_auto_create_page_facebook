@@ -1581,5 +1581,96 @@ describe("7. Notification Idempotency & Desktop Lifecycle Deduplication", () => 
   });
 });
 
+describe("8. Back Navigation & Dual Banner State Suite", () => {
+  // Pure logic simulation of onBackToSetup & Smart Banner State Resolver
+  function handleBackToSetup(isEnded, launchedPages, currentStorage = {}) {
+    const storage = { ...currentStorage, pageforge_creator_view_mode: "setup" };
+    let running = true;
+    let recentCompletedRun = null;
+
+    if (isEnded) {
+      running = false;
+      recentCompletedRun = {
+        pagesCount: launchedPages.length,
+        timestamp: Date.now(),
+      };
+      storage.pageforge_creator_last_completed_batch = JSON.stringify(recentCompletedRun);
+    }
+
+    return {
+      viewMode: "setup",
+      running,
+      recentCompletedRun,
+      storage,
+    };
+  }
+
+  function resolveBannerType(running, recentCompletedRun) {
+    if (running) return "ACTIVE_BACKGROUND_RUN";
+    if (recentCompletedRun) return "COMPLETED_BATCH";
+    return "NONE";
+  }
+
+  it("Bấm mũi tên quay về khi đang chạy (isEnded = false): KHÔNG tạo batch hoàn tất, giữ running = true, hiện Banner Đang chạy ngầm", () => {
+    const pages = [{ page_name: "Page 1" }, { page_name: "Page 2" }];
+    const state = handleBackToSetup(false, pages);
+
+    assert.equal(state.viewMode, "setup");
+    assert.equal(state.running, true, "Tiến trình vẫn phải giữ trạng thái running = true");
+    assert.equal(state.recentCompletedRun, null, "Không được ghi nhận batch đã hoàn tất");
+    assert.equal(state.storage.pageforge_creator_last_completed_batch, undefined, "Không lưu vào storage");
+
+    const bannerType = resolveBannerType(state.running, state.recentCompletedRun);
+    assert.equal(bannerType, "ACTIVE_BACKGROUND_RUN", "Banner phải là Đang chạy ngầm, không được nói 'đã hoàn tất'");
+  });
+
+  it("Bấm quay lại khi tiến trình đã kết thúc (isEnded = true): Ghi nhận batch hoàn tất và hiện Banner Đã hoàn tất", () => {
+    const pages = [{ page_name: "Page 1" }, { page_name: "Page 2" }];
+    const state = handleBackToSetup(true, pages);
+
+    assert.equal(state.viewMode, "setup");
+    assert.equal(state.running, false, "Tiến trình kết thúc: running = false");
+    assert.notEqual(state.recentCompletedRun, null, "Phải có thông tin batch hoàn tất");
+    assert.equal(state.recentCompletedRun.pagesCount, 2);
+    assert.ok(state.storage.pageforge_creator_last_completed_batch, "Đã lưu vào storage");
+
+    const bannerType = resolveBannerType(state.running, state.recentCompletedRun);
+    assert.equal(bannerType, "COMPLETED_BATCH", "Banner phải là Mẻ Chạy Đã Hoàn Tất");
+  });
+
+  it("Polling tiến trình ngầm từ trang Setup: Tự động chuyển Banner từ Đang chạy ngầm sang Hoàn tất khi engine xong", () => {
+    // 1. Ban đầu đang ở Setup với tiến trình đang chạy ngầm
+    let running = true;
+    let recentCompletedRun = null;
+    let banner = resolveBannerType(running, recentCompletedRun);
+    assert.equal(banner, "ACTIVE_BACKGROUND_RUN");
+
+    // 2. Engine gửi tín hiệu taskStatus.running = false
+    const taskStatus = { running: false };
+    if (!taskStatus.running) {
+      running = false;
+      recentCompletedRun = { pagesCount: 5, timestamp: Date.now() };
+    }
+
+    // 3. Banner chuyển trạng thái mượt mà sang Hoàn tất
+    banner = resolveBannerType(running, recentCompletedRun);
+    assert.equal(banner, "COMPLETED_BATCH");
+    assert.equal(recentCompletedRun.pagesCount, 5);
+  });
+
+  it("Logic nút [←] trên Header: Chỉ cho phép quay lại trực tiếp khi tiến trình đã kết thúc, nếu đang chạy phải mở Modal xác nhận", () => {
+    const evaluateBackAction = (isProcessEnded) => {
+      if (isProcessEnded) {
+        return { action: "NAVIGATE_DIRECTLY", isEnded: true };
+      }
+      return { action: "SHOW_CONFIRM_MODAL", isEnded: false };
+    };
+
+    assert.deepEqual(evaluateBackAction(true), { action: "NAVIGATE_DIRECTLY", isEnded: true });
+    assert.deepEqual(evaluateBackAction(false), { action: "SHOW_CONFIRM_MODAL", isEnded: false });
+  });
+});
+
+
 
 

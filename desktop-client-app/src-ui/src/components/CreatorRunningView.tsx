@@ -61,7 +61,7 @@ interface Props {
   accounts: Account[];
   maxThreads: number;
   startTime?: number;
-  onBackToSetup: () => void;
+  onBackToSetup: (isEnded?: boolean) => void;
   onStopAll: () => Promise<void>;
   onRetryFailed?: (failedTasks: RunningTaskItem[]) => void;
 }
@@ -82,6 +82,7 @@ export default function CreatorRunningView({
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
   const [showStopConfirm, setShowStopConfirm] = useState(false);
+  const [showRunningBackConfirm, setShowRunningBackConfirm] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const lastProcessedLogIndexRef = useRef(0);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -604,6 +605,17 @@ export default function CreatorRunningView({
     taskList.every((t) => t.status === "completed" || t.status === "failed");
   const isProcessEnded = isStopped || isAllFinished;
 
+  // Handle Back arrow click safely:
+  // If finished -> return to setup directly and mark completed
+  // If actively running -> prompt confirmation that process will continue in background
+  const handleBackClick = () => {
+    if (isProcessEnded) {
+      onBackToSetup(true);
+    } else {
+      setShowRunningBackConfirm(true);
+    }
+  };
+
   // Toggle Pause / Resume
   const handleTogglePause = async () => {
     if (isProcessEnded) return;
@@ -958,7 +970,7 @@ export default function CreatorRunningView({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={onBackToSetup}
+              onClick={handleBackClick}
               className="p-1.5 rounded-lg bg-[#111927] hover:bg-[#1a2638] text-gray-400 hover:text-white border border-[#1f2d42] transition"
               title="Quay lại bảng cấu hình"
             >
@@ -1078,7 +1090,7 @@ export default function CreatorRunningView({
               {/* Nút Quay lại Setup */}
               <button
                 type="button"
-                onClick={onBackToSetup}
+                onClick={() => onBackToSetup(true)}
                 className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] text-white shadow-sm cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -1737,6 +1749,21 @@ export default function CreatorRunningView({
         confirmText="Dừng ngay"
         cancelText="Tiếp tục chạy"
         variant="danger"
+      />
+
+      {/* Confirm Background Running when Navigating Back */}
+      <ConfirmDialog
+        isOpen={showRunningBackConfirm}
+        onClose={() => setShowRunningBackConfirm(false)}
+        onConfirm={() => {
+          setShowRunningBackConfirm(false);
+          onBackToSetup(false);
+        }}
+        title="Tiến trình tạo Fanpage đang chạy"
+        description="Hệ thống đang tự động xử lý các luồng tạo Fanpage trong nền. Bạn có muốn quay lại giao diện thiết lập không? Tiến trình sẽ tiếp tục chạy ngầm trong hệ thống."
+        confirmText="Tiếp tục chạy ngầm & Quay lại"
+        cancelText="Ở lại theo dõi"
+        variant="primary"
       />
     </div>
   );

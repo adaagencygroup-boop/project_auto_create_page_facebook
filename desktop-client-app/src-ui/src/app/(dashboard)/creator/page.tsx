@@ -636,6 +636,14 @@ export default function PageCreatorRunnerPage() {
         const taskStatus = await localApi.getTaskStatus();
         if (taskStatus && taskStatus.running === false) {
           setRunning(false);
+          const batchSummary = {
+            pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+            timestamp: Date.now(),
+          };
+          try {
+            localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+          } catch (e) {}
+          setRecentCompletedRun(batchSummary);
         }
       } catch (e) {
         // Bỏ qua lỗi tạm thời khi ngắt kết nối mạng
@@ -643,7 +651,7 @@ export default function PageCreatorRunnerPage() {
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [running, viewMode]);
+  }, [running, viewMode, launchedPages]);
 
   // ── Auto-save inputs & options to localStorage ──
   useEffect(() => {
@@ -1086,16 +1094,19 @@ export default function PageCreatorRunnerPage() {
         accounts={accounts}
         maxThreads={maxThreads}
         startTime={taskStartTime}
-        onBackToSetup={() => {
+        onBackToSetup={(isEnded?: boolean) => {
           setViewMode("setup");
           try {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
-            const batchSummary = {
-              pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
-              timestamp: Date.now(),
-            };
-            localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
-            setRecentCompletedRun(batchSummary);
+            if (isEnded) {
+              setRunning(false);
+              const batchSummary = {
+                pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+                timestamp: Date.now(),
+              };
+              localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+              setRecentCompletedRun(batchSummary);
+            }
           } catch (e) {}
         }}
         onStopAll={handleStopTask}
@@ -1176,8 +1187,49 @@ export default function PageCreatorRunnerPage() {
         </div>
       </div>
 
-      {/* ── Smart Banner: Đợt tạo gần nhất ── */}
-      {recentCompletedRun && (
+      {/* ── Smart Banner: Tiến trình đang chạy ngầm HOẶC Mẻ tạo gần nhất đã hoàn tất ── */}
+      {running ? (
+        <div className="w-full bg-[#0c1829] border border-sky-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg shadow-sky-500/10 animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center shrink-0">
+              <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-bold text-white">
+                  Tiến trình tạo Fanpage đang chạy trong nền
+                </p>
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-sky-400 bg-sky-400/10 border border-sky-400/20 px-2 py-0.5 rounded-full animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+                  Đang chạy ngầm
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                Các luồng tự động đang xử lý tạo Fanpage trong nền. Bạn có thể mở lại giao diện giám sát bất cứ lúc nào để theo dõi trực tiếp hoặc xuất CSV.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowStopConfirm(true)}
+              className="px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-rose-300 border border-rose-500/30 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+              title="Dừng khẩn cấp toàn bộ tiến trình"
+            >
+              <Square className="w-3.5 h-3.5 fill-rose-300" />
+              <span>Dừng tiến trình</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("running")}
+              className="px-3.5 py-1.5 rounded-xl bg-sky-500 text-white font-bold text-xs hover:bg-sky-400 transition flex items-center gap-1.5 shadow-lg shadow-sky-500/25 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Mở lại màn hình giám sát</span>
+            </button>
+          </div>
+        </div>
+      ) : recentCompletedRun ? (
         <div className="w-full bg-[#101b2b] border border-[#1e3a66] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg animate-fadeIn">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
@@ -1219,7 +1271,7 @@ export default function PageCreatorRunnerPage() {
             </button>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* ── Section 1: Facebook Accounts Selection Table ── */}
       <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm">
