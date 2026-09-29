@@ -150,6 +150,14 @@ export const localApi = {
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
 
+  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> =>
+    fetch(`${LOCAL_ENGINE_BASE}/accounts/check-status`, { method: "POST" }).then(async (r) => {
+      const data = await r.json();
+      if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
   addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/single`, {
       method: "POST",

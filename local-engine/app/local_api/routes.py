@@ -9,6 +9,7 @@ import io
 import logging
 import os
 import threading
+import time
 from datetime import timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
@@ -22,6 +23,7 @@ from app.database.local_db import get_db, AccountRepo, PageRepo, SettingRepo, in
 from app.database.encryption import encrypt, decrypt
 from app.utils.hwid_collector import get_hwid
 from app.utils.profile_storage import delete_profiles_by_uid
+from app.utils.facebook_profile_status import check_profile_status
 from app.local_api.sse_broadcaster import broadcast, event_stream
 
 logger = logging.getLogger(__name__)
@@ -202,9 +204,28 @@ async def list_accounts(db: Session = Depends(get_db)):
             "client_id": a.client_id,
             "proxy": a.proxy or "",
             "login_status": a.login_status,
+            "status": a.status if a.status_checked_at and a.status in ("live", "die") else None,
             "last_login_at": a.last_login_at.replace(tzinfo=timezone.utc).isoformat() if a.last_login_at else None,
         })
     return result
+
+
+@router.post("/accounts/check-status")
+async def check_account_statuses(db: Session = Depends(get_db)):
+    """Check each saved UID's public Facebook profile and persist Live/Die."""
+    uids = [account.uid for account in AccountRepo.get_all(db)]
+    semaphore = asyncio.Semaphore(2)
+
+    async def check(uid: str):
+        async with semaphore:
+            return uid, await asyncio.to_thread(check_profile_status, uid)
+
+    statuses = dict(await asyncio.gather(*(check(uid) for uid in uids)))
+
+    AccountRepo.update_profile_statuses(db, statuses)
+    live_count = sum(status == "live" for status in statuses.values())
+    broadcast("info", f"Đã kiểm tra {len(statuses)} UID: {live_count} Live, {len(statuses) - live_count} Die")
+    return {"statuses": statuses, "live": live_count, "die": len(statuses) - live_count}
 
 
 # ── Single Account & Auto-login Schemas ──
@@ -360,10 +381,33 @@ async def delete_account(uid: str, db: Session = Depends(get_db)):
 
 # ── Nút Auto-Login (Mở Live Chrome Browser) ──
 
+def _watch_open_browser_login(driver, db: Session, uid: str, checks: int = 45, interval: float = 2.0):
+    """Update the saved status if the user signs in manually in the opened browser."""
+    from app.automation.login_flow import _check_logged_in, _get_profile_name, is_checkpoint_url
+
+    for _ in range(checks):
+        time.sleep(interval)
+        try:
+            if is_checkpoint_url(driver.current_url or ""):
+                AccountRepo.update_login_status(db, uid, "failed")
+                broadcast("error", f"❌ Đăng nhập lỗi (checkpoint): {uid}", uid=uid)
+                return
+            if not _check_logged_in(driver):
+                continue
+            profile_name = _get_profile_name(driver)
+            if _check_logged_in(driver):
+                AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
+                display_name = f" — {profile_name}" if profile_name else ""
+                broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+                return
+        except Exception as exc:
+            logger.info(f"[{uid}] Stopped watching browser login: {exc}")
+            return
+
+
 def _open_live_browser_worker(uid: str):
     """Mở Chrome với profile của nick, tự động login và giữ trình duyệt chạy trên màn hình."""
-    from app.automation.browser_manager import create_driver, human_sleep, load_cookies
-    from app.automation.login_flow import run_login
+    from app.automation.browser_manager import create_driver, human_sleep
     from app.database.local_db import SessionLocal, AccountRepo
 
     db = SessionLocal()
@@ -375,25 +419,29 @@ def _open_live_browser_worker(uid: str):
 
         broadcast("info", f"🌐 Đang mở trình duyệt Chrome cho nick: {uid}...")
 
-        password_plain = decrypt(account.password, HWID) if account.password else ""
-        two_fa_plain = decrypt(account.two_fa, HWID) if account.two_fa else None
-
         # Gọi run_login hoặc tạo driver và đăng nhập với detach=True để giữ trình duyệt mở trên màn hình
         driver = create_driver(uid, detach=True, proxy=account.proxy if account else None)
         driver.get("https://www.facebook.com")
         human_sleep(2.0, 3.0)
 
         # Nếu chưa login, thực hiện login
-        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa
+        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, is_checkpoint_url
         from app.automation.locators import LOGIN
         from app.automation.browser_manager import wait_and_find, human_type
 
+        attempted_login = False
         if not _check_logged_in(driver):
             if account.cookie:
-                _try_cookie_login(driver, account.cookie)
-
-            if not _check_logged_in(driver) and password_plain:
+                attempted_login = True
                 try:
+                    _try_cookie_login(driver, account.cookie)
+                except Exception as cookie_error:
+                    logger.warning(f"[{uid}] Cookie login attempt failed: {cookie_error}")
+
+            if not _check_logged_in(driver) and account.password and not is_checkpoint_url(driver.current_url or ""):
+                attempted_login = True
+                try:
+                    password_plain = decrypt(account.password, HWID)
                     email_el = wait_and_find(driver, LOGIN["email_input"], timeout=5)
                     human_type(email_el, uid)
                     pass_el = wait_and_find(driver, LOGIN["password_input"], timeout=5)
@@ -418,8 +466,8 @@ def _open_live_browser_worker(uid: str):
 
                     human_sleep(4.0, 6.0)
 
-                    if _is_2fa_required(driver) and two_fa_plain:
-                        _handle_2fa(driver, two_fa_plain)
+                    if _is_2fa_required(driver) and account.two_fa:
+                        _handle_2fa(driver, decrypt(account.two_fa, HWID))
                 except Exception as e:
                     logger.warning(f"Auto-login form attempt note: {e}")
 
@@ -427,11 +475,19 @@ def _open_live_browser_worker(uid: str):
             from app.automation.login_flow import _get_profile_name
 
             profile_name = _get_profile_name(driver)
-            AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
-            display_name = f" — {profile_name}" if profile_name else ""
-            broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+            if _check_logged_in(driver):
+                AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
+                display_name = f" — {profile_name}" if profile_name else ""
+                broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+            else:
+                AccountRepo.update_login_status(db, uid, "failed")
+                broadcast("error", f"❌ Không xác nhận được profile sau đăng nhập: {uid}")
         else:
+            login_status = "failed" if attempted_login or is_checkpoint_url(driver.current_url or "") else "not_logged_in"
+            AccountRepo.update_login_status(db, uid, login_status)
             broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở nhưng chưa đăng nhập thành công.")
+            if not is_checkpoint_url(driver.current_url or ""):
+                _watch_open_browser_login(driver, db, uid)
 
     except Exception as e:
         logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")
@@ -465,8 +521,16 @@ def _login_worker(uid: str, db_session):
 
         broadcast("info", f"🔐 Đang đăng nhập UID: {uid}...", uid=uid)
 
-        password = decrypt(account.password, HWID)
-        two_fa = decrypt(account.two_fa, HWID) if account.two_fa else None
+        try:
+            password = decrypt(account.password, HWID) if account.password else ""
+        except ValueError:
+            password = ""
+            logger.warning(f"[{uid}] Saved password cannot be decrypted; checking existing cookie session")
+        try:
+            two_fa = decrypt(account.two_fa, HWID) if account.two_fa else None
+        except ValueError:
+            two_fa = None
+            logger.warning(f"[{uid}] Saved 2FA secret cannot be decrypted")
 
         result = run_login(
             uid=uid,
