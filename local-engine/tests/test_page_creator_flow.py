@@ -455,5 +455,291 @@ class PageCreatorFlowTests(unittest.TestCase):
         )
 
 
+class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    """
+    Kịch bản kiểm thử Chạy song song nhiều luồng & nhiều tài khoản (Concurrency & Multi-threading):
+      C1. Semaphore giới hạn số luồng thực thi đồng thời (không vượt quá threads cấu hình).
+      C2. Profile Lock: Các page cùng 1 UID phải chạy tuần tự, không bao giờ mở 2 trình duyệt cùng UID một lúc.
+      C3. Cô lập lỗi (Fault Isolation): 1 luồng bị lỗi/crash không làm sập hoặc chặn các luồng khác.
+      C4. Vòng lặp nhiều lần (repeat_count > 1): Thực thi đầy đủ tất cả các page qua từng vòng lặp.
+      C5. Dừng khẩn cấp giữa chừng khi nhiều luồng đang chạy: Huỷ task asyncio và ngắt hàng đợi còn lại.
+    """
+
+    def setUp(self):
+        routes.stop_task_requested = False
+        routes.pause_task_requested = False
+        routes.current_task_status["running"] = False
+
+        self.decrypt_patcher = patch("app.database.encryption.decrypt", return_value="dummy_decrypted_pwd")
+        self.mock_decrypt = self.decrypt_patcher.start()
+
+        self.update_status_patcher = patch("app.database.local_db.AccountRepo.update_login_status")
+        self.mock_update_status = self.update_status_patcher.start()
+
+        self.val_img_patcher = patch("app.integrations.media_downloader.validate_image", return_value=True)
+        self.mock_val_img = self.val_img_patcher.start()
+
+        self.gen_media_patcher = patch("app.integrations.media_downloader.generate_ai_page_media", return_value="dummy.jpg")
+        self.mock_gen_media = self.gen_media_patcher.start()
+
+        self.placeholder_patcher = patch("app.integrations.media_downloader.create_placeholder_image", return_value="dummy.jpg")
+        self.mock_placeholder = self.placeholder_patcher.start()
+
+        self.setting_patcher = patch("app.database.local_db.SettingRepo.get", return_value=None)
+        self.mock_setting = self.setting_patcher.start()
+
+        self.gemini_patcher = patch("app.integrations.gemini_client.GeminiClient")
+        self.mock_gemini = self.gemini_patcher.start()
+
+        self.finalize_patcher = patch(
+            "app.automation.page_flow.finalize_page",
+            return_value="https://www.facebook.com/profile.php?id=61599988887777",
+        )
+        self.mock_finalize = self.finalize_patcher.start()
+
+    def tearDown(self):
+        routes.stop_task_requested = False
+        routes.pause_task_requested = False
+        self.decrypt_patcher.stop()
+        self.update_status_patcher.stop()
+        self.val_img_patcher.stop()
+        self.gen_media_patcher.stop()
+        self.placeholder_patcher.stop()
+        self.setting_patcher.stop()
+        self.gemini_patcher.stop()
+        self.finalize_patcher.stop()
+
+    # ── Test C1: Semaphore giới hạn số luồng đồng thời ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_semaphore_limits_parallel_workers(self, mock_worker, mock_broadcast):
+        import threading
+        import time
+
+        active_workers = 0
+        max_concurrent_seen = 0
+        lock = threading.Lock()
+
+        def slow_worker(item, *args, **kwargs):
+            nonlocal active_workers, max_concurrent_seen
+            with lock:
+                active_workers += 1
+                if active_workers > max_concurrent_seen:
+                    max_concurrent_seen = active_workers
+            time.sleep(0.04)
+            with lock:
+                active_workers -= 1
+
+        mock_worker.side_effect = slow_worker
+
+        req = routes.CreatePageRequest(
+            pages=[
+                routes.CreatePageItem(uid=f"1000{i}", page_name=f"Page {i}")
+                for i in range(6)
+            ],
+            target_admin_uid="20002",
+            threads=3,  # Cấu hình 3 luồng song song
+            delay_min=0,
+            delay_max=0,
+            repeat_count=1,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        self.assertIsNotNone(routes.active_creator_task)
+        await routes.active_creator_task
+
+        # Số worker chạy đồng thời tối đa chính xác bằng 3 (không vượt quá 3 luồng)
+        self.assertEqual(max_concurrent_seen, 3)
+        self.assertEqual(mock_worker.call_count, 6)
+        self.assertFalse(routes.current_task_status["running"])
+
+    # ── Test C2: Profile Lock tuần tự hoá các Page trùng UID ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.automation.browser_manager.create_driver")
+    @patch("app.automation.login_flow.ensure_logged_in", return_value={"success": True})
+    @patch("app.automation.page_flow.run_page_creation", return_value={"success": True, "page_url": "https://fb.com/page"})
+    @patch("app.automation.share_admin_flow.run_share_admin", return_value={"success": True})
+    @patch("app.database.local_db.PageRepo.create")
+    @patch("app.database.local_db.AccountRepo.get_by_uid")
+    @patch("app.database.encryption.decrypt", return_value="plain_pwd")
+    async def test_concurrency_same_uid_serialized_by_profile_lock(
+        self,
+        mock_decrypt,
+        mock_get_acc,
+        mock_page_create,
+        mock_share_admin,
+        mock_run_page,
+        mock_ensure_login,
+        mock_create_driver,
+        mock_broadcast,
+    ):
+        import threading
+        import time
+
+        acc = Mock(uid="10001", password="enc", two_fa=None, proxy=None, cookie="")
+        mock_get_acc.return_value = acc
+
+        active_same_uid = 0
+        max_same_uid_seen = 0
+        lock = threading.Lock()
+
+        def slow_page_creation(*args, **kwargs):
+            nonlocal active_same_uid, max_same_uid_seen
+            with lock:
+                active_same_uid += 1
+                if active_same_uid > max_same_uid_seen:
+                    max_same_uid_seen = active_same_uid
+            time.sleep(0.04)
+            with lock:
+                active_same_uid -= 1
+            return {"success": True, "page_url": "https://fb.com/page"}
+
+        mock_run_page.side_effect = slow_page_creation
+
+        # 2 pages cùng 1 UID '10001', dù cấu hình 2 luồng
+        req = routes.CreatePageRequest(
+            pages=[
+                routes.CreatePageItem(uid="10001", page_name="Page 1A"),
+                routes.CreatePageItem(uid="10001", page_name="Page 1B"),
+            ],
+            target_admin_uid="20002",
+            threads=2,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=1,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        # Nhờ Profile Lock của nick 10001, tại 1 thời điểm chỉ có ĐÚNG 1 worker chạy
+        self.assertEqual(max_same_uid_seen, 1)
+        self.assertEqual(mock_page_create.call_count, 2)
+
+    # ── Test C3: Cô lập lỗi giữa các luồng (Fault Isolation) ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_fault_isolation_one_crash_does_not_stop_others(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        results = []
+
+        def worker_with_one_failure(item, *args, **kwargs):
+            if item["uid"] == "10001":
+                results.append((item["uid"], "CRASHED"))
+                raise RuntimeError("Simulated crash for 10001")
+            else:
+                results.append((item["uid"], "SUCCESS"))
+
+        mock_worker.side_effect = worker_with_one_failure
+
+        req = routes.CreatePageRequest(
+            pages=[
+                routes.CreatePageItem(uid="10001", page_name="Crash Page"),
+                routes.CreatePageItem(uid="10002", page_name="Success Page"),
+            ],
+            target_admin_uid="20002",
+            threads=2,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=1,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        self.assertEqual(len(results), 2)
+        self.assertIn(("10001", "CRASHED"), results)
+        self.assertIn(("10002", "SUCCESS"), results)
+        self.assertFalse(routes.current_task_status["running"])
+
+    # ── Test C4: Vòng lặp nhiều lần (repeat_count > 1) với đa luồng ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_repeat_count_multiple_loops(
+        self,
+        mock_worker,
+        mock_broadcast,
+    ):
+        processed_pages = []
+
+        def tracking_worker(item, *args, **kwargs):
+            processed_pages.append(item["page_name"])
+
+        mock_worker.side_effect = tracking_worker
+
+        req = routes.CreatePageRequest(
+            pages=[
+                routes.CreatePageItem(uid="10001", page_name="P1"),
+                routes.CreatePageItem(uid="10002", page_name="P2"),
+            ],
+            target_admin_uid="20002",
+            threads=2,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=3,  # 3 vòng lặp x 2 pages = 6 executions
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        self.assertEqual(len(processed_pages), 6)
+        self.assertEqual(processed_pages.count("P1"), 3)
+        self.assertEqual(processed_pages.count("P2"), 3)
+
+    # ── Test C5: Dừng khẩn cấp giữa chừng khi nhiều luồng đang chạy ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.local_api.routes.close_scoped_active_drivers")
+    @patch("app.local_api.routes._create_page_worker")
+    async def test_concurrency_emergency_stop_halts_queue(
+        self,
+        mock_worker,
+        mock_close_scoped,
+        mock_broadcast,
+    ):
+        import time
+
+        started_items = []
+
+        def worker_func(item, *args, **kwargs):
+            started_items.append(item["page_name"])
+            time.sleep(0.08)
+
+        mock_worker.side_effect = worker_func
+
+        req = routes.CreatePageRequest(
+            pages=[
+                routes.CreatePageItem(uid=f"1000{i}", page_name=f"Page {i}")
+                for i in range(8)
+            ],
+            target_admin_uid="20002",
+            threads=2,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=1,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+
+        # Chờ batch đầu tiên khởi chạy, sau đó gọi stop_tasks()
+        await asyncio.sleep(0.03)
+        stop_res = await routes.stop_tasks()
+        self.assertTrue(stop_res["stopped"])
+
+        await routes.active_creator_task
+
+        # Hàng đợi 8 task bị ngắt sớm, số task khởi chạy ít hơn 8
+        self.assertLess(len(started_items), 8)
+        self.assertFalse(routes.current_task_status["running"])
+        mock_close_scoped.assert_called_with(scope="creator")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -188,13 +188,13 @@ function processSSELog(prevTasks, isStopped, logItem) {
 
   let matchedUid = extra.uid || logItem.uid;
   if (!matchedUid) {
-    const match = msg.match(/\[(\d{10,25})\]/);
+    const match = msg.match(/\[(\d{4,25})\]/);
     if (match) matchedUid = match[1];
   }
 
   let matchedPageName = extra.page_name || extra.pageName;
   if (!matchedPageName) {
-    const pMatch = msg.match(/(?:page|Page)[:\s]+'([^']+)'/);
+    const pMatch = msg.match(/(?:page|Page)[:\s]+'([^']+)'/i);
     if (pMatch) matchedPageName = pMatch[1];
   }
 
@@ -528,5 +528,225 @@ describe("6. Realtime SSE Event & State Machine Transitions Suite", () => {
     const next = processSSELog(failedTask, true /* isStopped */, lateStepLog);
     assert.equal(next[0].status, "failed");
     assert.equal(next[0].percent, 100);
+  });
+});
+
+// ── Multi-Thread Helpers from CreatorRunningView ──
+function computeActiveThreads(taskList, accountMap) {
+  const running = taskList.filter((t) => t.status === "running");
+  return running.map((t, idx) => {
+    const acc = accountMap.get(t.uid);
+    return {
+      threadNum: idx + 1,
+      uid: t.uid,
+      page_name: t.page_name,
+      proxy: acc?.proxy || "Direct IP",
+      accountName: acc?.profile_name || `Nick ${t.uid.slice(-4)}`,
+      step: t.step || "Đang xử lý...",
+      subStage: t.subStage || "Đang thực thi",
+      percent: t.percent || 20,
+    };
+  });
+}
+
+function computeProcessStats(taskList, activeThreads, isStopped) {
+  const totalCount = taskList.length;
+  const successCount = taskList.filter((t) => t.status === "completed").length;
+  const failedCount = taskList.filter((t) => t.status === "failed").length;
+  const runningThreadsCount = activeThreads.length;
+  const queuedCount = taskList.filter((t) => t.status === "pending").length;
+
+  const hasStarted = taskList.some(
+    (t) => t.status === "running" || t.status === "completed" || t.status === "failed"
+  );
+  const isAllFinished =
+    taskList.length > 0 &&
+    hasStarted &&
+    taskList.every((t) => t.status === "completed" || t.status === "failed");
+  const isProcessEnded = isStopped || isAllFinished;
+
+  return {
+    totalCount,
+    successCount,
+    failedCount,
+    runningThreadsCount,
+    queuedCount,
+    isAllFinished,
+    isProcessEnded,
+  };
+}
+
+describe("7. Multi-Thread Active State Management Suite", () => {
+  const accountMap = new Map([
+    ["10001", { uid: "10001", profile_name: "Profile Alpha", proxy: "1.1.1.1:8080" }],
+    ["10002", { uid: "10002", profile_name: "Profile Beta", proxy: "" }],
+    ["10003", { uid: "10003", profile_name: "Profile Gamma", proxy: "2.2.2.2:9090" }],
+  ]);
+
+  it("Tính toán và hiển thị chính xác 3 luồng chạy đồng thời trên giao diện", () => {
+    const taskList = [
+      { uid: "10001", page_name: "Page 1", status: "running", percent: 35, step: "Đang gọi Gemini AI" },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 75, step: "Đang điền Form" },
+      { uid: "10003", page_name: "Page 3", status: "running", percent: 15, step: "Khởi tạo môi trường" },
+      { uid: "10001", page_name: "Page 4", status: "pending", percent: 0, step: "Hàng đợi" },
+    ];
+
+    const active = computeActiveThreads(taskList, accountMap);
+    assert.equal(active.length, 3);
+
+    // Thread 1
+    assert.equal(active[0].threadNum, 1);
+    assert.equal(active[0].uid, "10001");
+    assert.equal(active[0].proxy, "1.1.1.1:8080");
+    assert.equal(active[0].accountName, "Profile Alpha");
+    assert.equal(active[0].percent, 35);
+
+    // Thread 2 - không proxy -> Direct IP
+    assert.equal(active[1].threadNum, 2);
+    assert.equal(active[1].uid, "10002");
+    assert.equal(active[1].proxy, "Direct IP");
+    assert.equal(active[1].accountName, "Profile Beta");
+
+    // Thread 3
+    assert.equal(active[2].threadNum, 3);
+    assert.equal(active[2].uid, "10003");
+    assert.equal(active[2].proxy, "2.2.2.2:9090");
+  });
+
+  it("Khi 1 luồng kết thúc, danh sách activeThreads tự động giảm và giải phóng slot", () => {
+    const taskList = [
+      { uid: "10001", page_name: "Page 1", status: "completed", percent: 100 },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 75 },
+      { uid: "10003", page_name: "Page 3", status: "running", percent: 50 },
+    ];
+
+    const active = computeActiveThreads(taskList, accountMap);
+    assert.equal(active.length, 2);
+    assert.equal(active[0].uid, "10002");
+    assert.equal(active[1].uid, "10003");
+  });
+
+  it("Khi task mới từ hàng đợi chuyển sang running, activeThreads được nạp tiếp", () => {
+    const taskList = [
+      { uid: "10001", page_name: "Page 1", status: "completed", percent: 100 },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 90 },
+      { uid: "10003", page_name: "Page 3", status: "running", percent: 50 },
+      { uid: "10001", page_name: "Page 4", status: "running", percent: 15 },
+    ];
+
+    const active = computeActiveThreads(taskList, accountMap);
+    assert.equal(active.length, 3);
+    assert.equal(active[2].uid, "10001");
+    assert.equal(active[2].page_name, "Page 4");
+  });
+});
+
+describe("8. Concurrent SSE Log De-confliction Suite", () => {
+  it("2 tài khoản chạy song song: SSE log của nick nào chỉ cập nhật nick đó", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Shop Alpha", status: "running", percent: 30 },
+      { uid: "10002", page_name: "Shop Beta", status: "running", percent: 30 },
+    ];
+
+    const logBeta = {
+      message: "Shop Beta hoàn tất",
+      uid: "10002",
+      extra: { action: "step", page_name: "Shop Beta", percent: 75, step: "Đang mở Chrome" },
+    };
+
+    const updated = processSSELog(tasks, false, logBeta);
+    // Task 1 của 10001 không bị ảnh hưởng
+    assert.equal(updated[0].percent, 30);
+    // Task 2 của 10002 được cập nhật đúng
+    assert.equal(updated[1].percent, 75);
+    assert.equal(updated[1].step, "Đang mở Chrome");
+  });
+
+  it("1 tài khoản gánh nhiều Page: log gửi về không làm hỏng Page đã hoàn tất", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Page 1A", status: "completed", percent: 100, page_url: "https://fb.com/page1a" },
+      { uid: "10001", page_name: "Page 1B", status: "running", percent: 35 },
+    ];
+
+    // Log không mang page_name cụ thể trong extra, nhưng có UID 10001
+    const genericLog = {
+      uid: "10001",
+      message: "[10001] Đang điền form tạo trang",
+      extra: { action: "step", percent: 70, step: "Điền form" },
+    };
+
+    const updated = processSSELog(tasks, false, genericLog);
+    // Page 1A đã hoàn tất giữ nguyên
+    assert.equal(updated[0].status, "completed");
+    assert.equal(updated[0].percent, 100);
+    assert.equal(updated[0].page_url, "https://fb.com/page1a");
+
+    // Page 1B đang chạy nhận được cập nhật
+    assert.equal(updated[1].status, "running");
+    assert.equal(updated[1].percent, 70);
+  });
+
+  it("Khớp chính xác cả UID và Tên Page khi log mang rõ page_name trong chuỗi thông điệp", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Thời Trang", status: "running", percent: 20 },
+      { uid: "10001", page_name: "Mỹ Phẩm", status: "pending", percent: 0 },
+    ];
+
+    const logMsg = {
+      uid: "10001",
+      message: "[10001] Bắt đầu xử lý page: 'Mỹ Phẩm'",
+      extra: { action: "step", page_name: "Mỹ Phẩm", percent: 15 },
+    };
+
+    const updated = processSSELog(tasks, false, logMsg);
+    assert.equal(updated[1].status, "running");
+    assert.equal(updated[1].percent, 15);
+  });
+});
+
+describe("9. Batch Lifecycle & Stats Calculation Suite", () => {
+  it("Tính toán đúng tỷ lệ tiến độ và số lượng hàng đợi khi chạy đa luồng", () => {
+    const taskList = [
+      { uid: "10001", page_name: "P1", status: "completed" },
+      { uid: "10002", page_name: "P2", status: "completed" },
+      { uid: "10003", page_name: "P3", status: "running" },
+      { uid: "10004", page_name: "P4", status: "pending" },
+      { uid: "10005", page_name: "P5", status: "pending" },
+    ];
+    const active = [{ uid: "10003" }];
+
+    const stats = computeProcessStats(taskList, active, false);
+    assert.equal(stats.totalCount, 5);
+    assert.equal(stats.successCount, 2);
+    assert.equal(stats.runningThreadsCount, 1);
+    assert.equal(stats.queuedCount, 2);
+    assert.equal(stats.isAllFinished, false);
+    assert.equal(stats.isProcessEnded, false);
+  });
+
+  it("Xác nhận tiến trình hoàn tất khi tất cả các task đã xong hoặc lỗi", () => {
+    const taskList = [
+      { uid: "10001", page_name: "P1", status: "completed" },
+      { uid: "10002", page_name: "P2", status: "completed" },
+      { uid: "10003", page_name: "P3", status: "failed" },
+    ];
+
+    const stats = computeProcessStats(taskList, [], false);
+    assert.equal(stats.isAllFinished, true);
+    assert.equal(stats.isProcessEnded, true);
+    assert.equal(stats.successCount, 2);
+    assert.equal(stats.failedCount, 1);
+  });
+
+  it("Xác nhận kết thúc tiến trình ngay lập tức khi người dùng bấm Dừng khẩn cấp", () => {
+    const taskList = [
+      { uid: "10001", page_name: "P1", status: "completed" },
+      { uid: "10002", page_name: "P2", status: "running" },
+      { uid: "10003", page_name: "P3", status: "pending" },
+    ];
+
+    const stats = computeProcessStats(taskList, [{ uid: "10002" }], true /* isStopped */);
+    assert.equal(stats.isAllFinished, false);
+    assert.equal(stats.isProcessEnded, true);
   });
 });
