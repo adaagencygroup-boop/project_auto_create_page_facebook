@@ -328,10 +328,10 @@ def run_page_creation(
 
         human_sleep(2.5, 4.0)
 
-        # Lấy URL của page vừa tạo
-        result["page_url"] = driver.current_url
+        # Trả về thành công ở bước điền form và upload media. URL chính thức sẽ được lấy ở finalize_page sau khi bấm Xong.
+        result["page_url"] = ""
         result["success"] = True
-        logger.info(f"Page '{page_name}' created successfully. URL: {result['page_url']}")
+        logger.info(f"Page '{page_name}' wizard inputs & media completed. Ready for finalization.")
 
     except Exception as e:
         logger.exception(f"Page creation failed for '{page_name}': {e}")
@@ -340,45 +340,182 @@ def run_page_creation(
     return result
 
 
-def finalize_page(driver: webdriver.Chrome) -> bool:
+def clean_facebook_page_url(url: str) -> str:
+    """
+    Chuẩn hóa URL Fanpage Facebook:
+    - Loại bỏ các URL wizard/tạo trang: pages/creation
+    - Chuẩn hóa web.facebook.com -> www.facebook.com
+    - Giữ lại query id nếu là profile.php?id=...
+    - Loại bỏ query params rác (?modal=..., ?ref=..., ?notif_id=...)
+    - Loại bỏ các đường dẫn hệ thống chung (/settings, /login, /messages...)
+    """
+    if not url:
+        return ""
+    clean = url.strip()
+    if "pages/creation" in clean:
+        return ""
+
+    import urllib.parse
+    clean = clean.replace("web.facebook.com", "www.facebook.com")
+    parsed = urllib.parse.urlparse(clean)
+    if "facebook.com" not in parsed.netloc:
+        return ""
+
+    path = parsed.path.strip("/")
+    if not path:
+        return ""
+
+    first_segment = path.split("/")[0].lower()
+    system_paths = {
+        "login", "checkpoint", "two_step", "recover", "help", "watch", "marketplace",
+        "groups", "gaming", "bookmarks", "settings", "messages", "notifications",
+        "friends", "events", "saved", "memories", "stories", "reels", "ads", "fundraisers"
+    }
+    if first_segment in system_paths:
+        return ""
+
+    netloc = "www.facebook.com"
+    if "profile.php" in path:
+        qs = urllib.parse.parse_qs(parsed.query)
+        page_id = qs.get("id", [""])[0]
+        if page_id:
+            return f"https://{netloc}/profile.php?id={page_id}"
+        return ""
+
+    return f"https://{netloc}/{path}"
+
+
+def finalize_page(driver: webdriver.Chrome) -> str:
     """
     Hoàn tất flow sau upload ảnh:
+    - Bấm Tiếp (Invite Friends / Additional steps)
+    - Bỏ qua WhatsApp nếu xuất hiện
     - Bấm Tiếp
-    - Bỏ qua WhatsApp
-    - Bấm Tiếp (Invite Friends)
-    - Bấm Xong
-    Returns: True nếu hoàn tất thành công.
+    - Bấm Xong (Done)
+    - Chờ Facebook redirect từ pages/creation sang URL Fanpage thực tế
+    - Tự động đóng popup khảo sát / Welcome tour nếu có
+    - Trả về: URL thực tế của Fanpage vừa tạo (str) hoặc "" nếu không lấy được
     """
+    real_page_url = ""
     try:
-        # Click Tiếp sau khi upload media
-        next_btn = wait_and_find(driver, PAGE_CREATION["next_button"], timeout=8)
-        next_btn.click()
-        human_sleep(2.0, 3.5)
-
-        # Bỏ qua WhatsApp
+        # Bước 1: Click Tiếp sau khi upload media
         try:
-            skip_btn = wait_and_find(driver, PAGE_CREATION["skip_whatsapp_button"], timeout=6)
-            skip_btn.click()
+            next_btn = wait_and_find(driver, PAGE_CREATION["next_button"], timeout=8)
+            try:
+                next_btn.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", next_btn)
+            human_sleep(2.0, 3.5)
+        except TimeoutException:
+            logger.info("First next button not found or already progressed")
+
+        # Bước 2: Bỏ qua WhatsApp nếu có
+        try:
+            skip_btn = wait_and_find(driver, PAGE_CREATION["skip_whatsapp_button"], timeout=5)
+            try:
+                skip_btn.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", skip_btn)
             human_sleep(1.5, 2.5)
         except TimeoutException:
             logger.info("WhatsApp skip not needed")
 
-        # Tiếp (Invite friends)
+        # Bước 3: Tiếp (Invite friends / Page notifications)
         try:
             next_btn2 = wait_and_find(driver, PAGE_CREATION["next_button"], timeout=6)
-            next_btn2.click()
+            try:
+                next_btn2.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", next_btn2)
             human_sleep(1.5, 2.5)
         except TimeoutException:
             pass
 
-        # Xong
-        done_btn = wait_and_find(driver, PAGE_CREATION["done_button"], timeout=8)
-        done_btn.click()
-        human_sleep(3.0, 5.0)
+        # Bước 4: Xong (Done / Hoàn tất)
+        try:
+            done_btn = wait_and_find(driver, PAGE_CREATION["done_button"], timeout=10)
+            try:
+                done_btn.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", done_btn)
+            logger.info("Clicked 'Done' button. Waiting for page redirect...")
+            human_sleep(3.0, 5.0)
+        except TimeoutException:
+            logger.warning("Done button not found, checking if page already redirected...")
 
-        logger.info("Page finalization completed")
-        return True
+        # Bước 5: Chờ Facebook redirect ra khỏi trang pages/creation (tối đa 20s)
+        start_wait = time.time()
+        while time.time() - start_wait < 20:
+            cur = (driver.current_url or "").strip()
+            if cur and "pages/creation" not in cur and ("facebook.com" in cur):
+                real_page_url = cur
+                logger.info(f"Detected redirect away from pages/creation: {real_page_url}")
+                break
+            # Thử click lại Xong hoặc Tiếp nếu nút vẫn hiển thị
+            for btn_key in ["done_button", "next_button", "skip_whatsapp_button"]:
+                try:
+                    retry_btn = wait_and_find(driver, PAGE_CREATION[btn_key], timeout=1)
+                    try:
+                        retry_btn.click()
+                    except Exception:
+                        driver.execute_script("arguments[0].click();", retry_btn)
+                    human_sleep(2.0, 3.0)
+                    break
+                except Exception:
+                    pass
+            human_sleep(1.0, 1.5)
+
+        # Bước 6: Nếu redirect về feed trang chủ facebook.com, truy cập /me để lấy URL Page thực tế
+        cleaned = clean_facebook_page_url(real_page_url)
+        if not cleaned:
+            cur = (driver.current_url or "").strip()
+            if cur and ("pages/creation" not in cur) and (cur.rstrip("/") in ["https://www.facebook.com", "https://web.facebook.com"]):
+                try:
+                    logger.info("On root Facebook feed after creation. Resolving /me for Page profile URL...")
+                    driver.get("https://web.facebook.com/me")
+                    human_sleep(3.0, 5.0)
+                    cur_me = (driver.current_url or "").strip()
+                    cleaned = clean_facebook_page_url(cur_me)
+                except Exception as me_err:
+                    logger.warning(f"Failed to navigate /me: {me_err}")
+
+        # Bước 7: Đóng popup giới thiệu tour nếu có
+        try:
+            tour_selectors = [
+                '//div[@aria-label="Đóng" or @aria-label="Close" or @aria-label="dismiss"][@role="button"]',
+                '//span[text()="Không phải bây giờ" or text()="Not now" or text()="Lúc khác"]/ancestor::div[@role="button"]',
+                '//div[@role="button" and (contains(., "Không phải bây giờ") or contains(., "Not now") or contains(., "Lúc khác"))]',
+                '//button[contains(., "Không phải bây giờ") or contains(., "Not now")]',
+            ]
+            for xp in tour_selectors:
+                elems = driver.find_elements(By.XPATH, xp)
+                for el in elems:
+                    if el.is_displayed():
+                        try:
+                            el.click()
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", el)
+                        human_sleep(1.0, 1.5)
+                        break
+        except Exception:
+            pass
+
+        # Bước 8: Nếu vẫn chưa có URL, thử lấy từ avatar link trong DOM
+        if not cleaned:
+            try:
+                page_links = driver.find_elements(By.XPATH, '//a[contains(@href, "/profile.php?id=") or contains(@href, "facebook.com/")]')
+                for pl in page_links:
+                    href = pl.get_attribute("href") or ""
+                    c = clean_facebook_page_url(href)
+                    if c:
+                        cleaned = c
+                        break
+            except Exception:
+                pass
+
+        logger.info(f"Page finalization completed. Real Page URL: '{cleaned}'")
+        return cleaned
 
     except Exception as e:
         logger.error(f"Page finalization failed: {e}")
-        return False
+        return clean_facebook_page_url(driver.current_url or "")

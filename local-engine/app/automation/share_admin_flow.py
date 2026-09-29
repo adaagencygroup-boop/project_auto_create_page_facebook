@@ -98,6 +98,7 @@ def run_share_admin(
     creator_password: str,
     post_content: str = "",
     image_path: str = None,
+    creator_uid: str = "",
 ) -> dict:
     """
     Thực thi toàn bộ luồng phân quyền Admin (UC-06) và đăng bài chào mừng.
@@ -107,12 +108,32 @@ def run_share_admin(
         creator_password: Mật khẩu plaintext của nick đang chạy.
         post_content: Nội dung bài viết chào mừng (từ Gemini).
         image_path: Đường dẫn ảnh bài viết.
+        creator_uid: UID của nick đang thực thi tạo Page.
     Returns:
-        dict: success (bool), error (str)
+        dict: success (bool), error (str), page_url (str)
     """
-    result = {"success": False, "error": ""}
+    result = {"success": False, "error": "", "page_url": ""}
 
     try:
+        clean_target = (target_admin_uid or "").strip()
+        clean_creator = (creator_uid or "").strip()
+
+        # ── Trường hợp đặc biệt: UID nhận Admin trùng chính nick tạo trang ──
+        if clean_target and clean_creator and clean_target == clean_creator:
+            logger.info(f"Target admin UID ({clean_target}) matches creator UID. Account is already Page Owner/Full Control. Skipping admin delegation.")
+
+            # Vẫn thực hiện đăng bài viết chào mừng (nếu có nội dung)
+            if post_content:
+                logger.info("Publishing welcome content on Fanpage...")
+                _post_welcome_content(driver, post_content, image_path)
+                human_sleep(3.0, 5.0)
+
+            from app.automation.page_flow import clean_facebook_page_url
+            cur_url = clean_facebook_page_url(driver.current_url or "")
+            result["success"] = True
+            result["page_url"] = cur_url
+            return result
+
         # ── Bước 1: Điều hướng tới trang quản lý quyền truy cập ──
         logger.info("Navigating to profile access settings...")
         driver.get(PROFILE_ACCESS_URL)
@@ -235,6 +256,10 @@ def run_share_admin(
             logger.info("Switching profile back to personal account (me)...")
             driver.get("https://web.facebook.com/me")
             human_sleep(3.0, 5.0)
+            from app.automation.page_flow import clean_facebook_page_url
+            cur_url = clean_facebook_page_url(driver.current_url or "")
+            if cur_url:
+                result["page_url"] = cur_url
         except Exception as e:
             logger.warning(f"Failed to return to personal profile: {e}")
 

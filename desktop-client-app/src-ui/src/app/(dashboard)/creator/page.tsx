@@ -31,6 +31,7 @@ import {
 import UploadDropzoneSvg from "@/components/UploadDropzoneSvg";
 import CreatorRunningView from "@/components/CreatorRunningView";
 import CustomSelect, { SelectOption } from "@/components/common/CustomSelect";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
 
 const COUNTRY_LIST = [
@@ -346,6 +347,9 @@ export default function PageCreatorRunnerPage() {
   const [delimiter, setDelimiter] = useState<string>("auto");
   const [customDelimiter, setCustomDelimiter] = useState<string>("");
   const [targetAdminUid, setTargetAdminUid] = useState<string>("");
+  const [showAdminDropdown, setShowAdminDropdown] = useState<boolean>(false);
+  const [adminSearchTerm, setAdminSearchTerm] = useState<string>("");
+  const adminDropdownRef = useRef<HTMLDivElement>(null);
   const [maxThreads, setMaxThreads] = useState<number>(3);
   const [delayMin, setDelayMin] = useState<number | string>(120);
   const [delayMax, setDelayMax] = useState<number | string>(240);
@@ -361,6 +365,7 @@ export default function PageCreatorRunnerPage() {
   const [taskStartTime, setTaskStartTime] = useState<number>(0);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
+  const [showStopConfirm, setShowStopConfirm] = useState<boolean>(false);
   const [refreshingProxy, setRefreshingProxy] = useState<boolean>(false);
   const [isCustomThreads, setIsCustomThreads] = useState<boolean>(false);
   const [isCustomRepeat, setIsCustomRepeat] = useState<boolean>(false);
@@ -580,6 +585,27 @@ export default function PageCreatorRunnerPage() {
     loadData();
   }, []);
 
+  // Tự động thăm dò trạng thái tác vụ ngầm khi đang ở giao diện Setup
+  useEffect(() => {
+    if (!running || viewMode !== "setup") return;
+
+    const interval = setInterval(async () => {
+      try {
+        const taskStatus = await localApi.getTaskStatus();
+        if (taskStatus && taskStatus.running === false) {
+          setRunning(false);
+          try {
+            localStorage.removeItem("pageforge_creator_view_mode");
+          } catch (e) {}
+        }
+      } catch (e) {
+        // Bỏ qua lỗi tạm thời khi ngắt kết nối mạng
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [running, viewMode]);
+
   // ── Auto-save inputs & options to localStorage ──
   useEffect(() => {
     if (!isMounted) return;
@@ -641,6 +667,42 @@ export default function PageCreatorRunnerPage() {
         (a.proxy && a.proxy.toLowerCase().includes(q))
     );
   }, [accounts, searchTerm]);
+
+  // Click outside to close admin UID dropdown
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        adminDropdownRef.current &&
+        !adminDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowAdminDropdown(false);
+      }
+    }
+    if (showAdminDropdown) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showAdminDropdown]);
+
+  // Filter accounts for Admin UID quick selection
+  const filteredAdminAccounts = useMemo(() => {
+    if (!adminSearchTerm.trim()) return accounts;
+    const q = adminSearchTerm.trim().toLowerCase();
+    return accounts.filter(
+      (a) =>
+        a.uid.toLowerCase().includes(q) ||
+        (a.profile_name && a.profile_name.toLowerCase().includes(q))
+    );
+  }, [accounts, adminSearchTerm]);
+
+  // Check if admin UID matches any selected creator accounts
+  const isMatchingSelectedCreator = useMemo(() => {
+    const adminUid = targetAdminUid.trim();
+    if (!adminUid) return false;
+    return selectedUids.includes(adminUid);
+  }, [targetAdminUid, selectedUids]);
 
   // Proxy status computation from real accounts
   const proxyStats = useMemo(() => {
@@ -895,20 +957,14 @@ export default function PageCreatorRunnerPage() {
     }
 
     const pages = buildPages();
-    setLaunchedPages(pages);
-    setRunning(true);
-    setViewMode("running");
     const now = Date.now();
-    setTaskStartTime(now);
 
-    // Clear previous logs on new batch launch as requested
+    // Clear previous logs on new batch launch
     clearAllLogs();
 
     try {
       sessionStorage.removeItem("pageforge_creator_task_list");
       sessionStorage.setItem("pageforge_creator_start_time", String(now));
-      localStorage.setItem("pageforge_creator_view_mode", "running");
-      localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(pages));
     } catch (e) {}
 
     try {
@@ -933,6 +989,16 @@ export default function PageCreatorRunnerPage() {
         repeat_count: repeatCount,
         country_code: countryCode,
       });
+
+      // Switch to running view ONLY after backend has initialized the new task
+      setLaunchedPages(pages);
+      setRunning(true);
+      setTaskStartTime(now);
+      setViewMode("running");
+      try {
+        localStorage.setItem("pageforge_creator_view_mode", "running");
+        localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(pages));
+      } catch (e) {}
     } catch (e: any) {
       alert("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"));
       setRunning(false);
@@ -943,11 +1009,14 @@ export default function PageCreatorRunnerPage() {
     }
   };
 
-  // Stop task
+  // Stop task - Dừng ngay lập tức không hỏi lại
   const handleStopTask = async () => {
+    setRunning(false);
+    try {
+      localStorage.removeItem("pageforge_creator_view_mode");
+    } catch (e) {}
     try {
       await localApi.stopPageCreation();
-      setRunning(false);
     } catch (e: any) {
       alert("Lỗi dừng tiến trình: " + (e.message || "Engine offline"));
     }
@@ -978,6 +1047,8 @@ export default function PageCreatorRunnerPage() {
           setViewMode("setup");
           try {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
+            sessionStorage.removeItem("pageforge_creator_task_list");
+            sessionStorage.removeItem("pageforge_creator_start_time");
           } catch (e) {}
         }}
         onStopAll={handleStopTask}
@@ -1412,10 +1483,94 @@ export default function PageCreatorRunnerPage() {
             </div>
 
             {/* Field 1: Facebook UID nhận quyền Admin */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-gray-200">
-                Facebook UID nhận quyền Admin
-              </label>
+            <div className="space-y-1.5" ref={adminDropdownRef}>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-gray-200">
+                  Facebook UID nhận quyền Admin
+                </label>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAdminDropdown((prev) => !prev);
+                      setAdminSearchTerm("");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#14233D] hover:bg-[#1E3A66] text-[#7BD0FF] hover:text-white border border-[#1E3A66] text-[11px] font-medium transition cursor-pointer"
+                    title="Chọn nhanh từ danh sách tài khoản đã lưu trên máy"
+                  >
+                    <Layers className="w-3 h-3 text-[#7BD0FF]" />
+                    <span>Chọn từ tài khoản máy</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${showAdminDropdown ? "rotate-180" : ""}`} />
+                  </button>
+
+                  {/* Dropdown Popover */}
+                  {showAdminDropdown && (
+                    <div className="absolute right-0 top-full mt-1.5 w-72 max-h-80 bg-[#0d1522] border border-[#223652] rounded-xl shadow-2xl p-2 z-50 flex flex-col gap-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+                      {/* Search in dropdown */}
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <input
+                          type="text"
+                          value={adminSearchTerm}
+                          onChange={(e) => setAdminSearchTerm(e.target.value)}
+                          placeholder="Tìm theo UID hoặc Tên..."
+                          className="w-full bg-[#070b12] border border-[#1c2a3e] rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-sky-500"
+                          autoFocus
+                        />
+                      </div>
+
+                      {/* Accounts List */}
+                      <div className="overflow-y-auto max-h-56 space-y-1 pr-0.5 custom-scrollbar">
+                        {filteredAdminAccounts.length === 0 ? (
+                          <div className="py-4 text-center text-xs text-gray-500">
+                            Không tìm thấy tài khoản nào
+                          </div>
+                        ) : (
+                          filteredAdminAccounts.map((acc) => {
+                            const isSelected = targetAdminUid.trim() === acc.uid;
+                            const isCreatorSelected = selectedUids.includes(acc.uid);
+                            return (
+                              <button
+                                key={acc.uid}
+                                type="button"
+                                onClick={() => {
+                                  setTargetAdminUid(acc.uid);
+                                  setShowAdminDropdown(false);
+                                }}
+                                className={`w-full text-left p-2 rounded-lg flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  isSelected
+                                    ? "bg-sky-500/20 border border-sky-500/40 text-sky-200"
+                                    : "hover:bg-[#162235] text-gray-300"
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs font-semibold text-white truncate">
+                                      {acc.profile_name || "Tài khoản FB"}
+                                    </span>
+                                    {isCreatorSelected && (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                        Nick tạo
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-gray-400 truncate">
+                                    {acc.uid}
+                                  </div>
+                                </div>
+                                {isSelected && (
+                                  <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="relative">
                 <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1431,10 +1586,21 @@ export default function PageCreatorRunnerPage() {
                   className="w-full bg-[#0b111a] border border-[#223147] rounded-xl pl-9 pr-3.5 py-2 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 transition shadow-inner"
                 />
               </div>
-              <p className="text-[11px] text-emerald-400/90 flex items-center gap-1.5 mt-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Nick sẽ tự động nhận quyền Full Control (Owner) ngay sau khi tạo xong.</span>
-              </p>
+
+              {/* Notice when UID matches selected creator account */}
+              {isMatchingSelectedCreator ? (
+                <div className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5 mt-1">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Trùng tài khoản tạo:</strong> Nick này đã là Owner Full Control sau khi tạo trang, hệ thống sẽ tự động bỏ qua bước share admin để tiết kiệm thời gian.
+                  </span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-400/90 flex items-center gap-1.5 mt-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Nick sẽ tự động nhận quyền Full Control (Owner) ngay sau khi tạo xong.</span>
+                </p>
+              )}
             </div>
 
             {/* Row 2: Grid 2 cols - Số luồng chạy & Số vòng lặp */}
@@ -1949,8 +2115,8 @@ export default function PageCreatorRunnerPage() {
             {running && (
               <button
                 type="button"
-                onClick={handleStopTask}
-                className="h-[36px] px-4 rounded-[8px] bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs shadow-lg shadow-red-600/20 flex items-center gap-2 transition"
+                onClick={() => setShowStopConfirm(true)}
+                className="h-[36px] px-4 rounded-[8px] bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs shadow-lg shadow-red-600/20 flex items-center gap-2 transition cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-white" />
                 <span>DỪNG TIẾN TRÌNH</span>
@@ -2064,6 +2230,21 @@ export default function PageCreatorRunnerPage() {
           </div>
         </div>
       )}
+
+      {/* Confirm Stop Dialog */}
+      <ConfirmDialog
+        isOpen={showStopConfirm}
+        onClose={() => setShowStopConfirm(false)}
+        onConfirm={async () => {
+          setShowStopConfirm(false);
+          await handleStopTask();
+        }}
+        title="Dừng tiến trình tạo Fanpage"
+        description="Bạn có chắc chắn muốn DỪNG KHẨN CẤP toàn bộ các luồng tạo Fanpage đang chạy ngầm không? Các tác vụ chưa hoàn thành sẽ bị hủy bỏ và đóng toàn bộ trình duyệt."
+        confirmText="Dừng ngay"
+        cancelText="Tiếp tục chạy"
+        variant="danger"
+      />
     </div>
   );
 }

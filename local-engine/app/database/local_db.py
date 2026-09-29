@@ -22,15 +22,21 @@ DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False},
+    connect_args={
+        "check_same_thread": False,
+        "timeout": 30,  # Chờ 30 giây khi SQLite bị bận/khóa thay vì ném lỗi OperationalError
+    },
+    pool_pre_ping=True,  # Tự kiểm tra và hồi sinh kết nối trước mỗi query
     echo=False
 )
 
-# Bật WAL mode cho performance tốt hơn với concurrent reads
+# Bật WAL mode & cấu hình busy_timeout cho performance và độ bền kết nối
 @event.listens_for(engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=30000")  # 30,000 ms = 30s
+    cursor.execute("PRAGMA synchronous=NORMAL")  # Tối ưu I/O và an toàn trong WAL mode
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
 

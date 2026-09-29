@@ -299,8 +299,9 @@ export default function HistoryTable({
                             </span>
                             {isSuccess ? (
                               <span className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] truncate max-w-[220px]">
-                                {item.page_url ||
-                                  `fb.com/${item.page_name.toLowerCase().replace(/\s+/g, ".")}`}
+                                {item.page_url && !item.page_url.includes("pages/creation")
+                                  ? item.page_url
+                                  : `fb.com/${item.page_name.toLowerCase().replace(/\s+/g, ".")}`}
                               </span>
                             ) : (
                               <span
@@ -415,32 +416,39 @@ export default function HistoryTable({
                       {/* 7. Thao tác */}
                       <td className="px-[16px] py-[12px] text-right">
                         <div className="flex flex-row items-center justify-end gap-[6px]">
-                          {isSuccess ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const url = item.page_url?.startsWith("http")
+                          {(() => {
+                            const validUrl =
+                              item.page_url && !item.page_url.includes("pages/creation")
+                                ? item.page_url.startsWith("http")
                                   ? item.page_url
-                                  : `https://${item.page_url || "facebook.com"}`;
-                                window.open(url, "_blank");
-                              }}
-                              className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
-                              title="Mở Fanpage trên Facebook"
-                            >
-                              <ExternalLink className="w-[12px] h-[12px]" />
-                              <span>Xem</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedErrorItem(item)}
-                              className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#FFB4AB]/15 hover:bg-[#FFB4AB]/25 text-[#FFB4AB] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
-                              title="Xem chi tiết nguyên nhân lỗi"
-                            >
-                              <AlertTriangle className="w-[12px] h-[12px]" />
-                              <span>Xem</span>
-                            </button>
-                          )}
+                                  : `https://${item.page_url}`
+                                : null;
+
+                            if (isSuccess && validUrl) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => window.open(validUrl, "_blank")}
+                                  className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
+                                  title={`Mở Fanpage trên Facebook: ${validUrl}`}
+                                >
+                                  <ExternalLink className="w-[12px] h-[12px]" />
+                                  <span>Xem</span>
+                                </button>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedErrorItem(item)}
+                                className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#FFB4AB]/15 hover:bg-[#FFB4AB]/25 text-[#FFB4AB] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
+                                title="Xem chi tiết nguyên nhân lỗi"
+                              >
+                                <AlertTriangle className="w-[12px] h-[12px]" />
+                                <span>Xem</span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </td>
                     </tr>

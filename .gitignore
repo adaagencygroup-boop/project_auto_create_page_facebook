@@ -40,4 +40,5 @@ local-engine/generated_assets/
 *.db-journal
 
 # Launcher helpers (optional local)
+.runtime/
 # keep run.bat / start_all.py tracked if committed intentionally

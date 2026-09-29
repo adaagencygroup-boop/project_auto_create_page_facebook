@@ -22,6 +22,7 @@ import {
   Info,
   Sparkles,
 } from "lucide-react";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 
 export interface RunningTaskItem {
   uid: string;
@@ -60,6 +61,7 @@ export default function CreatorRunningView({
   const isStoppedRef = useRef(false); // Ref để tránh stale closure trong SSE effect
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
+  const [showStopConfirm, setShowStopConfirm] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const lastProcessedLogIndexRef = useRef(0);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -125,12 +127,17 @@ export default function CreatorRunningView({
       .then((status) => {
         if (status) {
           if (status.paused !== undefined) setIsPaused(Boolean(status.paused));
-          if (status.stopped !== undefined) {
-            setIsStopped(Boolean(status.stopped));
-            isStoppedRef.current = Boolean(status.stopped);
-          } else if (status.running === false) {
-            setIsStopped(true);
-            isStoppedRef.current = true;
+          if (status.running) {
+            setIsStopped(false);
+            isStoppedRef.current = false;
+          } else if (status.stopped) {
+            // Chỉ coi là dừng nếu không phải một đợt vừa mới bấm chạy trong vài giây gần đây
+            const isRecentLaunch =
+              mountTimeRef.current && Date.now() - mountTimeRef.current < 15000;
+            if (!isRecentLaunch) {
+              setIsStopped(true);
+              isStoppedRef.current = true;
+            }
           }
           if (status.start_time && (!mountTimeRef.current || mountTimeRef.current === 0)) {
             mountTimeRef.current = status.start_time;
@@ -189,11 +196,14 @@ export default function CreatorRunningView({
       if (
         msg.includes("TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN") ||
         msg.includes("Tiến trình đã dừng hoàn toàn") ||
-        msg.includes("ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP") ||
-        msg.includes("Hoàn tất tất cả tác vụ tạo Page")
+        msg.includes("ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP")
       ) {
         setIsStopped(true);
         isStoppedRef.current = true;
+      } else if (msg.includes("Hoàn tất tất cả tác vụ tạo Page")) {
+        // Hoàn tất tự nhiên thành công, đảm bảo cờ dừng là false
+        setIsStopped(false);
+        isStoppedRef.current = false;
       }
     }
 
@@ -260,23 +270,34 @@ export default function CreatorRunningView({
             if (extra.action === "step") {
               if (!isStoppedRef.current) {
                 taskChanged = true;
+                const cleanPageUrl =
+                  extra.page_url && !extra.page_url.includes("pages/creation")
+                    ? extra.page_url
+                    : updatedTask.page_url;
                 updatedTask = {
                   ...updatedTask,
                   status: "running" as const,
                   step: extra.step || updatedTask.step,
                   subStage: extra.subStage || updatedTask.subStage,
                   percent: extra.percent !== undefined ? extra.percent : updatedTask.percent,
+                  page_url: cleanPageUrl,
                 };
               }
             } else if (extra.action === "completed") {
               taskChanged = true;
+              const cleanPageUrl =
+                extra.page_url && !extra.page_url.includes("pages/creation")
+                  ? extra.page_url
+                  : updatedTask.page_url && !updatedTask.page_url.includes("pages/creation")
+                  ? updatedTask.page_url
+                  : undefined;
               updatedTask = {
                 ...updatedTask,
                 status: "completed" as const,
                 step: "Hoàn tất tạo Page thành công",
                 subStage: "Thành công",
                 percent: 100,
-                page_url: extra.page_url || updatedTask.page_url,
+                page_url: cleanPageUrl,
               };
             } else if (extra.action === "failed") {
               taskChanged = true;
@@ -336,14 +357,15 @@ export default function CreatorRunningView({
                 };
               } else if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
                 taskChanged = true;
-                const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s]+)/);
+                const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s\)]+)/);
+                const extractedUrl = urlMatch && !urlMatch[1].includes("pages/creation") ? urlMatch[1] : undefined;
                 updatedTask = {
                   ...updatedTask,
                   status: "completed" as const,
                   step: "Hoàn tất tạo Page thành công",
                   subStage: "Thành công",
                   percent: 100,
-                  page_url: urlMatch ? urlMatch[1] : updatedTask.page_url,
+                  page_url: extractedUrl || (updatedTask.page_url && !updatedTask.page_url.includes("pages/creation") ? updatedTask.page_url : undefined),
                 };
               } else if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || logItem.type === "error") {
                 taskChanged = true;
@@ -401,7 +423,12 @@ export default function CreatorRunningView({
                 return {
                   ...t,
                   status: isSuccess ? ("completed" as const) : ("failed" as const),
-                  page_url: record.page_url || t.page_url,
+                  page_url:
+                    record.page_url && !record.page_url.includes("pages/creation")
+                      ? record.page_url
+                      : t.page_url && !t.page_url.includes("pages/creation")
+                      ? t.page_url
+                      : undefined,
                   percent: 100,
                   subStage: isSuccess ? "Thành công" : "Lỗi",
                 };
@@ -475,23 +502,21 @@ export default function CreatorRunningView({
     }
   };
 
-  // Emergency Stop
+  // Emergency Stop - Bấm dừng là dừng ngay lập tức không hỏi lại
   const handleEmergencyStop = async () => {
     if (isProcessEnded) return;
-    if (!confirm("Bạn có chắc chắn muốn DỪNG KHẨN CẤP toàn bộ các luồng tạo Page đang chạy?")) {
-      return;
-    }
+    setIsStopped(true);
+    isStoppedRef.current = true;
+    setTaskList((prev) =>
+      prev.map((t) =>
+        t.status === "running" || t.status === "pending"
+          ? { ...t, status: "failed", step: "Đã dừng bởi lệnh Dừng khẩn cấp", subStage: "Đã dừng" }
+          : t
+      )
+    );
     setStopping(true);
     try {
       await onStopAll();
-      setIsStopped(true);
-      setTaskList((prev) =>
-        prev.map((t) =>
-          t.status === "running" || t.status === "pending"
-            ? { ...t, status: "failed", step: "Đã dừng bởi lệnh Dừng khẩn cấp", subStage: "Đã dừng" }
-            : t
-        )
-      );
     } catch (e: any) {
       alert("Lỗi khi dừng: " + (e.message || "Engine offline"));
     } finally {
@@ -613,8 +638,8 @@ export default function CreatorRunningView({
               <button
                 type="button"
                 disabled={stopping}
-                onClick={handleEmergencyStop}
-                className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95"
+                onClick={() => setShowStopConfirm(true)}
+                className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95 cursor-pointer"
               >
                 <Power className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>{stopping ? "Đang dừng..." : "Dừng khẩn cấp"}</span>
@@ -807,18 +832,28 @@ export default function CreatorRunningView({
 
                         {/* Action Cell */}
                         <td className="py-2.5 px-4 text-center">
-                          {item.page_url ? (
-                            <a
-                              href={item.page_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
-                            >
-                              <span>↗ Mở</span>
-                            </a>
-                          ) : (
-                            <span className="text-gray-600 text-xs">-</span>
-                          )}
+                          {(() => {
+                            const validUrl =
+                              item.page_url && !item.page_url.includes("pages/creation")
+                                ? item.page_url.startsWith("http")
+                                  ? item.page_url
+                                  : `https://${item.page_url}`
+                                : null;
+
+                            return validUrl ? (
+                              <a
+                                href={validUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
+                                title={`Mở Fanpage: ${validUrl}`}
+                              >
+                                <span>↗ Mở</span>
+                              </a>
+                            ) : (
+                              <span className="text-gray-600 text-xs">-</span>
+                            );
+                          })()}
                         </td>
                       </tr>
                     );
@@ -1009,6 +1044,21 @@ export default function CreatorRunningView({
           </div>
         </div>
       </div>
+
+      {/* Confirm Emergency Stop Dialog */}
+      <ConfirmDialog
+        isOpen={showStopConfirm}
+        onClose={() => setShowStopConfirm(false)}
+        onConfirm={async () => {
+          setShowStopConfirm(false);
+          await handleEmergencyStop();
+        }}
+        title="Dừng khẩn cấp tiến trình"
+        description="Bạn có chắc chắn muốn DỪNG KHẨN CẤP toàn bộ các luồng tạo Fanpage đang chạy không? Các tác vụ chưa hoàn thành sẽ bị hủy bỏ và đóng toàn bộ trình duyệt."
+        confirmText="Dừng ngay"
+        cancelText="Tiếp tục chạy"
+        variant="danger"
+      />
     </div>
   );
 }
