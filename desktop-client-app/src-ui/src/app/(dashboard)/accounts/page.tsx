@@ -6,9 +6,14 @@ import { useLocalSSE } from "@/hooks/useLocalSSE";
 import AccountTable from "@/components/AccountTable";
 import DynamicImportModal from "@/components/DynamicImportModal";
 import SingleAccountModal from "@/components/SingleAccountModal";
-import { AlertTriangle, Gauge, LogIn, PlusCircle, ShieldCheck, Upload, Users } from "lucide-react";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { useToast } from "@/components/common/Alert";
+import { AlertTriangle, Gauge, LogIn, PlusCircle, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
+
+type DeleteTarget = { kind: "single"; uid: string } | { kind: "bulk"; uids: string[] };
 
 export default function AccountsPage() {
+  const toast = useToast();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [isDynamicImportOpen, setIsDynamicImportOpen] = useState(false);
@@ -18,6 +23,8 @@ export default function AccountsPage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [isLogExpanded, setIsLogExpanded] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const { logs, connected, clearLogs } = useLocalSSE();
 
   const fetchAccounts = async () => {
@@ -47,23 +54,32 @@ export default function AccountsPage() {
   };
   const handleOpenAddSingle = () => { setEditUid(null); setIsSingleModalOpen(true); };
   const handleOpenEdit = (uid: string) => { setEditUid(uid); setIsSingleModalOpen(true); };
-  const handleDeleteSingle = async (uid: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn xóa tài khoản ${uid}?`)) return;
-    try { await localApi.deleteAccount(uid); setSelectedUids((current) => current.filter((id) => id !== uid)); await fetchAccounts(); }
-    catch (error: any) { alert("Lỗi khi xóa tài khoản: " + error.message); }
+  const handleDeleteSingle = (uid: string) => setDeleteTarget({ kind: "single", uid });
+  const handleBulkDelete = () => {
+    if (selectedUids.length) setDeleteTarget({ kind: "bulk", uids: [...selectedUids] });
   };
-  const handleBulkDelete = async () => {
-    if (!selectedUids.length || !confirm(`Xóa ${selectedUids.length} tài khoản đã chọn?`)) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
     try {
-      const result = await localApi.bulkDeleteAccounts(selectedUids);
-      const failedUids = (result.errors || []).map((item: { uid: string }) => item.uid);
-      setSelectedUids(failedUids);
-      await fetchAccounts();
-      if (result.errors?.length) {
-        alert(`Không thể xóa profile của UID: ${failedUids.join(", ")}. Hãy đóng Chrome của các tài khoản này rồi thử lại.`);
+      if (deleteTarget.kind === "single") {
+        await localApi.deleteAccount(deleteTarget.uid);
+        setSelectedUids((current) => current.filter((id) => id !== deleteTarget.uid));
+      } else {
+        const result = await localApi.bulkDeleteAccounts(deleteTarget.uids);
+        const failedUids = (result.errors || []).map((item: { uid: string }) => item.uid);
+        setSelectedUids((current) => [...current.filter((id) => !deleteTarget.uids.includes(id)), ...failedUids]);
+        if (failedUids.length) {
+          toast.error(`Không thể xóa profile của UID: ${failedUids.join(", ")}. Hãy đóng Chrome của các tài khoản này rồi thử lại.`, "Lỗi khi xóa tài khoản");
+        }
       }
+      await fetchAccounts();
+    } catch (error) {
+      toast.error(`Lỗi khi xóa tài khoản: ${error instanceof Error ? error.message : String(error)}`, "Lỗi khi xóa tài khoản");
+    } finally {
+      setIsDeleting(false);
+      setDeleteTarget(null);
     }
-    catch (error: any) { alert("Lỗi khi xóa danh sách: " + error.message); }
   };
   const handleOpenBrowser = async (uid: string) => {
     try { await localApi.openLiveBrowser(uid); }
@@ -152,6 +168,20 @@ export default function AccountsPage() {
 
       <DynamicImportModal isOpen={isDynamicImportOpen} onClose={() => setIsDynamicImportOpen(false)} onImport={handleImportBulk} existingAccounts={accounts} />
       <SingleAccountModal isOpen={isSingleModalOpen} editUid={editUid} onClose={() => setIsSingleModalOpen(false)} onSuccess={fetchAccounts} />
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title="Xác nhận xóa tài khoản"
+        description={deleteTarget?.kind === "single"
+          ? `Bạn có chắc chắn muốn xóa tài khoản ${deleteTarget.uid}?`
+          : `Bạn có chắc chắn muốn xóa ${deleteTarget?.uids.length ?? 0} tài khoản đã chọn?`}
+        confirmText="Xóa"
+        cancelText="Hủy bỏ"
+        variant="danger"
+        icon={<Trash2 className="h-5 w-5" />}
+        loading={isDeleting}
+      />
     </div>
   );
 }

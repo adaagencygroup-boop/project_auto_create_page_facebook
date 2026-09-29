@@ -118,7 +118,7 @@ export default function ConfirmDialog({
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-4 right-4 p-1.5 rounded-lg text-[#C1C6D6] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-[#C1C6D6] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             title="Đóng"
           >
             <X className="w-4 h-4" />
@@ -134,23 +134,23 @@ export default function ConfirmDialog({
             {icon ? icon : <IconComponent className="w-5 h-5" />}
           </div>
 
-          <div className="flex-1 flex flex-col gap-1 pr-2">
-            <h3 className="text-[17px] font-bold text-[#DDE2F3] leading-[24px] font-vietnam">
+          <div className="min-w-0 flex-1">
+            <h3 className="pr-8 text-[17px] font-bold text-[#DDE2F3] leading-[24px] font-vietnam">
               {title}
             </h3>
-            <p className="text-[13px] font-normal text-[#C1C6D6] leading-[20px] mt-0.5 text-justify font-inter">
+            <p className="mt-1 text-left text-[13px] font-normal text-[#C1C6D6] leading-[20px] [overflow-wrap:anywhere] font-inter">
               {description}
             </p>
           </div>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-3 mt-6 pt-2">
+        <div className="mt-8 flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="px-4 py-2 rounded-[12px] text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 border border-[#242A36] transition-colors cursor-pointer disabled:opacity-50 bg-[#242A36] font-inter"
+            className="flex h-9 min-w-[78px] items-center justify-center rounded-[12px] border border-[#242A36] bg-[#242A36] px-4 text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50 font-inter"
           >
             {cancelText}
           </button>
@@ -159,7 +159,7 @@ export default function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`px-5 py-2 rounded-[12px] text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 font-inter ${style.confirmBtn}`}
+            className={`flex h-9 min-w-[104px] items-center justify-center gap-2 rounded-[12px] px-5 text-[13px] font-semibold cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 font-inter ${style.confirmBtn}`}
           >
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>{confirmText}</span>
