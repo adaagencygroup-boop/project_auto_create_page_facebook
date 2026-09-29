@@ -16,6 +16,7 @@ import {
   Eye,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   RotateCw,
   Square,
   Key,
@@ -346,8 +347,8 @@ export default function PageCreatorRunnerPage() {
   const [customDelimiter, setCustomDelimiter] = useState<string>("");
   const [targetAdminUid, setTargetAdminUid] = useState<string>("");
   const [maxThreads, setMaxThreads] = useState<number>(3);
-  const [delayMin, setDelayMin] = useState<number>(120);
-  const [delayMax, setDelayMax] = useState<number>(240);
+  const [delayMin, setDelayMin] = useState<number | string>(120);
+  const [delayMax, setDelayMax] = useState<number | string>(240);
   const [repeatCount, setRepeatCount] = useState<number>(1);
   const [countryCode, setCountryCode] = useState<string>("+84");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
@@ -419,16 +420,64 @@ export default function PageCreatorRunnerPage() {
     localApi.saveSetting("repeat_count", String(safe)).catch(() => {});
   };
 
-  const handleUpdateDelayMin = (val: number) => {
-    const safe = Math.max(1, val);
-    setDelayMin(safe);
-    localApi.saveSetting("delay_min", String(safe)).catch(() => {});
+  const delayMinNum = typeof delayMin === "number" ? delayMin : Number(delayMin);
+  const delayMaxNum = typeof delayMax === "number" ? delayMax : Number(delayMax);
+
+  const isDelayMinInvalid = delayMin === "" || isNaN(delayMinNum) || delayMinNum <= 0;
+  const isDelayMaxInvalid = delayMax === "" || isNaN(delayMaxNum) || delayMaxNum <= 0;
+  const isDelayOrderInvalid = !isDelayMinInvalid && !isDelayMaxInvalid && delayMinNum > delayMaxNum;
+
+  const delayOverallError = useMemo(() => {
+    if (isDelayMinInvalid) {
+      return "Độ trễ Min phải là số nguyên dương lớn hơn 0.";
+    }
+    if (isDelayMaxInvalid) {
+      return "Độ trễ Max phải là số nguyên dương lớn hơn 0.";
+    }
+    if (isDelayOrderInvalid) {
+      return "Độ trễ Min không được lớn hơn Max (Min ≤ Max).";
+    }
+    return null;
+  }, [isDelayMinInvalid, isDelayMaxInvalid, isDelayOrderInvalid]);
+
+  const delayWarning = useMemo(() => {
+    if (delayOverallError) return null;
+    if (delayMinNum < 60 || delayMaxNum < 60) {
+      return "Cảnh báo: Độ trễ dưới 60s có thể làm tăng nguy cơ checkpoint Facebook!";
+    }
+    return null;
+  }, [delayOverallError, delayMinNum, delayMaxNum]);
+
+  const handleDelayMinChange = (valStr: string) => {
+    setDelayMin(valStr);
+    const parsed = Number(valStr);
+    if (!isNaN(parsed) && parsed > 0) {
+      localApi.saveSetting("delay_min", String(parsed)).catch(() => {});
+    }
   };
 
-  const handleUpdateDelayMax = (val: number) => {
-    const safe = Math.max(1, val);
-    setDelayMax(safe);
-    localApi.saveSetting("delay_max", String(safe)).catch(() => {});
+  const handleDelayMinBlur = () => {
+    const parsed = Number(delayMin);
+    if (isNaN(parsed) || parsed <= 0) {
+      setDelayMin(120);
+      localApi.saveSetting("delay_min", "120").catch(() => {});
+    }
+  };
+
+  const handleDelayMaxChange = (valStr: string) => {
+    setDelayMax(valStr);
+    const parsed = Number(valStr);
+    if (!isNaN(parsed) && parsed > 0) {
+      localApi.saveSetting("delay_max", String(parsed)).catch(() => {});
+    }
+  };
+
+  const handleDelayMaxBlur = () => {
+    const parsed = Number(delayMax);
+    if (isNaN(parsed) || parsed <= 0) {
+      setDelayMax(240);
+      localApi.saveSetting("delay_max", "240").catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -827,6 +876,20 @@ export default function PageCreatorRunnerPage() {
       return;
     }
 
+    if (delayOverallError) {
+      alert(`Lỗi cấu hình độ trễ:\n${delayOverallError}`);
+      return;
+    }
+
+    if (delayWarning) {
+      const confirmed = window.confirm(
+        "⚠️ Cảnh báo an toàn Facebook:\n\nĐộ trễ mỗi lần tạo đang đặt dưới 60 giây. Tốc độ này có thể làm tăng nguy cơ checkpoint tài khoản!\n\nBạn có chắc chắn muốn tiếp tục chạy không?"
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+
     const pages = buildPages();
     setLaunchedPages(pages);
     setRunning(true);
@@ -853,16 +916,16 @@ export default function PageCreatorRunnerPage() {
         localApi.saveSetting("threads", String(maxThreads)),
         localApi.saveSetting("repeat_count", String(repeatCount)),
         localApi.saveSetting("country_code", countryCode),
-        localApi.saveSetting("delay_min", String(delayMin)),
-        localApi.saveSetting("delay_max", String(delayMax)),
+        localApi.saveSetting("delay_min", String(delayMinNum)),
+        localApi.saveSetting("delay_max", String(delayMaxNum)),
       ]);
 
       await localApi.startPageCreation({
         pages,
         target_admin_uid: adminUid,
         threads: maxThreads,
-        delay_min: delayMin,
-        delay_max: delayMax,
+        delay_min: delayMinNum,
+        delay_max: delayMaxNum,
         repeat_count: repeatCount,
         country_code: countryCode,
       });
@@ -1480,32 +1543,66 @@ export default function PageCreatorRunnerPage() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div className="flex items-center justify-between bg-[#0b111a] border border-[#223147] rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition shadow-inner">
+                <div
+                  className={`flex items-center justify-between rounded-xl px-3.5 py-2 transition shadow-inner ${
+                    isDelayMinInvalid || isDelayOrderInvalid
+                      ? "bg-rose-950/20 border border-rose-500/80 focus-within:border-rose-400 focus-within:ring-1 focus-within:ring-rose-500/30"
+                      : "bg-[#0b111a] border border-[#223147] focus-within:border-blue-500"
+                  }`}
+                >
                   <span className="text-xs text-gray-400 font-medium shrink-0 mr-2">Min:</span>
                   <input
                     type="number"
                     min={1}
                     max={600}
-                    value={delayMin || ""}
-                    onChange={(e) => handleUpdateDelayMin(Number(e.target.value))}
-                    className="w-full bg-transparent text-center font-mono text-xs font-bold text-white focus:outline-none"
+                    value={delayMin}
+                    onChange={(e) => handleDelayMinChange(e.target.value)}
+                    onBlur={handleDelayMinBlur}
+                    placeholder="120"
+                    className={`w-full bg-transparent text-center font-mono text-xs font-bold focus:outline-none ${
+                      isDelayMinInvalid || isDelayOrderInvalid ? "text-rose-300" : "text-white"
+                    }`}
                   />
                   <span className="text-xs text-gray-400 font-medium ml-2 shrink-0">giây</span>
                 </div>
 
-                <div className="flex items-center justify-between bg-[#0b111a] border border-[#223147] rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition shadow-inner">
+                <div
+                  className={`flex items-center justify-between rounded-xl px-3.5 py-2 transition shadow-inner ${
+                    isDelayMaxInvalid || isDelayOrderInvalid
+                      ? "bg-rose-950/20 border border-rose-500/80 focus-within:border-rose-400 focus-within:ring-1 focus-within:ring-rose-500/30"
+                      : "bg-[#0b111a] border border-[#223147] focus-within:border-blue-500"
+                  }`}
+                >
                   <span className="text-xs text-gray-400 font-medium shrink-0 mr-2">Max:</span>
                   <input
                     type="number"
                     min={1}
                     max={1200}
-                    value={delayMax || ""}
-                    onChange={(e) => handleUpdateDelayMax(Number(e.target.value))}
-                    className="w-full bg-transparent text-center font-mono text-xs font-bold text-white focus:outline-none"
+                    value={delayMax}
+                    onChange={(e) => handleDelayMaxChange(e.target.value)}
+                    onBlur={handleDelayMaxBlur}
+                    placeholder="240"
+                    className={`w-full bg-transparent text-center font-mono text-xs font-bold focus:outline-none ${
+                      isDelayMaxInvalid || isDelayOrderInvalid ? "text-rose-300" : "text-white"
+                    }`}
                   />
                   <span className="text-xs text-gray-400 font-medium ml-2 shrink-0">giây</span>
                 </div>
               </div>
+
+              {delayOverallError && (
+                <div className="flex items-center gap-1.5 text-[11px] text-rose-400 font-medium px-1 pt-0.5 animate-fadeIn">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                  <span>{delayOverallError}</span>
+                </div>
+              )}
+
+              {!delayOverallError && delayWarning && (
+                <div className="flex items-center gap-1.5 text-[11px] text-amber-400 font-medium px-1 pt-0.5 animate-fadeIn">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                  <span>{delayWarning}</span>
+                </div>
+              )}
             </div>
 
             {/* Row 4: Grid 2 cols - Mã Quốc Gia & Cấu hình Gemini AI */}
@@ -1878,7 +1975,9 @@ export default function PageCreatorRunnerPage() {
                   background: "linear-gradient(90deg, #002E69 0%, #1B8DFD 100%)",
                   boxShadow: "0px 0px 25px rgba(27, 141, 253, 0.45)",
                 }}
-                className="h-[36px] w-[154px] rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98]"
+                className={`h-[36px] w-[154px] rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98] ${
+                  delayOverallError ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+                }`}
               >
                 <svg className="w-4 h-4 text-white shrink-0" viewBox="0 0 15 15" fill="none">
                   <path
