@@ -1054,6 +1054,44 @@ export default function PageCreatorRunnerPage() {
           } catch (e) {}
         }}
         onStopAll={handleStopTask}
+        onRetryFailed={(failedTasks) => {
+          // 1. Tái tạo danh sách dòng trong textarea từ các page lỗi
+          const lines = failedTasks.map((t) => {
+            const parts = [t.page_name];
+            if (t.phone) parts.push(t.phone);
+            else if (t.email || t.address) parts.push("");
+            if (t.email) parts.push(t.email);
+            else if (t.address) parts.push("");
+            if (t.address) parts.push(t.address);
+            return parts.join(" | ");
+          });
+          const rebuiltText = lines.join("\n");
+          setPageNamesText(rebuiltText);
+          try {
+            localStorage.setItem("pageforge_creator_page_names", rebuiltText);
+          } catch (e) {}
+
+          // 2. Tự động loại bỏ các nick bị die hoặc checkpoint khỏi danh sách được chọn
+          const healthyAccs = accounts.filter((a) => {
+            const s = String(a.status || "live").toLowerCase();
+            return s !== "die" && s !== "dead" && s !== "checkpoint";
+          });
+          if (healthyAccs.length > 0) {
+            const healthyUids = healthyAccs.map((a) => a.uid);
+            setSelectedUids(healthyUids);
+            try {
+              localStorage.setItem("pageforge_creator_selected_uids", JSON.stringify(healthyUids));
+            } catch (e) {}
+          }
+
+          // 3. Chuyển về màn hình setup
+          setViewMode("setup");
+          try {
+            localStorage.setItem("pageforge_creator_view_mode", "setup");
+            sessionStorage.removeItem("pageforge_creator_task_list");
+            sessionStorage.removeItem("pageforge_creator_start_time");
+          } catch (e) {}
+        }}
       />
     );
   }

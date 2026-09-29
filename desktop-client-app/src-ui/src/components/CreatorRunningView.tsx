@@ -21,6 +21,20 @@ import {
   XCircle,
   Info,
   Sparkles,
+  Download,
+  Copy,
+  Check,
+  Search,
+  Filter,
+  Volume2,
+  VolumeX,
+  Bell,
+  FileSpreadsheet,
+  AlertCircle,
+  HelpCircle,
+  Eye,
+  X,
+  ChevronRight,
 } from "lucide-react";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 
@@ -37,6 +51,7 @@ export interface RunningTaskItem {
   subStage?: string;
   percent?: number;
   threadIdx?: number;
+  errorMessage?: string;
 }
 
 interface Props {
@@ -46,6 +61,7 @@ interface Props {
   startTime?: number;
   onBackToSetup: () => void;
   onStopAll: () => Promise<void>;
+  onRetryFailed?: (failedTasks: RunningTaskItem[]) => void;
 }
 
 export default function CreatorRunningView({
@@ -55,6 +71,7 @@ export default function CreatorRunningView({
   startTime,
   onBackToSetup,
   onStopAll,
+  onRetryFailed,
 }: Props) {
   const { logs, connected, clearLogs } = useLocalSSE(true);
   const [isPaused, setIsPaused] = useState(false);
@@ -66,6 +83,15 @@ export default function CreatorRunningView({
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const lastProcessedLogIndexRef = useRef(0);
   const [autoScroll, setAutoScroll] = useState(true);
+
+  // States for Product-grade optimizations: Timer, Filters, Search, Export, Modals, Audio
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [selectedErrorTask, setSelectedErrorTask] = useState<RunningTaskItem | null>(null);
+  const [tableFilter, setTableFilter] = useState<"all" | "running" | "completed" | "failed" | "pending">("all");
+  const [tableSearch, setTableSearch] = useState("");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const hasPlayedFinishedSoundRef = useRef(false);
 
   // Map UID to account details for quick lookup
   const accountMap = useMemo(() => {
@@ -335,6 +361,7 @@ export default function CreatorRunningView({
                 step: msg,
                 subStage: "Lỗi thực thi",
                 percent: 100,
+                errorMessage: extra.error || extra.reason || msg,
               };
             } else if (!isStoppedRef.current) {
               // Priority 2: Fallback text message parsing
@@ -403,6 +430,7 @@ export default function CreatorRunningView({
                   step: msg,
                   subStage: "Lỗi thực thi",
                   percent: 100,
+                  errorMessage: msg,
                 };
               }
             }
@@ -552,6 +580,212 @@ export default function CreatorRunningView({
     }
   };
 
+  // ── 1. Live Timer & Estimated Time Remaining (ETR) ──
+  useEffect(() => {
+    if (isProcessEnded) return;
+    const timer = setInterval(() => {
+      if (mountTimeRef.current) {
+        setElapsedSeconds(Math.max(0, Math.floor((Date.now() - mountTimeRef.current) / 1000)));
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isProcessEnded]);
+
+  const formatDuration = (totalSec: number) => {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (h > 0) {
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  };
+
+  const etrDisplay = useMemo(() => {
+    const doneCount = successCount + failedCount;
+    if (isProcessEnded) return null;
+    if (doneCount === 0 || elapsedSeconds < 5) return "Đang tính...";
+    const timePerTask = elapsedSeconds / doneCount;
+    const remainingTasks = totalCount - doneCount;
+    if (remainingTasks <= 0) return "Sắp hoàn tất";
+    const effectiveThreads = Math.max(1, activeThreads.length || maxThreads);
+    const remainingSec = Math.round((remainingTasks * timePerTask) / effectiveThreads);
+    return `~${formatDuration(remainingSec)}`;
+  }, [successCount, failedCount, totalCount, elapsedSeconds, isProcessEnded, activeThreads.length, maxThreads]);
+
+  // ── 2. Sound Chime & Desktop Web Notification ──
+  const playSuccessChime = () => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6 arpeggio
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+        gain.gain.setValueAtTime(0.12, now + idx * 0.1);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.1);
+        osc.stop(now + idx * 0.1 + 0.4);
+      });
+    } catch (e) {}
+  };
+
+  const triggerFinishedNotification = (success: number, total: number, failed: number) => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+      new Notification("PageForge - Hoàn tất tạo Fanpage!", {
+        body: `Đã hoàn tất ${total} Fanpage (${success} thành công, ${failed} lỗi).`,
+        icon: "/favicon.ico",
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (isProcessEnded && !hasPlayedFinishedSoundRef.current && hasStarted) {
+      hasPlayedFinishedSoundRef.current = true;
+      playSuccessChime();
+      triggerFinishedNotification(successCount, totalCount, failedCount);
+    }
+  }, [isProcessEnded, hasStarted, successCount, totalCount, failedCount]);
+
+  // Request notification permission on first mount if available
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+  }, []);
+
+  // ── 3. Toast Message Helper ──
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 3500);
+  };
+
+  // ── 4. Export CSV (UTF-8 BOM for Excel) ──
+  const handleExportCSV = () => {
+    const headers = [
+      "STT",
+      "Tên Fanpage",
+      "Trạng Thái",
+      "Link Fanpage",
+      "UID Nick Tạo",
+      "Tên Nick Facebook",
+      "Proxy",
+      "Vòng Lặp",
+      "Số Điện Thoại",
+      "Email",
+      "Địa Chỉ",
+      "Chi Tiết / Lỗi",
+    ];
+
+    const escapeCSV = (val?: string | number) => {
+      if (val === undefined || val === null) return '""';
+      const str = String(val).replace(/"/g, '""');
+      return `"${str}"`;
+    };
+
+    const rows = taskList.map((item, idx) => {
+      const acc = accountMap.get(item.uid);
+      const statusText =
+        item.status === "completed"
+          ? "Thành công"
+          : item.status === "failed"
+          ? "Thất bại"
+          : item.status === "running"
+          ? "Đang chạy"
+          : "Chờ chạy";
+
+      return [
+        idx + 1,
+        escapeCSV(item.page_name),
+        escapeCSV(statusText),
+        escapeCSV(item.page_url || ""),
+        escapeCSV(item.uid),
+        escapeCSV(acc?.profile_name || `Nick ${item.uid.slice(-4)}`),
+        escapeCSV(acc?.proxy || "Direct IP"),
+        escapeCSV(`Vòng ${item.loop_round || 1}`),
+        escapeCSV(item.phone || ""),
+        escapeCSV(item.email || ""),
+        escapeCSV(item.address || ""),
+        escapeCSV(item.errorMessage || item.step || ""),
+      ].join(",");
+    });
+
+    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const now = new Date();
+    const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+    link.href = url;
+    link.setAttribute("download", `Ket_qua_tao_page_${timestamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showToast("Đã tải xuống file CSV kết quả!");
+  };
+
+  // ── 5. Copy All Success URLs ──
+  const handleCopySuccessUrls = async () => {
+    const urls = taskList
+      .filter((t) => t.status === "completed" && t.page_url && !t.page_url.includes("pages/creation"))
+      .map((t) => (t.page_url?.startsWith("http") ? t.page_url : `https://${t.page_url}`));
+
+    if (urls.length === 0) {
+      alert("Chưa có Fanpage nào tạo thành công có URL để sao chép.");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(urls.join("\n"));
+      showToast(`Đã sao chép ${urls.length} link Fanpage vào bộ nhớ tạm!`);
+    } catch (e) {
+      alert("Lỗi khi sao chép link vào clipboard.");
+    }
+  };
+
+  // ── 6. 1-Click Retry Failed Tasks ──
+  const handleRetryFailedPages = () => {
+    const failedTasks = taskList.filter((t) => t.status === "failed");
+    if (failedTasks.length === 0) {
+      alert("Không có tác vụ nào bị lỗi để chạy lại.");
+      return;
+    }
+    if (onRetryFailed) {
+      onRetryFailed(failedTasks);
+    } else {
+      onBackToSetup();
+    }
+  };
+
+  // ── 7. Filter & Search Tasks Table ──
+  const filteredTaskList = useMemo(() => {
+    return taskList.filter((item) => {
+      if (tableFilter !== "all" && item.status !== tableFilter) return false;
+      if (tableSearch.trim()) {
+        const q = tableSearch.toLowerCase().trim();
+        const matchName = item.page_name.toLowerCase().includes(q);
+        const matchUid = item.uid.toLowerCase().includes(q);
+        const matchUrl = (item.page_url || "").toLowerCase().includes(q);
+        return matchName || matchUid || matchUrl;
+      }
+      return true;
+    });
+  }, [taskList, tableFilter, tableSearch]);
+
   // Format terminal log message with syntax highlighting
   const renderLogMessage = (log: LogMessage) => {
     const text = log.message;
@@ -622,20 +856,90 @@ export default function CreatorRunningView({
                 : "Tất cả tác vụ đã hoàn tất. Bấm Quay lại để bắt đầu một batch mới."
               : "Quá trình tạo Fanpage đang diễn ra, vui lòng không đóng cửa sổ để tránh ngắt quãng luồng xử lý."}
           </p>
+
+          {/* Live Timer, ETR, and Audio Alert Toggle */}
+          <div className="flex items-center gap-2 mt-2.5 pl-9 flex-wrap text-xs">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
+              <Clock className="w-3.5 h-3.5 text-sky-400" />
+              <span>{isProcessEnded ? "Tổng thời gian:" : "Thời gian chạy:"}</span>
+              <span className="font-bold text-white">{formatDuration(elapsedSeconds)}</span>
+            </div>
+
+            {!isProcessEnded && etrDisplay && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>Dự kiến còn:</span>
+                <span className="font-bold text-amber-300">{etrDisplay}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                soundEnabled
+                  ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
+                  : "bg-[#111620] border-[#1b2333] text-gray-500 hover:bg-[#18202d]"
+              }`}
+              title={soundEnabled ? "Tắt chuông báo khi hoàn tất" : "Bật chuông báo khi hoàn tất"}
+            >
+              {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-sky-400" /> : <VolumeX className="w-3.5 h-3.5 text-gray-500" />}
+              <span>{soundEnabled ? "Âm báo: BẬT" : "Âm báo: TẮT"}</span>
+            </button>
+          </div>
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-3">
-          {isProcessEnded ? (
-            /* Tiến trình đã kết thúc — chỉ hiện nút Quay lại Setup nổi bật */
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {/* Nút Xuất CSV */}
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#0e241b] border border-[#1b5e3d] hover:bg-[#133827] text-emerald-300 shadow-sm cursor-pointer"
+            title="Tải xuống toàn bộ kết quả dạng file CSV"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Xuất CSV</span>
+          </button>
+
+          {/* Nút Sao chép Link */}
+          {successCount > 0 && (
             <button
               type="button"
-              onClick={onBackToSetup}
-              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF] shadow-sm"
+              onClick={handleCopySuccessUrls}
+              className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF] shadow-sm cursor-pointer"
+              title="Sao chép toàn bộ link Fanpage tạo thành công vào Clipboard"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Quay lại Setup</span>
+              <Copy className="w-3.5 h-3.5 text-sky-400" />
+              <span>Copy Link ({successCount})</span>
             </button>
+          )}
+
+          {isProcessEnded ? (
+            <>
+              {/* Nút Chạy lại Page lỗi */}
+              {failedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRetryFailedPages}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#3B1A1E] border border-[#78262E] hover:bg-[#4E2228] text-rose-300 shadow-sm cursor-pointer"
+                  title="Đưa danh sách các page lỗi về màn hình Setup để chạy lại"
+                >
+                  <RotateCw className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Chạy lại {failedCount} page lỗi</span>
+                </button>
+              )}
+
+              {/* Nút Quay lại Setup */}
+              <button
+                type="button"
+                onClick={onBackToSetup}
+                className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] text-white shadow-sm cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Quay lại Setup</span>
+              </button>
+            </>
           ) : (
             <>
               {/* Pause / Resume Button */}
@@ -643,7 +947,7 @@ export default function CreatorRunningView({
                 type="button"
                 disabled={pausing}
                 onClick={handleTogglePause}
-                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer ${
                   isPaused
                     ? "bg-[#2D2108] border border-[#785412] hover:bg-[#3D2C0B] text-amber-300 animate-pulse"
                     : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF]"
@@ -652,7 +956,7 @@ export default function CreatorRunningView({
                 {isPaused ? (
                   <>
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Tiếp tục chạy</span>
+                    <span>Tiếp tục</span>
                   </>
                 ) : (
                   <>
@@ -667,7 +971,7 @@ export default function CreatorRunningView({
                 type="button"
                 disabled={stopping}
                 onClick={() => setShowStopConfirm(true)}
-                className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95 cursor-pointer"
               >
                 <Power className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>{stopping ? "Đang dừng..." : "Dừng khẩn cấp"}</span>
@@ -679,21 +983,44 @@ export default function CreatorRunningView({
 
       {/* ── Banner kết thúc ── */}
       {isProcessEnded && (
-        <div className={`flex items-center gap-3 rounded-xl px-4 py-3 border text-sm font-medium ${
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl px-4 py-3 border text-sm font-medium ${
           isStopped
             ? "bg-rose-950/30 border-rose-700/40 text-rose-300"
             : "bg-emerald-950/30 border-emerald-700/40 text-emerald-300"
         }`}>
-          {isStopped ? (
-            <XCircle className="w-4 h-4 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          )}
-          <span>
-            {isStopped
-              ? `Đã dừng khẩn cấp — ${successCount}/${totalCount} Page hoàn tất, ${failedCount} lỗi.`
-              : `Hoàn tất tất cả ${totalCount} Page — ${successCount} thành công, ${failedCount} thất bại.`}
-          </span>
+          <div className="flex items-center gap-3">
+            {isStopped ? (
+              <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            )}
+            <span>
+              {isStopped
+                ? `Đã dừng khẩn cấp — ${successCount}/${totalCount} Page hoàn tất, ${failedCount} lỗi.`
+                : `Hoàn tất tất cả ${totalCount} Page — ${successCount} thành công, ${failedCount} thất bại.`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#112a1f] border border-[#1b5e3d] hover:bg-[#183d2c] text-emerald-300 transition flex items-center gap-1"
+            >
+              <FileSpreadsheet className="w-3 h-3" />
+              <span>Tải file CSV</span>
+            </button>
+            {failedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleRetryFailedPages}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#361519] border border-[#78262E] hover:bg-[#481c22] text-rose-300 transition flex items-center gap-1"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>Chạy lại {failedCount} page lỗi</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -773,17 +1100,96 @@ export default function CreatorRunningView({
           </div>
           {/* Panel 1: Danh sách luồng khởi tạo */}
           <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl overflow-hidden shadow-xl">
-            {/* Header */}
-            <div className="p-4 border-b border-[#1b273a] flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="text-base">🪟</span>
-                <h2 className="text-sm font-bold text-white tracking-wide">
-                  Danh sách luồng khởi tạo
-                </h2>
+            {/* Header with Title and Search/Filters */}
+            <div className="p-4 border-b border-[#1b273a] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-base">🪟</span>
+                  <h2 className="text-sm font-bold text-white tracking-wide">
+                    Danh sách luồng khởi tạo
+                  </h2>
+                </div>
+
+                {/* Quick Search */}
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={tableSearch}
+                    onChange={(e) => setTableSearch(e.target.value)}
+                    placeholder="Tìm tên Page hoặc UID..."
+                    className="w-full bg-[#080d14] border border-[#1b273a] focus:border-sky-500 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-gray-500 outline-none transition"
+                  />
+                  {tableSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setTableSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <span className="bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF] text-xs font-medium px-3 py-0.5 rounded-full">
-                Tổng: {totalCount} Fanpage
-              </span>
+
+              {/* Status Filter Tabs */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("all")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "all"
+                      ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Tất cả ({totalCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("running")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "running"
+                      ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Đang chạy ({runningThreadsCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("completed")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "completed"
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Đã chạy ({successCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("failed")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "failed"
+                      ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Chạy lỗi ({failedCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("pending")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "pending"
+                      ? "bg-slate-700/40 text-slate-200 border border-slate-600"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Chờ chạy ({queuedCount})
+                </button>
+              </div>
             </div>
 
             {/* Table */}
@@ -799,101 +1205,122 @@ export default function CreatorRunningView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#162030]">
-                  {taskList.map((item, idx) => {
-                    const acc = accountMap.get(item.uid);
-                    const name = acc?.profile_name || `Nick FB (${item.uid.slice(-4)})`;
-                    const initial = name.charAt(0).toUpperCase() || "F";
+                  {filteredTaskList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-gray-500 text-xs">
+                        {tableSearch
+                          ? `Không tìm thấy Fanpage nào khớp với từ khóa "${tableSearch}"`
+                          : "Không có tác vụ nào trong danh mục này."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredTaskList.map((item, idx) => {
+                      const acc = accountMap.get(item.uid);
+                      const name = acc?.profile_name || `Nick FB (${item.uid.slice(-4)})`;
+                      const initial = name.charAt(0).toUpperCase() || "F";
 
-                    return (
-                      <tr key={idx} className="hover:bg-[#121c2e]/60 transition-colors">
-                        {/* Account Cell */}
-                        <td className="py-2.5 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow">
-                              {initial}
+                      return (
+                        <tr key={idx} className="hover:bg-[#121c2e]/60 transition-colors">
+                          {/* Account Cell */}
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow">
+                                {initial}
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-semibold text-white truncate max-w-[130px]">
+                                  {name}
+                                </span>
+                                <span className="text-[10px] text-gray-500 font-mono">
+                                  UID: {item.uid}
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-semibold text-white truncate max-w-[130px]">
-                                {name}
+                          </td>
+
+                          {/* Loop Round Cell */}
+                          <td className="py-2.5 px-3 text-center">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
+                              Vòng {item.loop_round || 1}
+                            </span>
+                          </td>
+
+                          {/* Page Name Cell */}
+                          <td className="py-2.5 px-4">
+                            <span
+                              className="font-medium text-gray-200 truncate block max-w-[160px]"
+                              title={item.page_name}
+                            >
+                              {item.page_name}
+                            </span>
+                          </td>
+
+                          {/* Status Badge */}
+                          <td className="py-2.5 px-4">
+                            {item.status === "running" && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 border border-sky-500/30 text-sky-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
+                                Đang chạy
                               </span>
-                              <span className="text-[10px] text-gray-500 font-mono">
-                                UID: {item.uid}
+                            )}
+                            {item.status === "completed" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                                ✓ Đã chạy
                               </span>
-                            </div>
-                          </div>
-                        </td>
+                            )}
+                            {item.status === "failed" && (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
+                                  ! Chạy lỗi
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedErrorTask(item)}
+                                  className="inline-flex items-center gap-0.5 text-[10px] text-rose-300 hover:text-white underline hover:no-underline font-medium cursor-pointer"
+                                  title="Xem chi tiết nguyên nhân lỗi"
+                                >
+                                  <HelpCircle className="w-3 h-3" />
+                                  <span>Chi tiết</span>
+                                </button>
+                              </div>
+                            )}
+                            {item.status === "pending" && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+                                Chờ chạy
+                              </span>
+                            )}
+                          </td>
 
-                        {/* Loop Round Cell */}
-                        <td className="py-2.5 px-3 text-center">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
-                            Vòng {item.loop_round || 1}
-                          </span>
-                        </td>
+                          {/* Action Cell */}
+                          <td className="py-2.5 px-4 text-center">
+                            {(() => {
+                              const validUrl =
+                                item.page_url && !item.page_url.includes("pages/creation")
+                                  ? item.page_url.startsWith("http")
+                                    ? item.page_url
+                                    : `https://${item.page_url}`
+                                  : null;
 
-                        {/* Page Name Cell */}
-                        <td className="py-2.5 px-4">
-                          <span
-                            className="font-medium text-gray-200 truncate block max-w-[160px]"
-                            title={item.page_name}
-                          >
-                            {item.page_name}
-                          </span>
-                        </td>
-
-                        {/* Status Badge */}
-                        <td className="py-2.5 px-4">
-                          {item.status === "running" && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 border border-sky-500/30 text-sky-400">
-                              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
-                              Đang chạy
-                            </span>
-                          )}
-                          {item.status === "completed" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                              ✓ Đã chạy
-                            </span>
-                          )}
-                          {item.status === "failed" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
-                              ! Chạy lỗi
-                            </span>
-                          )}
-                          {item.status === "pending" && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400">
-                              <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
-                              Chờ chạy
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Action Cell */}
-                        <td className="py-2.5 px-4 text-center">
-                          {(() => {
-                            const validUrl =
-                              item.page_url && !item.page_url.includes("pages/creation")
-                                ? item.page_url.startsWith("http")
-                                  ? item.page_url
-                                  : `https://${item.page_url}`
-                                : null;
-
-                            return validUrl ? (
-                              <a
-                                href={validUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
-                                title={`Mở Fanpage: ${validUrl}`}
-                              >
-                                <span>↗ Mở</span>
-                              </a>
-                            ) : (
-                              <span className="text-gray-600 text-xs">-</span>
-                            );
-                          })()}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                              return validUrl ? (
+                                <a
+                                  href={validUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
+                                  title={`Mở Fanpage: ${validUrl}`}
+                                >
+                                  <span>↗ Mở</span>
+                                </a>
+                              ) : (
+                                <span className="text-gray-600 text-xs">-</span>
+                              );
+                            })()}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1080,6 +1507,72 @@ export default function CreatorRunningView({
           </div>
         </div>
       </div>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-[#091a13] border border-emerald-500/50 text-emerald-200 text-xs font-semibold shadow-2xl backdrop-blur-md animate-fade-in">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Error Detail Modal */}
+      {selectedErrorTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+          <div className="bg-[#101826] border border-[#203047] rounded-2xl max-w-lg w-full flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[#203047] flex items-center justify-between">
+              <div className="flex items-center gap-2 text-rose-400 font-bold text-sm">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Chi tiết lỗi tạo Fanpage</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedErrorTask(null)}
+                className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#1a2638] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs text-gray-300">
+              <div className="grid grid-cols-2 gap-3 bg-[#0a101b] p-3 rounded-xl border border-[#1b273a]">
+                <div>
+                  <span className="text-gray-500 block text-[10px]">TÊN FANPAGE</span>
+                  <span className="font-bold text-white text-sm">{selectedErrorTask.page_name}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block text-[10px]">NICK PHỤ TRÁCH</span>
+                  <span className="font-mono text-sky-400 font-semibold">UID: {selectedErrorTask.uid}</span>
+                </div>
+              </div>
+
+              <div>
+                <span className="text-gray-400 block text-[11px] mb-1 font-semibold">NGUYÊN NHÂN LỖI / NHẬT KÝ THỰC THI:</span>
+                <div className="p-3 bg-rose-950/30 border border-rose-800/40 rounded-xl text-rose-300 font-mono text-[11px] leading-relaxed break-words max-h-48 overflow-y-auto">
+                  {selectedErrorTask.errorMessage || selectedErrorTask.step || "Không có thông tin chi tiết về lỗi từ Engine."}
+                </div>
+              </div>
+
+              <div className="p-3 bg-amber-950/20 border border-amber-800/30 rounded-xl text-amber-300 text-[11px] flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                <span>
+                  <strong>Gợi ý khắc phục:</strong> Kiểm tra lại proxy của nick, trạng thái live của tài khoản hoặc giới hạn tạo Page của Facebook trước khi chạy lại.
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-[#203047] flex justify-end gap-2 bg-[#0d1420]">
+              <button
+                type="button"
+                onClick={() => setSelectedErrorTask(null)}
+                className="px-4 py-2 rounded-xl bg-[#1c293d] hover:bg-[#253752] text-xs font-bold text-white transition"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirm Emergency Stop Dialog */}
       <ConfirmDialog

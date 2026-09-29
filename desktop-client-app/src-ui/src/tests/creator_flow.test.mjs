@@ -287,6 +287,7 @@ function processSSELog(prevTasks, isStopped, logItem) {
       step: msg,
       subStage: "Lỗi thực thi",
       percent: 100,
+      errorMessage: extra.error || extra.reason || msg,
     };
   }
 
@@ -857,3 +858,267 @@ describe("9. Batch Lifecycle & Stats Calculation Suite", () => {
     assert.equal(stats.isProcessEnded, true);
   });
 });
+
+// ── 10. Product Optimization: CSV Export & Copy URLs Suite ──
+function generateCSV(taskList, accountMap = new Map()) {
+  const headers = [
+    "STT",
+    "Tên Fanpage",
+    "Trạng Thái",
+    "Link Fanpage",
+    "UID Nick Tạo",
+    "Tên Nick Facebook",
+    "Proxy",
+    "Vòng Lặp",
+    "Số Điện Thoại",
+    "Email",
+    "Địa Chỉ",
+    "Chi Tiết / Lỗi",
+  ];
+
+  const escapeCSV = (val) => {
+    if (val === undefined || val === null) return '""';
+    const str = String(val).replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  const rows = taskList.map((item, idx) => {
+    const acc = accountMap.get(item.uid);
+    const statusText =
+      item.status === "completed"
+        ? "Thành công"
+        : item.status === "failed"
+        ? "Thất bại"
+        : item.status === "running"
+        ? "Đang chạy"
+        : "Chờ chạy";
+
+    return [
+      idx + 1,
+      escapeCSV(item.page_name),
+      escapeCSV(statusText),
+      escapeCSV(item.page_url || ""),
+      escapeCSV(item.uid),
+      escapeCSV(acc?.profile_name || `Nick ${item.uid.slice(-4)}`),
+      escapeCSV(acc?.proxy || "Direct IP"),
+      escapeCSV(`Vòng ${item.loop_round || 1}`),
+      escapeCSV(item.phone || ""),
+      escapeCSV(item.email || ""),
+      escapeCSV(item.address || ""),
+      escapeCSV(item.errorMessage || item.step || ""),
+    ].join(",");
+  });
+
+  return "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
+}
+
+function extractCopyUrls(taskList) {
+  return taskList
+    .filter((t) => t.status === "completed" && t.page_url && !t.page_url.includes("pages/creation"))
+    .map((t) => (t.page_url.startsWith("http") ? t.page_url : `https://${t.page_url}`));
+}
+
+describe("10. Product Optimization: CSV Export & Copy URLs Suite", () => {
+  it("Xuất file CSV chứa đúng BOM UTF-8 và escape ký tự đặc biệt (dấu phẩy, ngoặc kép)", () => {
+    const tasks = [
+      {
+        uid: "10001",
+        page_name: 'Shop "Thời Trang & Mỹ Phẩm", Cao Cấp',
+        status: "completed",
+        page_url: "https://facebook.com/shopthoitrang",
+        phone: "0987654321",
+        email: "shop@gmail.com",
+        address: "Hà Nội, Việt Nam",
+      },
+    ];
+    const accMap = new Map([["10001", { profile_name: "Nguyễn Văn A", proxy: "127.0.0.1:8080" }]]);
+
+    const csv = generateCSV(tasks, accMap);
+    // Kiểm tra BOM UTF-8 (\uFEFF)
+    assert.ok(csv.startsWith("\uFEFF"));
+    // Kiểm tra header
+    assert.ok(csv.includes("STT,Tên Fanpage,Trạng Thái,Link Fanpage"));
+    // Kiểm tra escape dấu ngoặc kép kép ("")
+    assert.ok(csv.includes('""Thời Trang & Mỹ Phẩm""'));
+    assert.ok(csv.includes("Nguyễn Văn A"));
+    assert.ok(csv.includes("127.0.0.1:8080"));
+    assert.ok(csv.includes("Thành công"));
+  });
+
+  it("Trích xuất chính xác danh sách Link Fanpage tạo thành công để sao chép", () => {
+    const tasks = [
+      { uid: "1001", page_name: "P1", status: "completed", page_url: "https://facebook.com/p1" },
+      { uid: "1002", page_name: "P2", status: "failed", page_url: undefined },
+      { uid: "1003", page_name: "P3", status: "completed", page_url: "facebook.com/p3" },
+      { uid: "1004", page_name: "P4", status: "completed", page_url: "https://facebook.com/pages/creation" }, // url tạm bị loại
+    ];
+
+    const urls = extractCopyUrls(tasks);
+    assert.equal(urls.length, 2);
+    assert.equal(urls[0], "https://facebook.com/p1");
+    assert.equal(urls[1], "https://facebook.com/p3"); // tự động thêm https://
+  });
+});
+
+// ── 11. Product Optimization: 1-Click Retry Failed Tasks Suite ──
+function buildRetryLines(failedTasks) {
+  return failedTasks.map((t) => {
+    const parts = [t.page_name];
+    if (t.phone) parts.push(t.phone);
+    else if (t.email || t.address) parts.push("");
+    if (t.email) parts.push(t.email);
+    else if (t.address) parts.push("");
+    if (t.address) parts.push(t.address);
+    return parts.join(" | ");
+  });
+}
+
+function filterHealthyAccounts(accounts) {
+  const healthy = accounts.filter((a) => {
+    const s = String(a.status || "live").toLowerCase();
+    return s !== "die" && s !== "dead" && s !== "checkpoint";
+  });
+  return healthy.length > 0 ? healthy.map((a) => a.uid) : accounts.map((a) => a.uid);
+}
+
+describe("11. Product Optimization: 1-Click Retry Failed Tasks Suite", () => {
+  it("Tái tạo đúng nội dung textarea dạng Pipe '|' từ danh sách page lỗi", () => {
+    const failedTasks = [
+      { page_name: "Quán Ăn Ngon", phone: "0901234567", email: "quan@gmail.com", address: "123 Cầu Giấy" },
+      { page_name: "Shop Hoa Tươi", phone: "0912345678" }, // không email, không địa chỉ
+    ];
+
+    const lines = buildRetryLines(failedTasks);
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], "Quán Ăn Ngon | 0901234567 | quan@gmail.com | 123 Cầu Giấy");
+    assert.equal(lines[1], "Shop Hoa Tươi | 0912345678");
+  });
+
+  it("Tự động loại bỏ các tài khoản Die hoặc Checkpoint khi chuẩn bị chạy lại", () => {
+    const accounts = [
+      { uid: "1001", status: "live" },
+      { uid: "1002", status: "checkpoint" },
+      { uid: "1003", status: "die" },
+      { uid: "1004", status: "live" },
+    ];
+
+    const healthyUids = filterHealthyAccounts(accounts);
+    assert.deepEqual(healthyUids, ["1001", "1004"]);
+  });
+});
+
+// ── 12. Product Optimization: Live Timer & ETR Computation Suite ──
+function formatDuration(totalSec) {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function computeETR(elapsedSec, successCount, failedCount, totalCount, activeThreadsCount, maxThreads) {
+  const doneCount = successCount + failedCount;
+  if (doneCount === 0 || elapsedSec < 5) return "Đang tính...";
+  const timePerTask = elapsedSec / doneCount;
+  const remainingTasks = totalCount - doneCount;
+  if (remainingTasks <= 0) return "Sắp hoàn tất";
+  const effectiveThreads = Math.max(1, activeThreadsCount || maxThreads);
+  const remainingSec = Math.round((remainingTasks * timePerTask) / effectiveThreads);
+  return `~${formatDuration(remainingSec)}`;
+}
+
+describe("12. Product Optimization: Live Timer & ETR Computation Suite", () => {
+  it("Định dạng chuẩn mm:ss khi thời gian dưới 1 giờ và hh:mm:ss khi trên 1 giờ", () => {
+    assert.equal(formatDuration(45), "00:45");
+    assert.equal(formatDuration(125), "02:05");
+    assert.equal(formatDuration(3665), "01:01:05");
+  });
+
+  it("Tính toán chính xác thời gian ước tính còn lại (ETR) dựa trên tốc độ và số luồng", () => {
+    // Đã chạy 120s, xong 4/10 page, chạy 2 luồng
+    // timePerTask = 120 / 4 = 30s. Còn lại 6 page.
+    // remainingSec = (6 * 30) / 2 = 90s (01:30)
+    const etr = computeETR(120, 3, 1, 10, 2, 2);
+    assert.equal(etr, "~01:30");
+  });
+
+  it("Báo 'Đang tính...' khi chưa có task nào hoàn thành", () => {
+    const etr = computeETR(10, 0, 0, 10, 2, 2);
+    assert.equal(etr, "Đang tính...");
+  });
+
+  it("Báo 'Sắp hoàn tất' khi tất cả các task đã hoàn thành", () => {
+    const etr = computeETR(150, 10, 0, 10, 2, 2);
+    assert.equal(etr, "Sắp hoàn tất");
+  });
+});
+
+// ── 13. Product Optimization: Table Filters & Search Suite ──
+function filterTasks(taskList, filter, search) {
+  return taskList.filter((item) => {
+    if (filter !== "all" && item.status !== filter) return false;
+    if (search && search.trim()) {
+      const q = search.toLowerCase().trim();
+      const matchName = item.page_name.toLowerCase().includes(q);
+      const matchUid = item.uid.toLowerCase().includes(q);
+      const matchUrl = (item.page_url || "").toLowerCase().includes(q);
+      return matchName || matchUid || matchUrl;
+    }
+    return true;
+  });
+}
+
+describe("13. Product Optimization: Table Filters & Search Suite", () => {
+  const sampleTasks = [
+    { uid: "1001", page_name: "Áo Thun Nam", status: "completed", page_url: "fb.com/aothun" },
+    { uid: "1002", page_name: "Váy Nữ Đẹp", status: "running" },
+    { uid: "1003", page_name: "Giày Thể Thao", status: "failed", errorMessage: "Checkpoint 282" },
+    { uid: "1001", page_name: "Túi Xách Da", status: "pending" },
+  ];
+
+  it("Lọc chính xác theo Tab trạng thái: completed, failed, running, pending", () => {
+    assert.equal(filterTasks(sampleTasks, "completed", "").length, 1);
+    assert.equal(filterTasks(sampleTasks, "failed", "")[0].page_name, "Giày Thể Thao");
+    assert.equal(filterTasks(sampleTasks, "running", "").length, 1);
+    assert.equal(filterTasks(sampleTasks, "pending", "").length, 1);
+    assert.equal(filterTasks(sampleTasks, "all", "").length, 4);
+  });
+
+  it("Tìm kiếm nhanh theo Tên Page", () => {
+    const results = filterTasks(sampleTasks, "all", "Váy");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].page_name, "Váy Nữ Đẹp");
+  });
+
+  it("Tìm kiếm nhanh theo UID tài khoản", () => {
+    const results = filterTasks(sampleTasks, "all", "1001");
+    assert.equal(results.length, 2);
+  });
+});
+
+// ── 14. Product Optimization: Error Message Capture & Diagnostics Suite ──
+describe("14. Product Optimization: Error Message Capture & Diagnostics Suite", () => {
+  it("Bắt và lưu trữ chính xác thông điệp lỗi từ sự kiện SSE action='failed'", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Shop A", status: "running", percent: 60 },
+    ];
+
+    const errorLog = {
+      uid: "10001",
+      message: "[10001] Tài khoản bị Checkpoint 282 khi đăng nhập Facebook",
+      extra: {
+        action: "failed",
+        page_name: "Shop A",
+        error: "Checkpoint 282",
+        reason: "Tài khoản bị khóa tạm thời",
+      },
+    };
+
+    const updated = processSSELog(tasks, false, errorLog);
+    assert.equal(updated[0].status, "failed");
+    assert.equal(updated[0].errorMessage, "Checkpoint 282");
+  });
+});
+
