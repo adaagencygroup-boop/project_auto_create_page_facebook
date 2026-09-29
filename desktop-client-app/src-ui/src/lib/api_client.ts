@@ -136,12 +136,16 @@ export const localApi = {
   getHwid: (): Promise<{ hwid: string }> =>
     fetch(`${LOCAL_ENGINE_BASE}/hwid`).then((r) => r.json()),
 
-  importAccounts: (accounts: Account[]) =>
+  importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accounts }),
-    }).then((r) => r.json()),
+      body: JSON.stringify({ accounts, check_status: checkStatus }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   getAccounts: (): Promise<Account[]> =>
     fetch(`${LOCAL_ENGINE_BASE}/accounts`).then(async (r) => {

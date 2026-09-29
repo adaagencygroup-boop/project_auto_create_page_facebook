@@ -56,6 +56,7 @@ class AccountImportItem(BaseModel):
 
 class ImportRequest(BaseModel):
     accounts: List[AccountImportItem]
+    check_status: bool = False
 
 
 class LoginRequest(BaseModel):
@@ -116,10 +117,43 @@ async def get_hwid_endpoint():
 
 # ── Import tài khoản ──
 
+async def _check_imported_account_statuses(uids: List[str]):
+    """Check only successfully imported UIDs after the import response is sent."""
+    from app.database.local_db import SessionLocal
+
+    db = SessionLocal()
+    semaphore = asyncio.Semaphore(2)
+    checked = 0
+    live = 0
+    try:
+        async def check(uid: str):
+            async with semaphore:
+                try:
+                    return uid, await asyncio.to_thread(check_profile_status, uid)
+                except Exception as exc:
+                    logger.warning(f"[{uid}] Profile status check failed: {exc}")
+                    return uid, "die"
+
+        for start in range(0, len(uids), 20):
+            batch = dict(await asyncio.gather(*(check(uid) for uid in uids[start:start + 20])))
+            AccountRepo.update_profile_statuses(db, batch)
+            checked += len(batch)
+            live += sum(status == "live" for status in batch.values())
+            broadcast("info", f"Đã kiểm tra Live/Die sau import: {checked}/{len(uids)} UID")
+
+        broadcast("success", f"Hoàn tất kiểm tra Live/Die sau import: {live} Live, {checked - live} Die")
+    except Exception as exc:
+        logger.exception(f"Import status check stopped: {exc}")
+        broadcast("error", f"Kiểm tra Live/Die sau import bị gián đoạn sau {checked}/{len(uids)} UID")
+    finally:
+        db.close()
+
+
 @router.post("/accounts/import")
-async def import_accounts(req: ImportRequest, db: Session = Depends(get_db)):
+async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa)."""
     imported = 0
+    imported_uids = []
     errors = []
 
     for item in req.accounts:
@@ -154,13 +188,18 @@ async def import_accounts(req: ImportRequest, db: Session = Depends(get_db)):
             }
             AccountRepo.upsert(db, data)
             imported += 1
+            imported_uids.append(item.uid)
 
         except Exception as e:
             logger.error(f"Import failed for UID {item.uid}: {e}")
             errors.append({"uid": item.uid, "error": str(e)})
 
     broadcast("success", f"✅ Đã import {imported} tài khoản đầy đủ trường vào database")
-    return {"imported": imported, "errors": errors}
+    unique_imported_uids = list(dict.fromkeys(imported_uids))
+    if req.check_status and unique_imported_uids:
+        background_tasks.add_task(_check_imported_account_statuses, unique_imported_uids)
+        broadcast("info", f"Đang kiểm tra Live/Die sau import cho {len(unique_imported_uids)} UID")
+    return {"imported": imported, "errors": errors, "checking": len(unique_imported_uids) if req.check_status else 0}
 
 
 @router.get("/accounts")

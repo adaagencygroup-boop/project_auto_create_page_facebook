@@ -10,7 +10,7 @@ import {
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onImport: (accounts: Account[]) => void | Promise<void>;
+  onImport: (accounts: Account[], checkAfterImport: boolean) => Promise<boolean>;
   existingAccounts?: Account[];
 }
 
@@ -186,8 +186,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
     if (!canImport) return;
     setIsImporting(true);
     try {
-      await onImport(accountsToImport);
-      onClose();
+      if (await onImport(accountsToImport, checkAfterImport)) onClose();
     } finally {
       setIsImporting(false);
     }

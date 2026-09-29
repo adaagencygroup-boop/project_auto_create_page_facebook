@@ -29,14 +29,21 @@ export default function AccountsPage() {
   useEffect(() => {
     const latestLog = logs[logs.length - 1];
     if (!latestLog) return;
-    if (latestLog.message.includes("Đăng nhập thành công") || latestLog.message.includes("Đăng nhập thất bại") || latestLog.message.includes("Đăng nhập lỗi (checkpoint)") || latestLog.message.includes("Hoàn tất đăng nhập") || latestLog.message.includes("Trình duyệt nick") || latestLog.message.includes("Không xác nhận được profile")) {
+    if (latestLog.message.includes("Đăng nhập thành công") || latestLog.message.includes("Đăng nhập thất bại") || latestLog.message.includes("Đăng nhập lỗi (checkpoint)") || latestLog.message.includes("Hoàn tất đăng nhập") || latestLog.message.includes("Trình duyệt nick") || latestLog.message.includes("Không xác nhận được profile") || latestLog.message.toLocaleLowerCase("vi-VN").includes("kiểm tra live/die sau import")) {
       fetchAccounts();
     }
   }, [logs.length]);
 
-  const handleImportBulk = async (newAccounts: Account[]) => {
-    try { await localApi.importAccounts(newAccounts); await fetchAccounts(); }
-    catch { alert("Lỗi khi lưu danh sách tài khoản vào Local DB"); }
+  const handleImportBulk = async (newAccounts: Account[], checkAfterImport: boolean) => {
+    try {
+      const result = await localApi.importAccounts(newAccounts, checkAfterImport);
+      await fetchAccounts();
+      if (result.errors?.length) alert(`Không thể import ${result.errors.length} tài khoản. Hãy kiểm tra dữ liệu và thử lại.`);
+      return result.imported > 0;
+    } catch (error) {
+      alert(`Lỗi khi lưu danh sách tài khoản vào Local DB: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
   };
   const handleOpenAddSingle = () => { setEditUid(null); setIsSingleModalOpen(true); };
   const handleOpenEdit = (uid: string) => { setEditUid(uid); setIsSingleModalOpen(true); };
@@ -91,7 +98,7 @@ export default function AccountsPage() {
   const metricCards = [
     { label: "Tổng tài khoản", value: accounts.length, icon: Users, color: "#B9C8E4", iconBg: "#283449" },
     { label: "Đang hoạt động", value: checked ? active : "--", icon: ShieldCheck, color: "#4EDEA3", iconBg: "#073F38" },
-    { label: "Checkpoint", value: checked ? dead : "--", icon: AlertTriangle, color: "#FFB4AB", iconBg: "#471D28" },
+    { label: "Die", value: checked ? dead : "--", icon: AlertTriangle, color: "#FFB4AB", iconBg: "#471D28" },
     { label: "Tỷ lệ khả dụng", value: availability, icon: Gauge, color: "#66CFFF", iconBg: "#143A54" },
   ];
 
