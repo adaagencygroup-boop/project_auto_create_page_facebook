@@ -101,11 +101,13 @@ export default function CreatorRunningView({
     return map;
   }, [accounts]);
 
-  // Initial task items state from pages or cached sessionStorage
+  // Initial task items state from pages or cached storage
   const [taskList, setTaskList] = useState<RunningTaskItem[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const cached = sessionStorage.getItem("pageforge_creator_task_list");
+        const cached =
+          localStorage.getItem("pageforge_creator_task_list") ||
+          sessionStorage.getItem("pageforge_creator_task_list");
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length === pages.length) {
@@ -180,11 +182,13 @@ export default function CreatorRunningView({
     isStoppedRef.current = isStopped;
   }, [isStopped]);
 
-  // Save taskList to sessionStorage whenever it changes
+  // Save taskList to storage whenever it changes
   useEffect(() => {
     if (typeof window !== "undefined") {
       try {
-        sessionStorage.setItem("pageforge_creator_task_list", JSON.stringify(taskList));
+        const serialized = JSON.stringify(taskList);
+        sessionStorage.setItem("pageforge_creator_task_list", serialized);
+        localStorage.setItem("pageforge_creator_task_list", serialized);
       } catch (e) {}
     }
   }, [taskList]);
@@ -701,12 +705,12 @@ export default function CreatorRunningView({
       const acc = accountMap.get(item.uid);
       const statusText =
         item.status === "completed"
-          ? "Thành công"
+          ? "Thành công (SUCCESS)"
           : item.status === "failed"
-          ? "Thất bại"
+          ? "Thất bại (FAILED)"
           : item.status === "running"
-          ? "Đang chạy"
-          : "Chờ chạy";
+          ? `Đang xử lý (${item.percent || 0}%)`
+          : "Đang chờ xử lý";
 
       return [
         idx + 1,
@@ -901,7 +905,11 @@ export default function CreatorRunningView({
             title="Tải xuống toàn bộ kết quả dạng file CSV"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Xuất CSV</span>
+            <span>
+              {isProcessEnded
+                ? "Xuất CSV"
+                : `Xuất CSV (${successCount + failedCount}/${totalCount})`}
+            </span>
           </button>
 
           {/* Nút Sao chép Link */}
@@ -1271,20 +1279,9 @@ export default function CreatorRunningView({
                               </span>
                             )}
                             {item.status === "failed" && (
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
-                                  ! Chạy lỗi
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedErrorTask(item)}
-                                  className="inline-flex items-center gap-0.5 text-[10px] text-rose-300 hover:text-white underline hover:no-underline font-medium cursor-pointer"
-                                  title="Xem chi tiết nguyên nhân lỗi"
-                                >
-                                  <HelpCircle className="w-3 h-3" />
-                                  <span>Chi tiết</span>
-                                </button>
-                              </div>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
+                                ! Chạy lỗi
+                              </span>
                             )}
                             {item.status === "pending" && (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400">
@@ -1304,19 +1301,35 @@ export default function CreatorRunningView({
                                     : `https://${item.page_url}`
                                   : null;
 
-                              return validUrl ? (
-                                <a
-                                  href={validUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
-                                  title={`Mở Fanpage: ${validUrl}`}
-                                >
-                                  <span>↗ Mở</span>
-                                </a>
-                              ) : (
-                                <span className="text-gray-600 text-xs">-</span>
-                              );
+                              if (item.status === "failed") {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedErrorTask(item)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold text-rose-300 hover:text-white bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 transition-colors cursor-pointer"
+                                    title="Xem chi tiết nguyên nhân lỗi"
+                                  >
+                                    <HelpCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                                    <span>Chi tiết</span>
+                                  </button>
+                                );
+                              }
+
+                              if (validUrl) {
+                                return (
+                                  <a
+                                    href={validUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
+                                    title={`Mở Fanpage: ${validUrl}`}
+                                  >
+                                    <span>↗ Mở</span>
+                                  </a>
+                                );
+                              }
+
+                              return <span className="text-gray-600 text-xs">-</span>;
                             })()}
                           </td>
                         </tr>

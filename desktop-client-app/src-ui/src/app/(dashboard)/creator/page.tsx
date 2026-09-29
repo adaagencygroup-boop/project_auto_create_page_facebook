@@ -33,6 +33,7 @@ import CreatorRunningView from "@/components/CreatorRunningView";
 import CustomSelect, { SelectOption } from "@/components/common/CustomSelect";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
+import { formatVietnamTime } from "@/lib/date-utils";
 
 const COUNTRY_LIST = [
   {
@@ -360,8 +361,41 @@ export default function PageCreatorRunnerPage() {
   const [checkingKey, setCheckingKey] = useState<boolean>(false);
   const [keyStatus, setKeyStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [running, setRunning] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<"setup" | "running">("setup");
-  const [launchedPages, setLaunchedPages] = useState<CreatePageItem[]>([]);
+  const [viewMode, setViewMode] = useState<"setup" | "running">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_view_mode");
+        if (saved === "running") return "running";
+      } catch (e) {}
+    }
+    return "setup";
+  });
+  const [launchedPages, setLaunchedPages] = useState<CreatePageItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_launched_pages");
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [recentCompletedRun, setRecentCompletedRun] = useState<{
+    pagesCount: number;
+    timestamp: number;
+  } | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Date.now() - parsed.timestamp < 24 * 3600 * 1000) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+    }
+    return null;
+  });
   const [taskStartTime, setTaskStartTime] = useState<number>(0);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
@@ -567,14 +601,20 @@ export default function PageCreatorRunnerPage() {
         }
       } else {
         setRunning(false);
+        if (taskStatus && taskStatus.pages && taskStatus.pages.length > 0) {
+          setLaunchedPages(taskStatus.pages);
+          try {
+            localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(taskStatus.pages));
+          } catch (e) {}
+        }
+        if (taskStatus && taskStatus.start_time) {
+          setTaskStartTime(taskStatus.start_time);
+        }
         const savedMode = localStorage.getItem("pageforge_creator_view_mode");
         if (savedMode === "running") {
-          // Engine đã dừng — giữ running view để hiện banner "đã kết thúc"
-          // nhưng KHÔNG reset viewMode về setup tự động (user tự bấm Quay lại)
+          // Engine đã dừng — giữ nguyên running view để hiện banner hoàn tất và xuất CSV
           setViewMode("running");
         }
-        // Xóa cờ view_mode khỏi localStorage để lần tải trang tiếp theo bắt đầu từ setup
-        try { localStorage.removeItem("pageforge_creator_view_mode"); } catch (e) {}
       }
     } catch (err) {
       console.error("Failed to load initial data:", err);
@@ -594,9 +634,6 @@ export default function PageCreatorRunnerPage() {
         const taskStatus = await localApi.getTaskStatus();
         if (taskStatus && taskStatus.running === false) {
           setRunning(false);
-          try {
-            localStorage.removeItem("pageforge_creator_view_mode");
-          } catch (e) {}
         }
       } catch (e) {
         // Bỏ qua lỗi tạm thời khi ngắt kết nối mạng
@@ -966,6 +1003,9 @@ export default function PageCreatorRunnerPage() {
 
     try {
       sessionStorage.removeItem("pageforge_creator_task_list");
+      localStorage.removeItem("pageforge_creator_task_list");
+      localStorage.removeItem("pageforge_creator_last_completed_batch");
+      setRecentCompletedRun(null);
       sessionStorage.setItem("pageforge_creator_start_time", String(now));
     } catch (e) {}
 
@@ -1015,9 +1055,6 @@ export default function PageCreatorRunnerPage() {
   const handleStopTask = async () => {
     setRunning(false);
     try {
-      localStorage.removeItem("pageforge_creator_view_mode");
-    } catch (e) {}
-    try {
       await localApi.stopPageCreation();
     } catch (e: any) {
       alert("Lỗi dừng tiến trình: " + (e.message || "Engine offline"));
@@ -1049,8 +1086,12 @@ export default function PageCreatorRunnerPage() {
           setViewMode("setup");
           try {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
-            sessionStorage.removeItem("pageforge_creator_task_list");
-            sessionStorage.removeItem("pageforge_creator_start_time");
+            const batchSummary = {
+              pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+              timestamp: Date.now(),
+            };
+            localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+            setRecentCompletedRun(batchSummary);
           } catch (e) {}
         }}
         onStopAll={handleStopTask}
@@ -1130,6 +1171,51 @@ export default function PageCreatorRunnerPage() {
           </button>
         </div>
       </div>
+
+      {/* ── Smart Banner: Đợt tạo gần nhất ── */}
+      {recentCompletedRun && (
+        <div className="w-full bg-[#101b2b] border border-[#1e3a66] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-sky-400" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-white">
+                Đợt tạo gần nhất ({recentCompletedRun.pagesCount} Page) đã hoàn tất lúc{" "}
+                <span className="text-sky-300 font-mono font-bold">
+                  {formatVietnamTime(new Date(recentCompletedRun.timestamp).toISOString(), false)}
+                </span>
+              </p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                Bạn có thể mở lại bảng kết quả chi tiết để kiểm tra hoặc xuất file CSV.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode("running")}
+              className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Xem lại kết quả & Xuất CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRecentCompletedRun(null);
+                try {
+                  localStorage.removeItem("pageforge_creator_last_completed_batch");
+                } catch (e) {}
+              }}
+              className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/10 transition cursor-pointer"
+              title="Đóng thông báo"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── Section 1: Facebook Accounts Selection Table ── */}
       <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm">

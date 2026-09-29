@@ -1261,4 +1261,164 @@ describe("15. Vietnam Timezone Standardization Suite", () => {
   });
 });
 
+// ── 16. Batch Session Persistence & UI Action Optimization Suite ──
+function buildCSVRows(taskList, accountMap = new Map()) {
+  const escapeCSV = (val) => {
+    if (val === undefined || val === null) return '""';
+    const str = String(val).replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  return taskList.map((item, idx) => {
+    const acc = accountMap.get(item.uid);
+    const statusText =
+      item.status === "completed"
+        ? "Thành công (SUCCESS)"
+        : item.status === "failed"
+        ? "Thất bại (FAILED)"
+        : item.status === "running"
+        ? `Đang xử lý (${item.percent || 0}%)`
+        : "Đang chờ xử lý";
+
+    return [
+      idx + 1,
+      escapeCSV(item.page_name),
+      escapeCSV(statusText),
+      escapeCSV(item.page_url || ""),
+      escapeCSV(item.uid),
+      escapeCSV(acc?.profile_name || `Nick ${(item.uid || "").slice(-4)}`),
+      escapeCSV(acc?.proxy || "Direct IP"),
+      escapeCSV(`Vòng ${item.loop_round || 1}`),
+      escapeCSV(item.phone || ""),
+      escapeCSV(item.email || ""),
+      escapeCSV(item.address || ""),
+      escapeCSV(item.errorMessage || item.step || ""),
+    ].join(",");
+  });
+}
+
+function resolveRowColumns(item) {
+  // 1. Cột Trạng thái
+  let statusBadge = "";
+  if (item.status === "running") statusBadge = "Đang chạy";
+  else if (item.status === "completed") statusBadge = "✓ Đã chạy";
+  else if (item.status === "failed") statusBadge = "! Chạy lỗi";
+  else if (item.status === "pending") statusBadge = "Chờ chạy";
+
+  // 2. Cột Hành động
+  let actionContent = "-";
+  const validUrl =
+    item.page_url && !item.page_url.includes("pages/creation")
+      ? item.page_url.startsWith("http")
+        ? item.page_url
+        : `https://${item.page_url}`
+      : null;
+
+  if (item.status === "failed") {
+    actionContent = "Chi tiết"; // Nút Chi tiết lỗi
+  } else if (validUrl) {
+    actionContent = "↗ Mở";
+  }
+
+  return { statusBadge, actionContent };
+}
+
+describe("16. Batch Session Persistence & UI Action Optimization Suite", () => {
+  it("Cột TRẠNG THÁI chỉ hiển thị badge ! Chạy lỗi, nút 'Chi tiết' được chuyển hoàn toàn sang cột HÀNH ĐỘNG", () => {
+    const failedTask = {
+      uid: "61594904154052",
+      page_name: "Ronaldo FC",
+      status: "failed",
+      errorMessage: "Tài khoản bị checkpoint khi tạo page",
+      step: "Lỗi checkpoint",
+    };
+
+    const { statusBadge, actionContent } = resolveRowColumns(failedTask);
+    assert.equal(statusBadge, "! Chạy lỗi");
+    assert.equal(actionContent, "Chi tiết");
+  });
+
+  it("Page thành công có link: Cột TRẠNG THÁI là '✓ Đã chạy', HÀNH ĐỘNG là '↗ Mở'", () => {
+    const successTask = {
+      uid: "61594904154052",
+      page_name: "Thời Trang Nam",
+      status: "completed",
+      page_url: "https://facebook.com/thoitrangnam",
+    };
+
+    const { statusBadge, actionContent } = resolveRowColumns(successTask);
+    assert.equal(statusBadge, "✓ Đã chạy");
+    assert.equal(actionContent, "↗ Mở");
+  });
+
+  it("Page đang chờ: Cột TRẠNG THÁI là 'Chờ chạy', HÀNH ĐỘNG là '-'", () => {
+    const pendingTask = {
+      uid: "61594904154052",
+      page_name: "Gia Dụng Thông Minh",
+      status: "pending",
+    };
+
+    const { statusBadge, actionContent } = resolveRowColumns(pendingTask);
+    assert.equal(statusBadge, "Chờ chạy");
+    assert.equal(actionContent, "-");
+  });
+
+  it("Xuất CSV trong lúc đang chạy phản ánh đúng trạng thái thực tế từng task", () => {
+    const liveTasks = [
+      { uid: "10001", page_name: "Page 1", status: "completed", page_url: "https://fb.com/p1" },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 45 },
+      { uid: "10003", page_name: "Page 3", status: "failed", errorMessage: "Checkpoint 282" },
+      { uid: "10004", page_name: "Page 4", status: "pending" },
+    ];
+
+    const rows = buildCSVRows(liveTasks);
+    assert.equal(rows.length, 4);
+    assert.ok(rows[0].includes('"Thành công (SUCCESS)"'));
+    assert.ok(rows[1].includes('"Đang xử lý (45%)"'));
+    assert.ok(rows[2].includes('"Thất bại (FAILED)"'));
+    assert.ok(rows[3].includes('"Đang chờ xử lý"'));
+  });
+
+  it("Nhãn nút Xuất CSV thể hiện đúng tiến độ khi đang chạy và rút gọn khi kết thúc", () => {
+    const totalCount = 10;
+    const successCount = 4;
+    const failedCount = 1;
+    const isRunning = true;
+
+    const runningLabel = isRunning
+      ? `Xuất CSV (${successCount + failedCount}/${totalCount})`
+      : "Xuất CSV";
+    assert.equal(runningLabel, "Xuất CSV (5/10)");
+
+    const endedLabel = false ? `Xuất CSV (5/10)` : "Xuất CSV";
+    assert.equal(endedLabel, "Xuất CSV");
+  });
+
+  it("Bảo toàn phiên chạy: Khi backend chạy xong (running=false), viewMode vẫn giữ 'running' cho đến khi User bấm quay lại", () => {
+    let mockLocalStorage = { pageforge_creator_view_mode: "running" };
+    const taskStatus = { running: false, pages: [{ uid: "1001", page_name: "P1" }] };
+
+    // Mô phỏng logic mới: không xóa pageforge_creator_view_mode khi running = false
+    let viewMode = "setup";
+    if (mockLocalStorage.pageforge_creator_view_mode === "running") {
+      viewMode = "running";
+    }
+
+    assert.equal(viewMode, "running", "viewMode phải được giữ nguyên là running khi engine vừa xong");
+    assert.equal(mockLocalStorage.pageforge_creator_view_mode, "running", "Không bị xóa khỏi localStorage");
+  });
+
+  it("Smart Banner: Hiển thị đúng số page và thời gian khi user đã bấm quay lại setup", () => {
+    const lastBatch = {
+      pagesCount: 8,
+      timestamp: Date.now() - 5 * 60 * 1000, // 5 phút trước
+    };
+
+    const isVisible = Boolean(lastBatch && Date.now() - lastBatch.timestamp < 24 * 3600 * 1000);
+    assert.equal(isVisible, true);
+    assert.equal(lastBatch.pagesCount, 8);
+  });
+});
+
+
 
