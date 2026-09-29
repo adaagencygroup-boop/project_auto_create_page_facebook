@@ -378,8 +378,16 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
 
         human_sleep(4.0, 6.0)
 
+        from app.local_api.routes import stop_task_requested
+        if stop_task_requested:
+            result["error"] = "Tiến trình đã dừng theo yêu cầu"
+            return result
+
         # ── Bước 3: Xử lý 2FA nếu cần ──
         if _is_2fa_required(driver):
+            if stop_task_requested:
+                result["error"] = "Tiến trình đã dừng theo yêu cầu"
+                return result
             if two_fa:
                 if not _handle_2fa(driver, two_fa):
                     result["error"] = "2FA authentication failed"
@@ -410,6 +418,8 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
         result["error"] = str(e)
     finally:
         if driver:
+            from app.automation.browser_manager import unregister_active_driver
+            unregister_active_driver(driver)
             try:
                 # Về trang chủ để sync session trước khi đóng
                 driver.get(FB_HOME)

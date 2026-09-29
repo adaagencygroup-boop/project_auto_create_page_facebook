@@ -61,6 +61,7 @@ export default function CreatorRunningView({
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
+  const lastProcessedLogIndexRef = useRef(0);
   const [autoScroll, setAutoScroll] = useState(true);
 
   // Map UID to account details for quick lookup
@@ -162,162 +163,210 @@ export default function CreatorRunningView({
 
   // Parse logs in realtime to update task statuses and active threads
   useEffect(() => {
-    if (logs.length === 0) return;
-    const latestLog = logs[logs.length - 1];
-    const msg = latestLog.message;
-    const extra = latestLog.extra || {};
-
-    // Check pause/resume broadcast messages
-    if (msg.includes("ĐÃ TẠM DỪNG TIẾN TRÌNH")) {
-      setIsPaused(true);
-    } else if (msg.includes("ĐÃ TIẾP TỤC CHẠY TIẾN TRÌNH")) {
-      setIsPaused(false);
+    if (logs.length === 0) {
+      lastProcessedLogIndexRef.current = 0;
+      return;
     }
 
-    // Check stop broadcast messages
-    if (
-      msg.includes("TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN") ||
-      msg.includes("Tiến trình đã dừng hoàn toàn") ||
-      msg.includes("ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP") ||
-      msg.includes("Hoàn tất tất cả tác vụ tạo Page")
-    ) {
-      setIsStopped(true);
+    // Reset index nếu mảng logs bị xóa/làm sạch
+    if (logs.length < lastProcessedLogIndexRef.current) {
+      lastProcessedLogIndexRef.current = 0;
     }
 
-    // Detect UID in log: from extra, uid field, or text regex [100084729182]
-    let matchedUid = extra.uid || latestLog.uid;
-    if (!matchedUid) {
-      const match = msg.match(/\[(\d{10,25})\]/);
-      if (match) matchedUid = match[1];
+    const unhandledLogs = logs.slice(lastProcessedLogIndexRef.current);
+    if (unhandledLogs.length === 0) return;
+    lastProcessedLogIndexRef.current = logs.length;
+
+    // Quét toàn bộ log mới để phát hiện trạng thái pause/stop
+    for (const logItem of unhandledLogs) {
+      const msg = logItem.message;
+      if (msg.includes("ĐÃ TẠM DỪNG TIẾN TRÌNH")) {
+        setIsPaused(true);
+      } else if (msg.includes("ĐÃ TIẾP TỤC CHẠY TIẾN TRÌNH")) {
+        setIsPaused(false);
+      }
+
+      if (
+        msg.includes("TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN") ||
+        msg.includes("Tiến trình đã dừng hoàn toàn") ||
+        msg.includes("ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP") ||
+        msg.includes("Hoàn tất tất cả tác vụ tạo Page")
+      ) {
+        setIsStopped(true);
+        isStoppedRef.current = true;
+      }
     }
 
-    if (matchedUid) {
-      setTaskList((prev) => {
-        let changed = false;
-        const next = prev.map((t) => {
-          if (t.uid !== matchedUid) return t;
+    // Cập nhật trạng thái từng task theo từng log một cách tuần tự (không bỏ sót log)
+    setTaskList((prev) => {
+      let currentList = [...prev];
+      let anyChanged = false;
 
-          // ⛔ Nếu tiến trình đã bị dừng khẩn cấp → không cho SSE ghi đè lại status
-          // (engine có thể vẫn đang gửi log cuối trước khi dừng hẳn)
-          if (isStoppedRef.current && t.status === "failed") return t;
+      for (const logItem of unhandledLogs) {
+        const msg = logItem.message;
+        const extra = logItem.extra || {};
 
-          // Priority 1: Structured extra actions from local engine
-          if (extra.action === "step") {
-            // Nếu đã stopped → không cập nhật step nữa
-            if (isStoppedRef.current) return t;
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: extra.step || t.step,
-              subStage: extra.subStage || t.subStage,
-              percent: extra.percent !== undefined ? extra.percent : t.percent,
-            };
-          }
-          if (extra.action === "completed") {
-            changed = true;
-            return {
-              ...t,
-              status: "completed" as const,
-              step: "Hoàn tất tạo Page thành công",
-              subStage: "Thành công",
-              percent: 100,
-              page_url: extra.page_url || t.page_url,
-            };
-          }
-          if (extra.action === "failed") {
-            changed = true;
-            return {
-              ...t,
-              status: "failed" as const,
-              step: msg,
-              subStage: "Lỗi thực thi",
-              percent: 100,
-            };
+        // Trích xuất UID
+        let matchedUid = extra.uid || logItem.uid;
+        if (!matchedUid) {
+          const match = msg.match(/\[(\d{10,25})\]/);
+          if (match) matchedUid = match[1];
+        }
+
+        // Trích xuất Page Name để tránh UID collision khi 1 nick tạo nhiều page
+        let matchedPageName = extra.page_name || extra.pageName;
+        if (!matchedPageName) {
+          const pMatch = msg.match(/(?:page|Page)[:\s]+'([^']+)'/);
+          if (pMatch) matchedPageName = pMatch[1];
+        }
+
+        if (matchedUid) {
+          // Tìm index của task cần cập nhật:
+          let targetIndex = -1;
+
+          // 1. Ưu tiên khớp chính xác cả UID và Tên Page
+          if (matchedPageName) {
+            targetIndex = currentList.findIndex(
+              (t) => t.uid === matchedUid && t.page_name === matchedPageName
+            );
           }
 
-          // Priority 2: Fallback text message parsing
-          // ⛔ Bỏ qua tất cả fallback parsing dạng "running" nếu tiến trình đã dừng
-          if (!isStoppedRef.current) {
-            if (msg.includes("Bắt đầu xử lý page:")) {
-              changed = true;
-              return {
-                ...t,
-                status: "running" as const,
-                step: "Bước 1/5: Khởi tạo dữ liệu & kết nối tài khoản",
-                subStage: "Khởi tạo môi trường",
-                percent: 15,
-              };
+          // 2. Nếu log không mang tên page: tìm page đang "running" của nick này
+          if (targetIndex === -1) {
+            targetIndex = currentList.findIndex(
+              (t) => t.uid === matchedUid && t.status === "running"
+            );
+          }
+
+          // 3. Nếu chưa có page nào running: tìm page "pending" đầu tiên của nick này
+          if (targetIndex === -1) {
+            targetIndex = currentList.findIndex(
+              (t) => t.uid === matchedUid && t.status === "pending"
+            );
+          }
+
+          if (targetIndex !== -1) {
+            const t = currentList[targetIndex];
+
+            // ⛔ Nếu tiến trình đã bị dừng khẩn cấp và task đã failed → không ghi đè lại
+            if (isStoppedRef.current && t.status === "failed") {
+              continue;
             }
-            if (msg.includes("Đang gọi Gemini AI") || msg.includes("Gemini AI")) {
-              changed = true;
-              return {
-                ...t,
-                status: "running" as const,
-                step: "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt",
-                subStage: "Sinh nội dung AI",
-                percent: 35,
-              };
-            }
-            if (msg.includes("bộ nhận diện thương hiệu AI") || msg.includes("Avatar Emblem")) {
-              changed = true;
-              return {
-                ...t,
-                status: "running" as const,
-                step: "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI",
-                subStage: "Media Branding AI",
-                percent: 55,
-              };
-            }
-            if (msg.includes("Tạo Page") || msg.includes("Mở Chrome") || msg.includes("trình duyệt")) {
-              changed = true;
-              return {
-                ...t,
-                status: "running" as const,
-                step: "Bước 4/5: Mở Chromium & Điền Form Page",
-                subStage: "Đang ghi đè Bio",
-                percent: 75,
-              };
-            }
-            if (msg.includes("cấp quyền Admin") || msg.includes("Phân quyền Admin")) {
-              changed = true;
-              return {
-                ...t,
-                status: "running" as const,
-                step: "Bước 5/5: Phân quyền Quản trị viên Full Control",
-                subStage: "Final Handshake",
-                percent: 90,
-              };
-            }
-            if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
-              changed = true;
-              const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s]+)/);
-              return {
-                ...t,
+
+            let updatedTask = { ...t };
+            let taskChanged = false;
+
+            // Priority 1: Structured extra actions from local engine
+            if (extra.action === "step") {
+              if (!isStoppedRef.current) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: extra.step || updatedTask.step,
+                  subStage: extra.subStage || updatedTask.subStage,
+                  percent: extra.percent !== undefined ? extra.percent : updatedTask.percent,
+                };
+              }
+            } else if (extra.action === "completed") {
+              taskChanged = true;
+              updatedTask = {
+                ...updatedTask,
                 status: "completed" as const,
                 step: "Hoàn tất tạo Page thành công",
                 subStage: "Thành công",
                 percent: 100,
-                page_url: urlMatch ? urlMatch[1] : t.page_url,
+                page_url: extra.page_url || updatedTask.page_url,
               };
-            }
-            if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || latestLog.type === "error") {
-              changed = true;
-              return {
-                ...t,
+            } else if (extra.action === "failed") {
+              taskChanged = true;
+              updatedTask = {
+                ...updatedTask,
                 status: "failed" as const,
                 step: msg,
                 subStage: "Lỗi thực thi",
                 percent: 100,
               };
+            } else if (!isStoppedRef.current) {
+              // Priority 2: Fallback text message parsing
+              if (msg.includes("Bắt đầu xử lý page:")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 1/5: Khởi tạo dữ liệu & kết nối tài khoản",
+                  subStage: "Khởi tạo môi trường",
+                  percent: 15,
+                };
+              } else if (msg.includes("Đang gọi Gemini AI") || msg.includes("Gemini AI")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt",
+                  subStage: "Sinh nội dung AI",
+                  percent: 35,
+                };
+              } else if (msg.includes("bộ nhận diện thương hiệu AI") || msg.includes("Avatar Emblem")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI",
+                  subStage: "Media Branding AI",
+                  percent: 55,
+                };
+              } else if (msg.includes("Tạo Page") || msg.includes("Mở Chrome") || msg.includes("trình duyệt")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 4/5: Mở Chromium & Điền Form Page",
+                  subStage: "Đang ghi đè Bio",
+                  percent: 75,
+                };
+              } else if (msg.includes("cấp quyền Admin") || msg.includes("Phân quyền Admin")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 5/5: Phân quyền Quản trị viên Full Control",
+                  subStage: "Final Handshake",
+                  percent: 90,
+                };
+              } else if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
+                taskChanged = true;
+                const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s]+)/);
+                updatedTask = {
+                  ...updatedTask,
+                  status: "completed" as const,
+                  step: "Hoàn tất tạo Page thành công",
+                  subStage: "Thành công",
+                  percent: 100,
+                  page_url: urlMatch ? urlMatch[1] : updatedTask.page_url,
+                };
+              } else if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || logItem.type === "error") {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "failed" as const,
+                  step: msg,
+                  subStage: "Lỗi thực thi",
+                  percent: 100,
+                };
+              }
+            }
+
+            if (taskChanged) {
+              currentList[targetIndex] = updatedTask;
+              anyChanged = true;
             }
           }
+        }
+      }
 
-          return t;
-        });
-        return changed ? next : prev;
-      });
-    }
+      return anyChanged ? currentList : prev;
+    });
   }, [logs]);
 
   // Sync with DB History: ONLY accept records created in THIS current session (after mountTime)

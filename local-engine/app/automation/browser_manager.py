@@ -7,6 +7,7 @@ import os
 import time
 import random
 import logging
+import threading
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -20,6 +21,53 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PROFILES_DIR = os.path.join(BASE_DIR, "browser_profiles")
+
+# ── Quản lý khóa Profile theo UID & Danh sách Driver đang hoạt động ──
+_profile_locks = {}
+_profile_locks_guard = threading.Lock()
+
+def get_profile_lock(uid: str) -> threading.Lock:
+    """Trả về lock đồng bộ theo UID, ngăn ngừa 2 tiến trình/thread truy cập cùng 1 profile Chrome cùng lúc."""
+    with _profile_locks_guard:
+        uid_str = str(uid)
+        if uid_str not in _profile_locks:
+            _profile_locks[uid_str] = threading.Lock()
+        return _profile_locks[uid_str]
+
+_active_drivers_lock = threading.Lock()
+_active_drivers = {}  # driver -> uid
+
+def register_active_driver(driver, uid: str = ""):
+    """Đăng ký driver đang hoạt động để có thể force quit khi dừng khẩn cấp."""
+    with _active_drivers_lock:
+        _active_drivers[driver] = str(uid)
+
+def unregister_active_driver(driver):
+    """Hủy đăng ký driver sau khi đã đóng."""
+    with _active_drivers_lock:
+        _active_drivers.pop(driver, None)
+
+def close_driver_for_uid(uid: str):
+    """Đóng driver đang chạy của UID nếu có để giải phóng profile lock trước khi mở mới."""
+    with _active_drivers_lock:
+        to_close = [d for d, u in _active_drivers.items() if u == str(uid)]
+        for d in to_close:
+            try:
+                d.quit()
+            except Exception as e:
+                logger.warning(f"Lỗi khi đóng driver cũ cho UID {uid}: {e}")
+            _active_drivers.pop(d, None)
+
+def close_all_active_drivers():
+    """Đóng tất cả driver đang mở (khi nhận lệnh dừng khẩn cấp)."""
+    with _active_drivers_lock:
+        drivers = list(_active_drivers.keys())
+        for d in drivers:
+            try:
+                d.quit()
+            except Exception as e:
+                logger.warning(f"Lỗi khi force quit browser: {e}")
+        _active_drivers.clear()
 
 
 def get_profile_path(uid: str) -> str:
@@ -205,6 +253,9 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
         options.add_argument("--headless=new")
         options.add_argument("--window-size=1920,1080")
 
+    # Đóng driver cũ của UID này nếu còn mở để tránh xung đột SingletonLock
+    close_driver_for_uid(uid)
+
     # Dọn dẹp lockfile cũ nếu có để tránh xung đột phiên Chrome
     lock_files = ["lockfile", "parent.lock", "SingletonLock", "SingletonCookie", "SingletonSocket"]
     for lf in lock_files:
@@ -242,6 +293,7 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
     )
 
     driver.implicitly_wait(0)  # Tắt implicit wait, dùng explicit wait
+    register_active_driver(driver, uid=uid)
     logger.info(f"Chrome driver created for UID={uid}, profile={profile_path}")
     return driver
 
