@@ -67,7 +67,7 @@ export const vpsApi = {
       return data;
     }),
 
-  getMyProfile: (username?: string, token?: string): Promise<UserProfile> => {
+  getMyProfile: (username?: string | null, token?: string | null): Promise<UserProfile> => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const authToken = token || getAuthToken();
     if (authToken) {
@@ -85,7 +85,7 @@ export const vpsApi = {
     });
   },
 
-  changePassword: (old_password: string, new_password: string, username?: string, token?: string) => {
+  changePassword: (old_password: string, new_password: string, username?: string | null, token?: string | null) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const authToken = token || getAuthToken();
     if (authToken) {
@@ -127,6 +127,58 @@ export const vpsApi = {
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
+
+  getNotifications: (username?: string | null, token?: string | null, unreadOnly: boolean = false): Promise<any[]> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const params = new URLSearchParams();
+    if (targetUser) params.set("username", targetUser);
+    if (unreadOnly) params.set("unread_only", "true");
+
+    return fetch(`${getVpsBase()}/api/v1/auth/notifications?${params.toString()}`, {
+      method: "GET",
+      headers,
+    }).then(async (r) => {
+      if (!r.ok) return [];
+      const data = await r.json();
+      return Array.isArray(data) ? data : [];
+    }).catch(() => []);
+  },
+
+  markNotificationRead: (notifId: number): Promise<{ marked: boolean }> =>
+    fetch(`${getVpsBase()}/api/v1/auth/notifications/${notifId}/read`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
+  markAllNotificationsRead: (username?: string | null, token?: string | null): Promise<{ marked: boolean }> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = token || getAuthToken();
+    if (authToken) {
+      headers["Authorization"] = `Bearer ${authToken}`;
+    }
+    const targetUser = username || getAuthUser();
+    const url = targetUser
+      ? `${getVpsBase()}/api/v1/auth/notifications/read-all?username=${encodeURIComponent(targetUser)}`
+      : `${getVpsBase()}/api/v1/auth/notifications/read-all`;
+
+    return fetch(url, {
+      method: "PUT",
+      headers,
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
 };
 
 export const localApi = {

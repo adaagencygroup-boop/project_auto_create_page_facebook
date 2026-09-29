@@ -295,6 +295,14 @@ async def approve_user(
 
     user.status = "approved"
     user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="LICENSE_EXTENDED",
+        target="user",
+        message=f"Tài khoản của bạn đã được Admin phê duyệt ({payload.days} ngày sử dụng)!"
+    )
+    db.add(notif)
     db.commit()
 
     from app.core.security import create_access_token
@@ -307,6 +315,9 @@ async def approve_user(
         action="approved",
         message=f"Tài khoản của bạn đã được Admin phê duyệt ({payload.days} ngày sử dụng)!",
         extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
             "days": payload.days,
             "expired_at": user.expired_at.isoformat(),
             "access_token": token
@@ -333,13 +344,27 @@ async def extend_user(
 
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
     user.expired_at = base + timedelta(days=payload.days)
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="LICENSE_EXTENDED",
+        target="user",
+        message=f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày sử dụng!"
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="extended",
         message=f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!",
-        extra={"days_added": payload.days, "new_expired_at": user.expired_at.isoformat()}
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
+            "days_added": payload.days,
+            "new_expired_at": user.expired_at.isoformat()
+        }
     )
 
     return {
@@ -364,12 +389,25 @@ async def ban_user(
         require_superadmin(request)
     
     user.status = "banned"
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="ACCOUNT_ALERT",
+        target="user",
+        message="Tài khoản của bạn đã bị KHÓA bởi Quản trị viên hệ thống!"
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="banned",
-        message="Tài khoản của bạn đã bị KHÓA bởi quản trị viên hệ thống!"
+        message="Tài khoản của bạn đã bị KHÓA bởi quản trị viên hệ thống!",
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+        }
     )
 
     return {"message": f"User {user.username} banned"}
@@ -391,12 +429,25 @@ async def unban_user(
         require_superadmin(request)
     
     user.status = "approved"
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="ACCOUNT_ALERT",
+        target="user",
+        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!"
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="unbanned",
-        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!"
+        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!",
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+        }
     )
 
     return {"message": f"User {user.username} unbanned"}
@@ -471,12 +522,25 @@ async def reset_hwid(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.hwid = None
+
+    notif = SystemNotification(
+        user_id=user.id,
+        type="SYSTEM_UPDATE",
+        target="user",
+        message="Mã máy HWID của bạn đã được đặt lại thành công bởi Admin."
+    )
+    db.add(notif)
     db.commit()
 
     broadcast_client_event(
         user.username,
         action="hwid_reset",
-        message="HWID liên kết thiết bị của bạn đã được Reset bởi Admin."
+        message="HWID liên kết thiết bị của bạn đã được Reset bởi Admin.",
+        extra={
+            "id": notif.id,
+            "type": notif.type,
+            "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+        }
     )
 
     logger.info(f"HWID reset for user {user.username}, reason: {payload.reason}")
@@ -501,7 +565,8 @@ async def dashboard_stats(db: Session = Depends(get_db)):
     ).count()
 
     unread_notif = db.query(SystemNotification).filter(
-        SystemNotification.is_read == False
+        SystemNotification.is_read == False,
+        SystemNotification.target.in_(["admin", "all"])
     ).count()
 
     return {
@@ -517,11 +582,17 @@ async def dashboard_stats(db: Session = Depends(get_db)):
 # ─────────────── NOTIFICATIONS ───────────────
 
 @router.get("/notifications", response_model=List[NotificationResponse])
-async def list_notifications(unread_only: bool = False, db: Session = Depends(get_db)):
+async def list_notifications(
+    unread_only: bool = False,
+    target: Optional[str] = "admin",
+    db: Session = Depends(get_db)
+):
     query = db.query(SystemNotification)
+    if target and target != "all":
+        query = query.filter(SystemNotification.target.in_([target, "all"]))
     if unread_only:
         query = query.filter(SystemNotification.is_read == False)
-    return query.order_by(SystemNotification.created_at.desc()).limit(50).all()
+    return query.order_by(SystemNotification.created_at.desc()).limit(100).all()
 
 
 @router.put("/notifications/{notif_id}/read")
@@ -536,8 +607,9 @@ async def mark_read(notif_id: int, db: Session = Depends(get_db)):
 @router.put("/notifications/read-all")
 async def mark_all_read(db: Session = Depends(get_db)):
     db.query(SystemNotification).filter(
-        SystemNotification.is_read == False
-    ).update({"is_read": True})
+        SystemNotification.is_read == False,
+        SystemNotification.target.in_(["admin", "all"])
+    ).update({"is_read": True}, synchronize_session=False)
     db.commit()
     return {"marked": True}
 

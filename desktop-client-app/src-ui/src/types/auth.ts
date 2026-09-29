@@ -32,10 +32,14 @@ export interface SupportInfo {
 }
 
 export interface AuthEventData {
-  action: "approved" | "banned" | "locked" | "rejected" | "deleted" | "extended" | "unbanned" | "hwid_reset" | "ping" | "connected";
+  action: "approved" | "banned" | "locked" | "rejected" | "deleted" | "extended" | "unbanned" | "hwid_reset" | "updated" | "ping" | "connected" | string;
   username?: string;
   access_token?: string;
   message?: string;
+  id?: number;
+  type?: string;
+  timestamp?: string;
+  created_at?: string;
 }
 
 export interface VerifyLicenseResponse {

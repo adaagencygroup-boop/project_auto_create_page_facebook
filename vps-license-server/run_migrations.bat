@@ -15,8 +15,13 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
+set "PYTHON_CMD=python"
+if exist "venv\Scripts\python.exe" (
+    set "PYTHON_CMD=venv\Scripts\python.exe"
+)
+
 echo Using Python:
-python --version
+%PYTHON_CMD% --version
 echo.
 
 echo ============================================================
@@ -25,19 +30,31 @@ echo ============================================================
 echo.
 
 REM Migration 1: Add Login Sessions
-echo [1/1] Running: add_login_sessions.py
-echo -----------------------------------------------------------
-python -m app.migrations.add_login_sessions
-set MIGRATION1=%ERRORLEVEL%
+if exist "app\migrations\add_login_sessions.py" (
+    echo Running: add_login_sessions.py
+    echo -----------------------------------------------------------
+    %PYTHON_CMD% -m app.migrations.add_login_sessions
+    set MIGRATION1=%ERRORLEVEL%
+    echo.
+)
 
-echo.
+REM Migration 2: Add Notification Target
+if exist "app\migrations\add_notification_target.py" (
+    echo Running: add_notification_target.py
+    echo -----------------------------------------------------------
+    %PYTHON_CMD% -m app.migrations.add_notification_target
+    set MIGRATION2=%ERRORLEVEL%
+    echo.
+)
+
 echo ============================================================
 echo   Migration Summary
 echo ============================================================
-if %MIGRATION1% equ 0 (
-    echo [OK] add_login_sessions.py
-) else (
-    echo [FAIL] add_login_sessions.py
+if defined MIGRATION1 (
+    if "%MIGRATION1%"=="0" (echo [OK] add_login_sessions.py) else (echo [FAIL] add_login_sessions.py)
+)
+if defined MIGRATION2 (
+    if "%MIGRATION2%"=="0" (echo [OK] add_notification_target.py) else (echo [FAIL] add_notification_target.py)
 )
 echo.
 echo ============================================================

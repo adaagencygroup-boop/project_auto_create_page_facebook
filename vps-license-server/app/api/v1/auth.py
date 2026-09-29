@@ -3,9 +3,10 @@ auth.py — Endpoints xác thực bản quyền và HWID.
 """
 import logging
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Header, Request, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -19,6 +20,7 @@ from app.schemas.auth_schema import (
     UserProfileResponse, ChangePasswordRequest, SupportInfoResponse,
     UserSessionResponse, UserSessionSummary
 )
+from app.schemas.admin_schema import NotificationResponse
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
@@ -122,6 +124,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     notification = SystemNotification(
         user_id=user.id,
         type="NEW_REGISTRATION",
+        target="admin",
         message=f"Người dùng mới đăng ký: {req.username} | Liên hệ: {req.contact_info}"
     )
     db.add(notification)
@@ -523,3 +526,100 @@ async def client_events_sse(username: str):
             "Connection": "keep-alive"
         }
     )
+
+
+@router.get("/notifications", response_model=List[NotificationResponse])
+async def list_user_notifications(
+    username: Optional[str] = None,
+    unread_only: bool = False,
+    limit: int = 50,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Lấy danh sách thông báo cho User:
+    Bao gồm thông báo riêng của User (user_id == user.id) và thông báo chung toàn hệ thống (user_id IS NULL).
+    """
+    target_username = username
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split(" ")[1]
+        try:
+            payload = decode_token(token_str)
+            target_username = payload.get("sub") or target_username
+        except Exception:
+            pass
+
+    user = None
+    if target_username:
+        user = db.query(User).filter(User.username == target_username).first()
+
+    query = db.query(SystemNotification).filter(SystemNotification.target.in_(["user", "all"]))
+    if user:
+        # Lấy thông báo gửi riêng cho user này HOẶC thông báo hệ thống chung (user_id IS NULL)
+        query = query.filter(
+            or_(
+                SystemNotification.user_id == user.id,
+                SystemNotification.user_id == None
+            )
+        )
+    else:
+        # Nếu chưa đăng nhập, chỉ trả thông báo chung
+        query = query.filter(SystemNotification.user_id == None)
+
+    if unread_only:
+        query = query.filter(SystemNotification.is_read == False)
+
+    return query.order_by(SystemNotification.created_at.desc()).limit(limit).all()
+
+
+@router.put("/notifications/{notif_id}/read")
+async def mark_user_notification_read(
+    notif_id: int,
+    db: Session = Depends(get_db)
+):
+    """Đánh dấu 1 thông báo là đã đọc."""
+    notif = db.query(SystemNotification).filter(SystemNotification.id == notif_id).first()
+    if notif:
+        notif.is_read = True
+        db.commit()
+    return {"marked": True, "id": notif_id}
+
+
+@router.put("/notifications/read-all")
+async def mark_all_user_notifications_read(
+    username: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """Đánh dấu tất cả thông báo của user là đã đọc."""
+    target_username = username
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split(" ")[1]
+        try:
+            payload = decode_token(token_str)
+            target_username = payload.get("sub") or target_username
+        except Exception:
+            pass
+
+    user = None
+    if target_username:
+        user = db.query(User).filter(User.username == target_username).first()
+
+    query = db.query(SystemNotification).filter(
+        SystemNotification.is_read == False,
+        SystemNotification.target.in_(["user", "all"])
+    )
+    if user:
+        query = query.filter(
+            or_(
+                SystemNotification.user_id == user.id,
+                SystemNotification.user_id == None
+            )
+        )
+    else:
+        query = query.filter(SystemNotification.user_id == None)
+
+    query.update({"is_read": True}, synchronize_session=False)
+    db.commit()
+    return {"marked": True}
+
