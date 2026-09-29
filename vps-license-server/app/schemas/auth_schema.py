@@ -63,3 +63,32 @@ class SupportInfoResponse(BaseModel):
     telegram: str
     zalo: str
     hotline: Optional[str] = "0987 654 321 (24/7)"
+
+
+# ─── Session Schemas ───
+class UserSessionResponse(BaseModel):
+    id: int
+    user_id: int
+    ip_address: Optional[str] = None
+    device_type: Optional[str] = None
+    browser: Optional[str] = None
+    os: Optional[str] = None
+    login_at: datetime
+    last_active_at: datetime
+    is_active: bool
+    logout_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class UserSessionSummary(BaseModel):
+    """Summary của sessions cho user - dùng trong user detail."""
+    last_login_at: Optional[datetime] = None
+    last_login_ip: Optional[str] = None
+    last_device_type: Optional[str] = None
+    last_browser: Optional[str] = None
+    last_os: Optional[str] = None
+    active_sessions_count: int = 0
+    total_sessions: int = 0
+    sessions: list[UserSessionResponse] = []

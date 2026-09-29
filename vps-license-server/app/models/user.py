@@ -19,3 +19,7 @@ class User(Base):
     status = Column(String(20), default="pending")  # pending|approved|rejected|banned
     expired_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Quick access fields cho last login (được cập nhật mỗi lần đăng nhập)
+    last_login_at = Column(DateTime, nullable=True, default=None)
+    last_login_ip = Column(String(45), nullable=True, default=None)  # IPv6 compatible

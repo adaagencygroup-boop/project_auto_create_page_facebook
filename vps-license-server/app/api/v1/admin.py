@@ -7,15 +7,16 @@ import logging
 from datetime import datetime, timedelta
 from typing import List, Optional, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import verify_password, hash_password
+from app.core.security import verify_password, hash_password, decode_token
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
+from app.models.user_session import UserSession
 from app.schemas.admin_schema import (
     UserApprovePayload, ExtendDaysPayload, ResetHwidPayload,
     UserCreatePayload, UserEditPayload,
@@ -24,6 +25,62 @@ from app.schemas.admin_schema import (
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin"])
 logger = logging.getLogger(__name__)
+
+
+def require_superadmin(request: Request) -> Dict:
+    """Dependency: Yêu cầu quyền superadmin. Trả về payload của token."""
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing authorization header")
+    
+    token = auth_header.replace("Bearer ", "")
+    try:
+        payload = decode_token(token)
+        role = payload.get("role")
+        
+        # Superadmin từ .env
+        if payload.get("sub") == settings.ADMIN_USERNAME:
+            return payload
+        
+        # Admin từ DB
+        if role != "superadmin":
+            raise HTTPException(
+                status_code=403, 
+                detail="Chỉ Super Admin mới có quyền thực hiện thao tác này"
+            )
+        
+        return payload
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Token decode error: {e}")
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+
+def _detect_device_info(user_agent: str) -> tuple:
+    """Parse User-Agent để trích xuất device type, browser, OS."""
+    ua = user_agent.lower() if user_agent else ""
+    
+    os_name = "Unknown"
+    if "windows" in ua: os_name = "Windows"
+    elif "mac os" in ua or "macos" in ua: os_name = "macOS"
+    elif "iphone" in ua or "ipad" in ua: os_name = "iOS"
+    elif "android" in ua: os_name = "Android"
+    elif "linux" in ua: os_name = "Linux"
+    
+    browser_name = "Unknown"
+    if "edg/" in ua or "edge/" in ua: browser_name = "Edge"
+    elif "chrome/" in ua and "safari/" in ua: browser_name = "Chrome"
+    elif "firefox/" in ua: browser_name = "Firefox"
+    elif "safari/" in ua and "chrome/" not in ua: browser_name = "Safari"
+    elif "opera" in ua or "opr/" in ua: browser_name = "Opera"
+    
+    device_type = "Desktop"
+    if "mobile" in ua or "android" in ua or "iphone" in ua or "ipad" in ua:
+        device_type = "Tablet" if "tablet" in ua or "ipad" in ua else "Mobile"
+    
+    return device_type, browser_name, os_name
+
 
 # SSE queues cho Web Admin notifications
 _notification_queues: list = []
@@ -83,6 +140,8 @@ async def list_users(
             expired_at=u.expired_at,
             created_at=u.created_at,
             days_remaining=_days_remaining(u),
+            last_login_at=getattr(u, 'last_login_at', None),
+            last_login_ip=getattr(u, 'last_login_ip', None),
         )
         result.append(r)
     return result
@@ -90,15 +149,29 @@ async def list_users(
 
 @router.get("/admins", response_model=List[UserResponse])
 async def list_admins(
+    request: Request,
     status_filter: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     """Lấy danh sách các tài khoản quản trị viên (admin, superadmin)."""
+    # Chỉ admin mới được xem danh sách này
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing authorization header")
+    
+    token = auth_header.replace("Bearer ", "")
+    payload = decode_token(token)
+    role = payload.get("role")
+    
+    # Superadmin từ .env hoặc admin/superadmin từ DB đều được xem
+    if payload.get("sub") != settings.ADMIN_USERNAME and role not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403, detail="Không có quyền truy cập")
+    
     query = db.query(User).filter(User.role.in_(["admin", "superadmin"]))
     if status_filter:
         query = query.filter(User.status == status_filter)
     users = query.order_by(User.created_at.desc()).all()
-
+    
     result = []
     for u in users:
         r = UserResponse(
@@ -111,6 +184,8 @@ async def list_admins(
             expired_at=u.expired_at,
             created_at=u.created_at,
             days_remaining=_days_remaining(u),
+            last_login_at=getattr(u, 'last_login_at', None),
+            last_login_ip=getattr(u, 'last_login_ip', None),
         )
         result.append(r)
     return result
@@ -118,10 +193,14 @@ async def list_admins(
 
 @router.post("/users", response_model=UserResponse)
 async def create_user_by_admin(
+    request: Request,
     payload: UserCreatePayload,
     db: Session = Depends(get_db)
 ):
     """Admin tạo thủ công tài khoản người dùng hoặc admin mới."""
+    # Kiểm tra quyền superadmin nếu tạo tài khoản admin/superadmin
+    if payload.role in ("admin", "superadmin"):
+        require_superadmin(request)
     existing = db.query(User).filter(User.username == payload.username).first()
     if existing:
         raise HTTPException(status_code=409, detail="Username already exists")
@@ -155,15 +234,20 @@ async def create_user_by_admin(
 
 @router.put("/users/{user_id}", response_model=UserResponse)
 async def edit_user_by_admin(
+    request: Request,
     user_id: int,
     payload: UserEditPayload,
     db: Session = Depends(get_db)
 ):
     """Admin chỉnh sửa thông tin tài khoản người dùng / admin."""
+    # Kiểm tra quyền superadmin nếu chỉnh sửa tài khoản admin/superadmin khác
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-
+    
+    if user.role in ("admin", "superadmin"):
+        require_superadmin(request)
+    
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
@@ -290,11 +374,20 @@ async def extend_user(
 
 
 @router.put("/users/{user_id}/ban")
-async def ban_user(user_id: int, db: Session = Depends(get_db)):
+async def ban_user(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db)
+):
     """Khóa tài khoản vĩnh viễn."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    
+    # Chỉ superadmin mới được ban admin khác
+    if user.role in ("admin", "superadmin"):
+        require_superadmin(request)
+    
     user.status = "banned"
 
     notif = SystemNotification(
@@ -321,11 +414,20 @@ async def ban_user(user_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/users/{user_id}/unban")
-async def unban_user(user_id: int, db: Session = Depends(get_db)):
+async def unban_user(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db)
+):
     """Mở khóa tài khoản."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    
+    # Chỉ superadmin mới được unban admin khác
+    if user.role in ("admin", "superadmin"):
+        require_superadmin(request)
+    
     user.status = "approved"
 
     notif = SystemNotification(
@@ -352,16 +454,25 @@ async def unban_user(user_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(user_id: int, db: Session = Depends(get_db)):
+async def delete_user(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db)
+):
     """Xóa tài khoản người dùng khỏi hệ thống."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.username == settings.ADMIN_USERNAME or user.role == "admin":
+    # Chỉ superadmin mới được xóa tài khoản admin
+    if user.role in ("admin", "superadmin"):
+        require_superadmin(request)
+    
+    # Không cho xóa superadmin từ .env
+    if user.username == settings.ADMIN_USERNAME:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Không thể xóa tài khoản Quản trị viên (Admin) gốc"
+            detail="Không thể xóa tài khoản Super Admin gốc"
         )
 
     username = user.username
@@ -536,13 +647,22 @@ async def notifications_sse():
 async def admin_login(
     username: str,
     password: str,
+    request: Request = None,
     db: Session = Depends(get_db)
 ):
     """Đăng nhập Admin — chấp nhận Super Admin (.env) HOẶC tài khoản admin trong DB."""
     from app.core.security import create_access_token
+    
     # 1. Super Admin từ settings (.env)
     if username == settings.ADMIN_USERNAME and password == settings.ADMIN_PASSWORD:
         token = create_access_token({"sub": username, "role": "superadmin"})
+        
+        # Tạo session cho superadmin đăng nhập từ .env
+        # Superadmin không có user_id trong DB, nên không tạo session record
+        # Chỉ log thông tin đăng nhập
+        ip_address = request.client.host if request and request.client else None
+        logger.info(f"SuperAdmin login from: {username}, IP={ip_address}")
+        
         return {"access_token": token, "token_type": "bearer", "role": "superadmin"}
 
     # 2. Admin trong database
@@ -550,7 +670,79 @@ async def admin_login(
     if user and user.role in ("admin", "superadmin") and verify_password(password, user.password_hash):
         if user.status != "approved":
             raise HTTPException(status_code=403, detail="Tài khoản admin đang bị khóa hoặc chưa được duyệt")
+        
         token = create_access_token({"sub": user.username, "role": user.role})
+        
+        # Tạo session record cho admin
+        user_agent = request.headers.get("user-agent", "") if request else ""
+        device_type, browser, os = _detect_device_info(user_agent)
+        ip_address = request.client.host if request and request.client else None
+        
+        session = UserSession(
+            user_id=user.id,
+            ip_address=ip_address,
+            device_type=device_type,
+            browser=browser,
+            os=os,
+            user_agent=user_agent,
+            login_at=datetime.utcnow(),
+            last_active_at=datetime.utcnow(),
+            is_active=True,
+        )
+        db.add(session)
+        
+        # Cập nhật last_login fields
+        user.last_login_at = datetime.utcnow()
+        user.last_login_ip = ip_address
+        
+        db.commit()
+        
+        logger.info(f"Admin login: {user.username}, IP={ip_address}, Device={device_type}")
+        
         return {"access_token": token, "token_type": "bearer", "role": user.role}
 
     raise HTTPException(status_code=401, detail="Invalid admin credentials")
+
+
+@router.get("/me")
+async def get_current_admin(
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """Lấy thông tin admin hiện tại từ token."""
+    from app.core.security import decode_token
+    
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing authorization header")
+    
+    token = auth_header.replace("Bearer ", "")
+    try:
+        payload = decode_token(token)
+        username = payload.get("sub")
+        role = payload.get("role")
+        
+        if not username:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        
+        # Kiểm tra xem có phải superadmin từ .env không
+        if username == settings.ADMIN_USERNAME:
+            return {
+                "username": username,
+                "role": "superadmin",
+                "contact_info": "root@fbtool.internal"
+            }
+        
+        # Lấy thông tin từ database
+        user = db.query(User).filter(User.username == username).first()
+        if user:
+            return {
+                "username": user.username,
+                "role": user.role,
+                "contact_info": user.contact_info or ""
+            }
+        
+        raise HTTPException(status_code=404, detail="User not found")
+    except Exception as e:
+        logger.error(f"Error getting current admin: {e}")
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
