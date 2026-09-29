@@ -13,16 +13,12 @@ import {
   IconSectionContactBadge,
   IconChatBubble,
   IconTelegramSend,
-  IconSectionSecurityShield,
-  Icon2FAPhone,
-  Icon2FACheck,
-  IconReset2FA,
   IconSuspendedLock,
-  IconAuditShield,
   IconDeleteTrashRed,
   IconSaveDiskWhite,
   IconModalHeaderUser,
   IconPlus,
+  IconPasswordAsterisks,
 } from "./AdminIcons";
 import { fmtDate, parseContactInfo } from "../utils";
 
@@ -304,9 +300,12 @@ export function AdminModal({
                 {!isChangingPassword ? (
                   <>
                     <div className="adm-password-masked-box">
-                      <span className="adm-password-masked-dots">
-                        *** &bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;
-                      </span>
+                      <div className="adm-password-masked-left">
+                        <IconPasswordAsterisks />
+                        <span className="adm-password-masked-dots">
+                          &bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;
+                        </span>
+                      </div>
                       <button
                         type="button"
                         className="adm-btn-change-password"
@@ -497,55 +496,7 @@ export function AdminModal({
             </div>
           </div>
 
-          {/* Section 3: Security & Status */}
-          <div className="adm-modal-section-header">
-            <div className="adm-modal-section-title-left">
-              <span className="adm-modal-section-icon">
-                <IconSectionSecurityShield />
-              </span>
-              <span className="adm-modal-section-heading">
-                3. BẢO MẬT &amp; TRẠNG THÁI HOẠT ĐỘNG
-              </span>
-            </div>
-          </div>
-
-          {/* 2FA Authenticator Box (shown in Edit mode) */}
-          {isEdit && (
-            <div className="adm-2fa-card">
-              <div className="adm-2fa-left">
-                <div className="adm-2fa-icon-badge">
-                  <Icon2FAPhone />
-                </div>
-                <div className="adm-2fa-text">
-                  <div className="adm-2fa-title">
-                    Xác thực 2 lớp (2FA Authenticator)
-                  </div>
-                  <div className="adm-2fa-status">
-                    <span className="adm-2fa-check-icon">
-                      <Icon2FACheck />
-                    </span>
-                    <span>Đã kích hoạt (Google Authenticator)</span>
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="adm-btn-reset-2fa"
-                onClick={handleReset2FA}
-              >
-                <IconReset2FA />
-                <span>Đặt lại 2FA</span>
-              </button>
-            </div>
-          )}
-
-          {twoFaResetMsg && (
-            <div className="adm-2fa-success-msg">
-              ✓ {twoFaResetMsg}
-            </div>
-          )}
-
-          {/* Status Selection Cards */}
+          {/* Section: Status Selection */}
           <div className="adm-form-group">
             <label className="adm-form-label">
               Tùy chọn trạng thái tài khoản
@@ -599,20 +550,6 @@ export function AdminModal({
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Security Notice Banner */}
-          <div className="adm-security-note">
-            <span className="adm-security-icon">
-              <IconAuditShield />
-            </span>
-            <p className="adm-security-text">
-              <strong>Lưu ý bảo mật:</strong> Mọi thay đổi thông tin Admin sẽ được tự động ghi nhận vào{" "}
-              <strong className="adm-audit-highlight">
-                Nhật ký hoạt động (Audit Trail SHA-256)
-              </strong>{" "}
-              cùng danh tính người thực hiện.
-            </p>
           </div>
 
           {errorMsg && (

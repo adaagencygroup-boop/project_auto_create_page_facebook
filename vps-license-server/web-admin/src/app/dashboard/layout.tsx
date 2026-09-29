@@ -1,22 +1,29 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
+import { api, AdminMe } from "@/lib/api";
 import NotificationBell from "@/components/NotificationBell";
 import "./dashboard-layout.css";
-
-interface AdminInfo {
-  username: string;
-  role: string;
-  contact_info: string;
-}
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null);
+  const [adminInfo, setAdminInfo] = useState<AdminMe | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Click outside to close dropdown
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    if (menuOpen) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [menuOpen]);
 
   // Menu navigation - chỉ superadmin mới thấy "Quản lý Admin"
   const isSuperAdmin = adminInfo?.role === "superadmin";
@@ -34,22 +41,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
 
     // Fetch thông tin admin hiện tại
-    fetch(`${process.env.NEXT_PUBLIC_VPS_URL || 'http://localhost:8000'}/api/v1/admin/me`, {
-      headers: {
-        "Authorization": `Bearer ${token}`
-      }
-    })
-      .then(res => {
-        if (!res.ok) throw new Error('Unauthorized');
-        return res.json();
-      })
-      .then(data => {
-        setAdminInfo(data);
-      })
-      .catch(() => {
-        localStorage.removeItem("admin_token");
-        router.push("/login");
-      });
+    const loadMe = () => {
+      api.getAdminMe()
+        .then((data) => {
+          setAdminInfo(data);
+        })
+        .catch(() => {
+          localStorage.removeItem("admin_token");
+          router.push("/login");
+        });
+    };
+
+    loadMe();
+    window.addEventListener("admin_updated", loadMe);
+    return () => window.removeEventListener("admin_updated", loadMe);
   }, [router]);
 
   const handleLogout = () => {
@@ -107,7 +112,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <img src="/icons/users-chevron-down.svg" alt="" className="dash-profile-chevron" />
               </button>
               {menuOpen && (
-                <div className="dash-profile-menu">
+                <div className="dash-profile-menu" ref={menuRef}>
+                  <Link
+                    href="/dashboard/profile"
+                    className="dash-profile-menu-item"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Hồ sơ Admin
+                  </Link>
+                  <div className="dash-profile-menu-divider" />
                   <button type="button" onClick={handleLogout} className="dash-profile-logout">
                     Đăng xuất
                   </button>

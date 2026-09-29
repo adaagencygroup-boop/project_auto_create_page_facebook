@@ -82,9 +82,23 @@ async function fetchApi(path: string, options?: RequestInit) {
   return res.json();
 }
 
+export interface AdminMe {
+  id: number;
+  username: string;
+  role: string;
+  contact_info: string;
+  status: string;
+  created_at: string | null;
+  last_login_at?: string | null;
+  last_login_ip?: string | null;
+}
+
 export const api = {
   adminLogin: (username: string, password: string) =>
     fetchApi(`/api/v1/admin/login?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`, { method: "POST" }),
+
+  getAdminMe: (): Promise<AdminMe> =>
+    fetchApi("/api/v1/admin/me"),
 
   getStats: (): Promise<Stats> => fetchApi("/api/v1/admin/stats"),
 

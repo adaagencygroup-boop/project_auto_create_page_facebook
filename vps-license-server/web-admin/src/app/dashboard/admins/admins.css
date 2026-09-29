@@ -772,6 +772,14 @@
   justify-content: space-between;
   box-sizing: border-box;
 }
+.adm-password-masked-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adm-password-masked-left svg {
+  flex-shrink: 0;
+}
 .adm-password-masked-dots {
   font-size: 14px;
   font-weight: 600;
