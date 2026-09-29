@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import Sidebar from "@/components/layouts/Sidebar";
 import { isTokenValid, clearAuthSession, getAuthToken, getAuthUser } from "@/lib/auth";
 import { vpsApi } from "@/lib/api_client";
 import { AuthEventData } from "@/types/auth";
+import { useToast } from "@/components/common/Alert";
 
 export default function DesktopDashboardLayout({
   children,
@@ -14,11 +15,8 @@ export default function DesktopDashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
-  const [realtimeNotification, setRealtimeNotification] = useState<{
-    message: string;
-    type: "info" | "warning" | "error";
-  } | null>(null);
 
   useEffect(() => {
     // 1. Strict Auth Guard check: Verifies token existence and JWT validity immediately
@@ -82,26 +80,39 @@ export default function DesktopDashboardLayout({
         const data: AuthEventData = JSON.parse(event.data);
         if (!data.action || data.action === "ping" || data.action === "connected") return;
 
+        // Dispatch global event for Notification Page and other listeners
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("vps_realtime_event", { detail: data }));
+        }
+
         if (data.action === "banned" || data.action === "deleted" || data.action === "rejected") {
-          setRealtimeNotification({
-            message: data.message || "Tài khoản của bạn đã bị KHÓA / XÓA bởi Admin!",
-            type: "error",
-          });
+          toast.error(
+            data.message || "Tài khoản của bạn đã bị KHÓA / XÓA bởi Admin!",
+            "TÀI KHOẢN BỊ KHÓA",
+            6000
+          );
           // Invalidate token immediately
           setTimeout(() => {
             clearAuthSession(true);
           }, 2500);
+        } else if (data.action === "approved" || data.action === "extended") {
+          toast.success(
+            data.message || "Tài khoản của bạn đã được gia hạn thành công!",
+            "BẢN QUYỀN HỆ THỐNG",
+            5000
+          );
         } else if (
-          data.action === "approved" ||
-          data.action === "extended" ||
           data.action === "unbanned" ||
-          data.action === "hwid_reset"
+          data.action === "hwid_reset" ||
+          data.action === "updated"
         ) {
-          setRealtimeNotification({
-            message: data.message || "Tài khoản của bạn đã được cập nhật bởi Admin!",
-            type: "info",
-          });
-          setTimeout(() => setRealtimeNotification(null), 6000);
+          toast.info(
+            data.message || "Tài khoản của bạn đã được cập nhật bởi Admin!",
+            "THÔNG BÁO HỆ THỐNG",
+            5000
+          );
+        } else if (data.message) {
+          toast.info(data.message, "THÔNG BÁO TỪ HỆ THỐNG", 4500);
         }
 
       } catch (e) {
@@ -115,7 +126,7 @@ export default function DesktopDashboardLayout({
       window.removeEventListener("popstate", handlePopState);
       es.close();
     };
-  }, [router]);
+  }, [router, toast]);
 
   // If not authenticated or checking token, render a secure dark loading screen
   if (isAuthenticated === null || !isAuthenticated) {
@@ -138,29 +149,6 @@ export default function DesktopDashboardLayout({
 
   return (
     <div className="min-h-screen w-full flex flex-row relative select-none bg-[#282A2C]">
-      {/* Realtime Toast Notification from Admin */}
-      {realtimeNotification && (
-        <div
-          className={`fixed top-5 right-6 z-50 p-4 rounded-2xl border shadow-2xl backdrop-blur-xl flex items-start gap-3 max-w-md animate-bounce ${
-            realtimeNotification.type === "error"
-              ? "bg-red-950/90 border-red-500/50 text-red-200"
-              : "bg-blue-950/90 border-blue-500/50 text-blue-200"
-          }`}
-        >
-          {realtimeNotification.type === "error" ? (
-            <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-          ) : (
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-          )}
-          <div>
-            <h4 className="font-bold text-xs uppercase tracking-wide">
-              Thông Báo Realtime Từ VPS Admin
-            </h4>
-            <p className="text-xs mt-0.5 leading-snug">{realtimeNotification.message}</p>
-          </div>
-        </div>
-      )}
-
       {/* Left Sidebar (256px cố định chiều cao full màn hình) */}
       <Sidebar className="h-screen sticky top-0" />
 

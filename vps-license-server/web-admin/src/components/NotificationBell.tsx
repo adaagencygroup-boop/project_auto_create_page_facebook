@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { api, Notification } from "@/lib/api";
 import "./NotificationBell.css";
 
@@ -8,6 +9,7 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const fetchNotifs = async () => {
     try {
@@ -25,17 +27,46 @@ export default function NotificationBell() {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    if (open) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [open]);
+
   const handleMarkAllRead = async () => {
     try {
       await api.markAllRead();
-      fetchNotifs();
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadCount(0);
     } catch (e) {
       console.error(e);
     }
   };
 
+  const handleItemClick = async (n: Notification) => {
+    if (!n.is_read) {
+      try {
+        await api.markRead(n.id);
+        setNotifications((prev) =>
+          prev.map((item) => (item.id === n.id ? { ...item, is_read: true } : item))
+        );
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  };
+
   return (
-    <div className="nb-root">
+    <div className="nb-root" ref={panelRef}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -50,11 +81,14 @@ export default function NotificationBell() {
         <div className="nb-panel">
           <div className="nb-panel-head">
             <h4 className="nb-panel-title">Thông báo ({unreadCount})</h4>
-            {unreadCount > 0 && (
-              <button type="button" onClick={handleMarkAllRead} className="nb-mark-read">
-                Đã đọc tất cả
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              disabled={unreadCount === 0}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-800 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors duration-150"
+            >
+              Đánh dấu đã đọc
+            </button>
           </div>
 
           <div className="nb-list">
@@ -64,7 +98,10 @@ export default function NotificationBell() {
               notifications.map((n) => (
                 <div
                   key={n.id}
-                  className={`nb-item ${n.is_read ? "nb-item--read" : "nb-item--unread"}`}
+                  onClick={() => handleItemClick(n)}
+                  className={`nb-item cursor-pointer transition-colors hover:bg-slate-50 ${
+                    n.is_read ? "nb-item--read" : "nb-item--unread"
+                  }`}
                 >
                   <p>{n.message}</p>
                   <span className="nb-item-time">
@@ -73,6 +110,17 @@ export default function NotificationBell() {
                 </div>
               ))
             )}
+          </div>
+
+          <div className="border-t border-slate-100 bg-slate-50/80 p-2 text-center">
+            <Link
+              href="/dashboard/system-notifications"
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center justify-center w-full py-1.5 px-3 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50/80 rounded-md transition-all duration-150 gap-1.5"
+            >
+              <span>Xem tất cả</span>
+              <span className="text-sm">→</span>
+            </Link>
           </div>
         </div>
       )}

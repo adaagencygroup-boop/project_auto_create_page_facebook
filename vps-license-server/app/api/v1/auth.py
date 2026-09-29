@@ -3,9 +3,10 @@ auth.py — Endpoints xác thực bản quyền và HWID.
 """
 import logging
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Header, Request, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -13,13 +14,88 @@ from app.core.security import hash_password, verify_password, create_access_toke
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
+from app.models.user_session import UserSession
 from app.schemas.auth_schema import (
     RegisterRequest, LicenseVerifyRequest, TokenResponse,
-    UserProfileResponse, ChangePasswordRequest, SupportInfoResponse
+    UserProfileResponse, ChangePasswordRequest, SupportInfoResponse,
+    UserSessionResponse, UserSessionSummary
 )
+from app.schemas.admin_schema import NotificationResponse
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
+
+
+def _detect_device_info(user_agent: str) -> tuple[str, str, str]:
+    """Parse User-Agent để trích xuất device type, browser, OS."""
+    ua = user_agent.lower() if user_agent else ""
+    
+    # Detect OS
+    os_name = "Unknown"
+    if "windows" in ua:
+        os_name = "Windows"
+    elif "mac os" in ua or "macos" in ua:
+        os_name = "macOS"
+    elif "iphone" in ua or "ipad" in ua:
+        os_name = "iOS"
+    elif "android" in ua:
+        os_name = "Android"
+    elif "linux" in ua:
+        os_name = "Linux"
+    
+    # Detect Browser
+    browser_name = "Unknown"
+    if "edg/" in ua or "edge/" in ua:
+        browser_name = "Edge"
+    elif "chrome/" in ua and "safari/" in ua:
+        browser_name = "Chrome"
+    elif "firefox/" in ua:
+        browser_name = "Firefox"
+    elif "safari/" in ua and "chrome/" not in ua:
+        browser_name = "Safari"
+    elif "opera" in ua or "opr/" in ua:
+        browser_name = "Opera"
+    
+    # Detect Device Type
+    device_type = "Desktop"
+    if "mobile" in ua or "android" in ua or "iphone" in ua or "ipad" in ua:
+        if "tablet" in ua or "ipad" in ua:
+            device_type = "Tablet"
+        else:
+            device_type = "Mobile"
+    
+    return device_type, browser_name, os_name
+
+
+def _create_session(db: Session, user: User, request: Request, token: str) -> UserSession:
+    """Tạo session record mới khi đăng nhập thành công."""
+    user_agent = request.headers.get("user-agent", "") if request else ""
+    device_type, browser, os = _detect_device_info(user_agent)
+    ip_address = request.client.host if request and request.client else None
+    
+    session = UserSession(
+        user_id=user.id,
+        ip_address=ip_address,
+        device_type=device_type,
+        browser=browser,
+        os=os,
+        user_agent=user_agent,
+        login_at=datetime.utcnow(),
+        last_active_at=datetime.utcnow(),
+        is_active=True,
+        token_hash=hash_password(token[:32]) if token else None,  # Lưu hash của token
+    )
+    db.add(session)
+    
+    # Cập nhật last_login fields trên User
+    user.last_login_at = datetime.utcnow()
+    user.last_login_ip = ip_address
+    
+    db.commit()
+    db.refresh(session)
+    
+    logger.info(f"Created session for {user.username}: IP={ip_address}, Device={device_type}, Browser={browser}")
+    return session
 
 
 @router.post("/register", status_code=201)
@@ -48,6 +124,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     notification = SystemNotification(
         user_id=user.id,
         type="NEW_REGISTRATION",
+        target="admin",
         message=f"Người dùng mới đăng ký: {req.username} | Liên hệ: {req.contact_info}"
     )
     db.add(notification)
@@ -78,7 +155,11 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/verify-license", response_model=TokenResponse)
-async def verify_license(req: LicenseVerifyRequest, db: Session = Depends(get_db)):
+async def verify_license(
+    req: LicenseVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
     """
     Xác thực bản quyền và HWID. Trả về JWT nếu hợp lệ.
     """
@@ -131,6 +212,9 @@ async def verify_license(req: LicenseVerifyRequest, db: Session = Depends(get_db
     token = create_access_token(
         data={"sub": user.username, "role": user.role, "uid": user.id}
     )
+
+    # ── Ghi nhận Session đăng nhập ──
+    _create_session(db, user, request, token)
 
     logger.info(f"License verified for: {user.username}, days_remaining={days_remaining}")
     return TokenResponse(
@@ -255,6 +339,142 @@ async def heartbeat(req: LicenseVerifyRequest, db: Session = Depends(get_db)):
     return {"valid": True}
 
 
+@router.get("/user-sessions/{user_id}", response_model=UserSessionSummary)
+async def get_user_sessions(
+    user_id: int,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Lấy danh sách sessions của một user (cho Admin xem chi tiết).
+    Yêu cầu Bearer token của admin.
+    """
+    # Xác thực admin
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    token_str = authorization.split(" ")[1]
+    try:
+        payload = decode_token(token_str)
+        if payload.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin only")
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    # Lấy user
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Lấy tất cả sessions của user
+    sessions = db.query(UserSession).filter(
+        UserSession.user_id == user_id
+    ).order_by(UserSession.login_at.desc()).all()
+    
+    active_sessions = [s for s in sessions if s.is_active]
+    
+    # Lấy session gần nhất
+    last_session = sessions[0] if sessions else None
+    
+    return UserSessionSummary(
+        last_login_at=last_session.login_at if last_session else None,
+        last_login_ip=last_session.ip_address if last_session else None,
+        last_device_type=last_session.device_type if last_session else None,
+        last_browser=last_session.browser if last_session else None,
+        last_os=last_session.os if last_session else None,
+        active_sessions_count=len(active_sessions),
+        total_sessions=len(sessions),
+        sessions=[UserSessionResponse.model_validate(s) for s in sessions[:20]],  # Limit 20 sessions
+    )
+
+
+@router.get("/my-sessions", response_model=UserSessionSummary)
+async def get_my_sessions(
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Lấy danh sách sessions của chính mình (dùng trong Profile page).
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    token_str = authorization.split(" ")[1]
+    try:
+        payload = decode_token(token_str)
+        username = payload.get("sub")
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    if not username:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Lấy tất cả sessions
+    sessions = db.query(UserSession).filter(
+        UserSession.user_id == user.id
+    ).order_by(UserSession.login_at.desc()).all()
+    
+    active_sessions = [s for s in sessions if s.is_active]
+    last_session = sessions[0] if sessions else None
+    
+    return UserSessionSummary(
+        last_login_at=last_session.login_at if last_session else None,
+        last_login_ip=last_session.ip_address if last_session else None,
+        last_device_type=last_session.device_type if last_session else None,
+        last_browser=last_session.browser if last_session else None,
+        last_os=last_session.os if last_session else None,
+        active_sessions_count=len(active_sessions),
+        total_sessions=len(sessions),
+        sessions=[UserSessionResponse.model_validate(s) for s in sessions[:20]],
+    )
+
+
+@router.post("/logout")
+async def logout_session(
+    session_id: int,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Đăng xuất một phiên cụ thể (hoặc revoke token).
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    token_str = authorization.split(" ")[1]
+    try:
+        payload = decode_token(token_str)
+        username = payload.get("sub")
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    if not username:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Mark session as inactive
+    session = db.query(UserSession).filter(
+        UserSession.id == session_id,
+        UserSession.user_id == user.id
+    ).first()
+    
+    if session:
+        session.is_active = False
+        session.logout_at = datetime.utcnow()
+        db.commit()
+        logger.info(f"Session {session_id} logged out for user {username}")
+        return {"success": True, "message": "Đăng xuất thành công"}
+    
+    raise HTTPException(status_code=404, detail="Session not found")
+
+
 @router.get("/support-info", response_model=SupportInfoResponse)
 async def support_info():
     """Trả về thông tin liên hệ support để hiển thị trên Dashboard & Profile."""
@@ -306,3 +526,100 @@ async def client_events_sse(username: str):
             "Connection": "keep-alive"
         }
     )
+
+
+@router.get("/notifications", response_model=List[NotificationResponse])
+async def list_user_notifications(
+    username: Optional[str] = None,
+    unread_only: bool = False,
+    limit: int = 50,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Lấy danh sách thông báo cho User:
+    Bao gồm thông báo riêng của User (user_id == user.id) và thông báo chung toàn hệ thống (user_id IS NULL).
+    """
+    target_username = username
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split(" ")[1]
+        try:
+            payload = decode_token(token_str)
+            target_username = payload.get("sub") or target_username
+        except Exception:
+            pass
+
+    user = None
+    if target_username:
+        user = db.query(User).filter(User.username == target_username).first()
+
+    query = db.query(SystemNotification).filter(SystemNotification.target.in_(["user", "all"]))
+    if user:
+        # Lấy thông báo gửi riêng cho user này HOẶC thông báo hệ thống chung (user_id IS NULL)
+        query = query.filter(
+            or_(
+                SystemNotification.user_id == user.id,
+                SystemNotification.user_id == None
+            )
+        )
+    else:
+        # Nếu chưa đăng nhập, chỉ trả thông báo chung
+        query = query.filter(SystemNotification.user_id == None)
+
+    if unread_only:
+        query = query.filter(SystemNotification.is_read == False)
+
+    return query.order_by(SystemNotification.created_at.desc()).limit(limit).all()
+
+
+@router.put("/notifications/{notif_id}/read")
+async def mark_user_notification_read(
+    notif_id: int,
+    db: Session = Depends(get_db)
+):
+    """Đánh dấu 1 thông báo là đã đọc."""
+    notif = db.query(SystemNotification).filter(SystemNotification.id == notif_id).first()
+    if notif:
+        notif.is_read = True
+        db.commit()
+    return {"marked": True, "id": notif_id}
+
+
+@router.put("/notifications/read-all")
+async def mark_all_user_notifications_read(
+    username: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    """Đánh dấu tất cả thông báo của user là đã đọc."""
+    target_username = username
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split(" ")[1]
+        try:
+            payload = decode_token(token_str)
+            target_username = payload.get("sub") or target_username
+        except Exception:
+            pass
+
+    user = None
+    if target_username:
+        user = db.query(User).filter(User.username == target_username).first()
+
+    query = db.query(SystemNotification).filter(
+        SystemNotification.is_read == False,
+        SystemNotification.target.in_(["user", "all"])
+    )
+    if user:
+        query = query.filter(
+            or_(
+                SystemNotification.user_id == user.id,
+                SystemNotification.user_id == None
+            )
+        )
+    else:
+        query = query.filter(SystemNotification.user_id == None)
+
+    query.update({"is_read": True}, synchronize_session=False)
+    db.commit()
+    return {"marked": True}
+

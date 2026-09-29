@@ -24,7 +24,7 @@ export function ProfileAccountInfo({
   copied,
   onCopyUsername,
 }: ProfileAccountInfoProps) {
-  const displayId = userId ? `#${userId.toString().padStart(5, "0")}` : "#88201";
+  const displayId = userId ? `#${userId.toString().padStart(5, "0")}` : null;
   const displayContact = contactInfo && contactInfo.trim() ? contactInfo : "0987654321";
   const isApproved = status === "approved";
 
@@ -51,9 +51,11 @@ export function ProfileAccountInfo({
               THÔNG TIN QUẢN TRỊ VIÊN & LIÊN HỆ
             </span>
           </div>
-          <span className="text-[12px] font-medium text-[#C1C6D6] tracking-[0.24px] font-inter">
-            Profile ID: {displayId}
-          </span>
+          {displayId ? (
+            <span className="text-[12px] font-medium text-[#C1C6D6] tracking-[0.24px] font-inter">
+              Profile ID: {displayId}
+            </span>
+          ) : null}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">

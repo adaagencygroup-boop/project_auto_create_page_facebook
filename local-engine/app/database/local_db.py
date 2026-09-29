@@ -5,7 +5,7 @@ lịch sử Page đã tạo và cài đặt ứng dụng.
 """
 import os
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
 from sqlalchemy import (
     create_engine, Column, Integer, String, Text,
@@ -145,7 +145,9 @@ class AccountRepo:
         if account:
             account.login_status = status
             if status == "logged_in":
-                account.last_login_at = datetime.utcnow()
+                # SQLite lưu DateTime không kèm timezone; luôn lưu UTC và gắn
+                # offset khi serialize API để frontend đổi đúng sang giờ máy.
+                account.last_login_at = datetime.now(timezone.utc).replace(tzinfo=None)
             if profile_name:
                 account.profile_name = profile_name
             db.commit()

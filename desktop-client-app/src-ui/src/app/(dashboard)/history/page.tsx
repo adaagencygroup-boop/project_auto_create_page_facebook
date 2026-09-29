@@ -1,135 +1,278 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { localApi } from "@/lib/api_client";
-import { History, Download, ExternalLink, RefreshCw, FileSpreadsheet } from "lucide-react";
+import { PageHistoryItem, HistoryStats } from "@/types/history";
+import { useToast } from "@/components/common/Alert";
+import HistoryHeader from "./_components/HistoryHeader";
+import HistoryStatCards from "./_components/HistoryStatCards";
+import HistoryTable, { formatStandardFbUid, getVietnameseErrorMessage } from "./_components/HistoryTable";
 
 export default function HistoryPage() {
-  const [history, setHistory] = useState<any[]>([]);
+  const toast = useToast();
+  const [history, setHistory] = useState<PageHistoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
 
-  const fetchHistory = async () => {
-    setLoading(true);
+  // Filter States
+  const [searchTerm, setSearchTerm] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [dateFilter, setDateFilter] = useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+
+  // Fetch real history data from Local Engine Backend API (127.0.0.1:28129/pages/history)
+  const fetchHistory = useCallback(async (showRefreshAnim: boolean = false) => {
+    if (showRefreshAnim) setIsRefreshing(true);
     try {
       const data = await localApi.getHistory();
-      setHistory(data);
+      if (Array.isArray(data)) {
+        setHistory(data);
+      } else {
+        setHistory([]);
+      }
     } catch (e) {
-      console.error(e);
+      console.error("Could not fetch history from Local Engine:", e);
+      setHistory([]);
     } finally {
       setLoading(false);
+      if (showRefreshAnim) {
+        setTimeout(() => setIsRefreshing(false), 400);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchHistory();
+  }, [fetchHistory]);
+
+  // Reset Filters
+  const handleResetFilters = useCallback(() => {
+    setSearchTerm("");
+    setStatusFilter("ALL");
+    setDateFilter("ALL");
+    setCategoryFilter("ALL");
   }, []);
 
-  const handleExportCsv = () => {
-    if (history.length === 0) return;
+  // Reset Filters & Refresh Data
+  const handleResetAndRefresh = useCallback(() => {
+    handleResetFilters();
+    fetchHistory(true);
+  }, [handleResetFilters, fetchHistory]);
 
-    const headers = ["ID", "Page ID", "Page Name", "Category", "Creator UID", "Shared Admin UIDs", "Created At"];
-    const rows = history.map((h) => [
-      h.id,
-      h.page_id,
-      `"${h.page_name.replace(/"/g, '""')}"`,
-      `"${h.category || ""}"`,
-      h.creator_uid,
-      `"${h.shared_admin_uids || ""}"`,
-      h.created_at,
-    ]);
+  // Unique Categories for dropdown
+  const uniqueCategories = useMemo(() => {
+    return Array.from(
+      new Set(history.map((h) => h.page_category).filter(Boolean))
+    ) as string[];
+  }, [history]);
 
-    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `created_pages_history_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  // Filtered History Data based on active filters
+  const filteredHistory = useMemo(() => {
+    return history.filter((item) => {
+      // 1. Search term (matches page name, creator UID, admin UID, URL)
+      if (searchTerm.trim()) {
+        const q = searchTerm.toLowerCase();
+        const matchName = item.page_name?.toLowerCase().includes(q);
+        const creatorUidFormatted = formatStandardFbUid(item.creator_fb_uid);
+        const adminUidFormatted = formatStandardFbUid(item.shared_admin_uid);
+        const matchCreator = item.creator_fb_uid?.includes(q) || creatorUidFormatted.includes(q);
+        const matchAdmin = item.shared_admin_uid?.includes(q) || adminUidFormatted.includes(q);
+        const matchUrl = item.page_url?.toLowerCase().includes(q);
+        if (!matchName && !matchCreator && !matchAdmin && !matchUrl) return false;
+      }
+
+      // 2. Status Filter
+      if (statusFilter !== "ALL") {
+        if (statusFilter === "SUCCESS" && item.status !== "SUCCESS") return false;
+        if (statusFilter === "FAILED" && item.status !== "FAILED") return false;
+      }
+
+      // 3. Category Filter
+      if (categoryFilter !== "ALL") {
+        if (item.page_category !== categoryFilter) return false;
+      }
+
+      // 4. Date Filter (Relative checking)
+      if (dateFilter !== "ALL" && item.created_at) {
+        const itemTime = new Date(item.created_at).getTime();
+        const now = new Date();
+        if (dateFilter === "TODAY") {
+          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+          if (itemTime < startOfToday) return false;
+        } else if (dateFilter === "7_DAYS") {
+          const sevenDaysAgo = now.getTime() - 7 * 24 * 3600 * 1000;
+          if (itemTime < sevenDaysAgo) return false;
+        } else if (dateFilter === "30_DAYS") {
+          const thirtyDaysAgo = now.getTime() - 30 * 24 * 3600 * 1000;
+          if (itemTime < thirtyDaysAgo) return false;
+        }
+      }
+
+      return true;
+    });
+  }, [history, searchTerm, statusFilter, dateFilter, categoryFilter]);
+
+  // Compute real statistics directly from fetched backend data
+  const stats: HistoryStats = useMemo(() => {
+    const total = history.length;
+    const success = history.filter((h) => h.status === "SUCCESS").length;
+    const failed = history.filter((h) => h.status === "FAILED").length;
+    const uniqueCreators = new Set(history.map((h) => h.creator_fb_uid).filter(Boolean));
+    const creators_count = uniqueCreators.size;
+
+    return {
+      total,
+      success,
+      failed,
+      creators_count,
+    };
+  }, [history]);
+
+  // Export JSON Handler (Exports filtered items)
+  const handleExportJson = () => {
+    if (filteredHistory.length === 0) {
+      toast.warning(
+        "Không có dữ liệu phù hợp với bộ lọc hiện tại để xuất JSON.",
+        "XUẤT DỮ LIỆU THẤT BẠI"
+      );
+      return;
+    }
+    setIsExporting(true);
+    try {
+      const isFiltered =
+        searchTerm.trim() !== "" ||
+        statusFilter !== "ALL" ||
+        dateFilter !== "ALL" ||
+        categoryFilter !== "ALL";
+      const fileNameSuffix = isFiltered ? "loc" : "tat_ca";
+      const dataStr =
+        "data:text/json;charset=utf-8," +
+        encodeURIComponent(JSON.stringify(filteredHistory, null, 2));
+      const downloadAnchor = document.createElement("a");
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute(
+        "download",
+        `fanpage_history_${fileNameSuffix}_${new Date().toISOString().slice(0, 10)}.json`
+      );
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      toast.success(
+        `Đã xuất thành công ${filteredHistory.length} bản ghi lịch sử dạng JSON!`,
+        "XUẤT FILE THÀNH CÔNG"
+      );
+    } catch (e: any) {
+      toast.error(
+        e?.message || "Có lỗi xảy ra khi xuất file JSON.",
+        "LỖI XUẤT DỮ LIỆU"
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Export Excel/CSV Handler (Exports filtered items)
+  const handleExportExcel = () => {
+    if (filteredHistory.length === 0) {
+      toast.warning(
+        "Không có dữ liệu phù hợp với bộ lọc hiện tại để xuất Excel.",
+        "XUẤT DỮ LIỆU THẤT BẠI"
+      );
+      return;
+    }
+    setIsExporting(true);
+    try {
+      const isFiltered =
+        searchTerm.trim() !== "" ||
+        statusFilter !== "ALL" ||
+        dateFilter !== "ALL" ||
+        categoryFilter !== "ALL";
+      const fileNameSuffix = isFiltered ? "loc" : "tat_ca";
+      const headers = [
+        "STT",
+        "Tên Fanpage",
+        "Ngành Hàng / Danh Mục",
+        "UID Tạo Page (Creator)",
+        "UID Quản Trị Viên (Admin)",
+        "Trạng Thái",
+        "Liên Kết Page (URL)",
+        "Thông Báo / Chi Tiết Lỗi",
+        "Thời Gian Tạo",
+      ];
+
+      const rows = filteredHistory.map((h, idx) => [
+        idx + 1,
+        `"${(h.page_name || "").replace(/"/g, '""')}"`,
+        `"${(h.page_category || "").replace(/"/g, '""')}"`,
+        `"\t${formatStandardFbUid(h.creator_fb_uid)}"`,
+        `"\t${formatStandardFbUid(h.shared_admin_uid)}"`,
+        `"${h.status === "SUCCESS" ? "Thành công (SUCCESS)" : "Thất bại (FAILED)"}"`,
+        `"${(h.page_url || "").replace(/"/g, '""')}"`,
+        `"${(h.status === "FAILED" ? getVietnameseErrorMessage(h.log_detail) : (h.log_detail || "Hoàn tất tạo trang")).replace(/"/g, '""')}"`,
+        `"${h.created_at ? new Date(h.created_at).toLocaleString("vi-VN") : ""}"`,
+      ]);
+
+      const csvContent =
+        "data:text/csv;charset=utf-8,\uFEFF" +
+        [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute(
+        "download",
+        `fanpage_history_${fileNameSuffix}_${new Date().toISOString().slice(0, 10)}.csv`
+      );
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success(
+        `Đã xuất thành công ${filteredHistory.length} bản ghi lịch sử dạng Excel!`,
+        "XUẤT FILE THÀNH CÔNG"
+      );
+    } catch (e: any) {
+      toast.error(
+        e?.message || "Có lỗi xảy ra khi xuất file Excel.",
+        "LỖI XUẤT DỮ LIỆU"
+      );
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-white tracking-tight">Lịch Sử Fanpage Đã Tạo</h2>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Danh sách tất cả các Page đã được tạo thành công và nhượng quyền Admin
-          </p>
-        </div>
+    <div className="w-full space-y-6 select-none animate-fadeIn">
+      {/* 1. Header & Export Actions */}
+      <HistoryHeader
+        onExportJson={handleExportJson}
+        onExportExcel={handleExportExcel}
+        isExporting={isExporting}
+        filteredCount={filteredHistory.length}
+        totalCount={history.length}
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleExportCsv}
-            disabled={history.length === 0}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 transition-all disabled:opacity-50"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>Xuất CSV Báo Cáo</span>
-          </button>
-          <button
-            onClick={fetchHistory}
-            className="p-2 rounded-xl bg-[#161b22] hover:bg-gray-800 text-gray-300 border border-[#21262d] transition-colors"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-      </div>
+      {/* 2. Real Metrics Stat Cards */}
+      <HistoryStatCards stats={stats} />
 
-      <div className="bg-[#161b22] border border-[#21262d] rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#0d1117] text-gray-400 border-b border-[#21262d] uppercase tracking-wider font-semibold">
-              <tr>
-                <th className="px-4 py-3.5">Page ID / Link</th>
-                <th className="px-4 py-3.5">Tên Fanpage</th>
-                <th className="px-4 py-3.5">Danh Mục</th>
-                <th className="px-4 py-3.5">Nick Tạo (Creator)</th>
-                <th className="px-4 py-3.5">Admin Đã Share</th>
-                <th className="px-4 py-3.5">Thời Gian Tạo</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#21262d]">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
-                    Đang tải lịch sử...
-                  </td>
-                </tr>
-              ) : history.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
-                    Chưa có Page nào được tạo.
-                  </td>
-                </tr>
-              ) : (
-                history.map((h) => (
-                  <tr key={h.id} className="hover:bg-[#1f242c] transition-colors">
-                    <td className="px-4 py-3.5">
-                      <a
-                        href={`https://facebook.com/${h.page_id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-blue-400 font-bold flex items-center gap-1 hover:underline"
-                      >
-                        <span>{h.page_id || "N/A"}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </td>
-                    <td className="px-4 py-3.5 font-bold text-gray-200">{h.page_name}</td>
-                    <td className="px-4 py-3.5 text-gray-400">{h.category || "-"}</td>
-                    <td className="px-4 py-3.5 font-mono text-gray-300">{h.creator_uid}</td>
-                    <td className="px-4 py-3.5 font-mono text-emerald-400">{h.shared_admin_uids || "-"}</td>
-                    <td className="px-4 py-3.5 text-gray-400 font-mono">
-                      {new Date(h.created_at).toLocaleString("vi-VN")}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* 3. Filter Bar & Real History Data Table */}
+      <HistoryTable
+        history={history}
+        filteredHistory={filteredHistory}
+        loading={loading}
+        onRefresh={() => fetchHistory(true)}
+        isRefreshing={isRefreshing}
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        statusFilter={statusFilter}
+        onStatusChange={setStatusFilter}
+        dateFilter={dateFilter}
+        onDateChange={setDateFilter}
+        categoryFilter={categoryFilter}
+        onCategoryChange={setCategoryFilter}
+        uniqueCategories={uniqueCategories}
+        onResetFilters={handleResetFilters}
+        onResetAndRefresh={handleResetAndRefresh}
+      />
     </div>
   );
 }

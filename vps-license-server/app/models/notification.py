@@ -12,7 +12,9 @@ class SystemNotification(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    type = Column(String(50), nullable=False)   # NEW_REGISTRATION | RESET_HWID_REQUEST
+    type = Column(String(50), nullable=False)   # NEW_REGISTRATION | RESET_HWID_REQUEST | LICENSE_EXTENDED | ...
+    target = Column(String(20), default="admin", nullable=False)   # admin | user | all
     message = Column(Text, nullable=False)
     is_read = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
