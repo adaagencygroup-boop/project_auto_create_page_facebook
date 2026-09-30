@@ -277,11 +277,22 @@ export default function UserEditPage() {
 
   const registeredDateStr = user.created_at ? formatUtcDateTime(user.created_at) : "01/12/2026 10:30";
 
+  const getTimestamp = (dateStr?: string | null): number => {
+    if (!dateStr) return 0;
+    const s = dateStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(dateStr) ? dateStr : `${dateStr}Z`;
+    const d = new Date(s).getTime();
+    return isNaN(d) ? new Date(dateStr).getTime() || 0 : d;
+  };
+
+  const regTime = getTimestamp(user.created_at);
+  const resetHwidTime = getTimestamp(user.last_hwid_reset_at);
+
   // Simulated activity logs matching Figma design
   const logs = [
     {
       id: 1,
-      time: user.created_at ? formatUtcDateTime(user.created_at) : "01/12/2026 10:30",
+      time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
+      rawTime: regTime,
       action: "Đăng ký tài khoản",
       tone: "slate",
       info: "Tạo tài khoản mới từ form người dùng",
@@ -291,27 +302,29 @@ export default function UserEditPage() {
       ? [
           {
             id: 2,
-            time: user.created_at ? formatUtcDateTime(user.created_at) : "05/12/2026 14:20",
+            time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
+            rawTime: regTime + 1000,
             action: "Duyệt người dùng",
             tone: "green",
-            info: "Cấp license 30 ngày dùng thử",
+            info: user.days_remaining ? `Cấp license ${user.days_remaining} ngày` : "Cấp license 30 ngày dùng thử",
             executor: "admin",
           },
         ]
       : []),
-    ...(user.hwid
+    ...(user.last_hwid_reset_at || user.hwid
       ? [
           {
             id: 3,
-            time: formatUtcDateTime(new Date().toISOString()),
+            time: user.last_hwid_reset_at ? formatUtcDateTime(user.last_hwid_reset_at) : formatUtcDateTime(new Date().toISOString()),
+            rawTime: resetHwidTime || Date.now(),
             action: "Reset HWID",
             tone: "blue",
-            info: `HWID mới: ${user.hwid.slice(0, 6)}...`,
+            info: user.hwid ? `HWID mới: ${user.hwid.slice(0, 6)}...` : "Đã reset HWID",
             executor: "admin",
           },
         ]
       : []),
-  ];
+  ].sort((a, b) => b.rawTime - a.rawTime);
 
   return (
     <div className="w-full max-w-[1280px] mx-auto px-6 py-8 flex flex-col gap-6 bg-[#F5F7FB] min-h-[calc(100vh-65px)]">

@@ -195,36 +195,53 @@ export default function UserDetailPage() {
     : user.status === "banned" ? "Đã khoá"
     : user.status;
 
+  const getTimestamp = (dateStr?: string | null): number => {
+    if (!dateStr) return 0;
+    const s = dateStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(dateStr) ? dateStr : `${dateStr}Z`;
+    const d = new Date(s).getTime();
+    return isNaN(d) ? new Date(dateStr).getTime() || 0 : d;
+  };
+
+  const regTime = getTimestamp(user.created_at);
+  const resetHwidTime = getTimestamp(user.last_hwid_reset_at);
+
   const logs = [
     {
       id: 1,
       time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
+      rawTime: regTime,
       action: "Đăng ký tài khoản",
-      tone: "slate",
+      tone: "slate" as const,
       info: "Tạo tài khoản mới",
       executor: user.username,
     },
     ...(user.status === "approved" || user.expired_at
-      ? [{
-          id: 2,
-          time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
-          action: "Duyệt người dùng",
-          tone: "green",
-          info: "Cấp license 30 ngày",
-          executor: "admin",
-        }]
+      ? [
+          {
+            id: 2,
+            time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
+            rawTime: regTime + 1000,
+            action: "Duyệt người dùng",
+            tone: "green" as const,
+            info: user.days_remaining ? `Cấp license ${user.days_remaining} ngày` : "Cấp license 30 ngày",
+            executor: "admin",
+          },
+        ]
       : []),
     ...(user.last_hwid_reset_at
-      ? [{
-          id: 3,
-          time: formatUtcDateTime(user.last_hwid_reset_at),
-          action: "Reset HWID",
-          tone: "blue" as const,
-          info: "Đã reset HWID",
-          executor: "admin",
-        }]
+      ? [
+          {
+            id: 3,
+            time: formatUtcDateTime(user.last_hwid_reset_at),
+            rawTime: resetHwidTime,
+            action: "Reset HWID",
+            tone: "blue" as const,
+            info: "Đã reset HWID",
+            executor: "admin",
+          },
+        ]
       : []),
-  ];
+  ].sort((a, b) => b.rawTime - a.rawTime);
 
   return (
     <div className="ud-container">
@@ -374,7 +391,7 @@ export default function UserDetailPage() {
                 </thead>
                 <tbody>
                   {logs.map((log, index) => (
-                    <tr key={log.id} className={index === 1 ? "ud-row-highlight" : ""}>
+                    <tr key={log.id} className={index === 0 ? "ud-row-highlight" : ""}>
                       <td className="ud-table-time">{log.time}</td>
                       <td>
                         <span className={`ud-log-pill ud-log-pill--${log.tone}`}>
