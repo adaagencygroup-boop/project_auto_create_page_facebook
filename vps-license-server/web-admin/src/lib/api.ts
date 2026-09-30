@@ -20,6 +20,8 @@ export interface User {
   // Login session info
   last_login_at: string | null;
   last_login_ip: string | null;
+  // HWID reset tracking
+  last_hwid_reset_at?: string | null;
 }
 
 export interface UserSession {
@@ -53,6 +55,23 @@ export interface Notification {
   target?: string;
   message: string;
   is_read: boolean;
+  created_at: string;
+}
+
+export interface ActivityLog {
+  id: number;
+  admin_username: string;
+  admin_role: string;
+  action_type: string;
+  target_username: string | null;
+  target_uid: number | null;
+  target_role: string | null;
+  change_detail: string | null;
+  result: string;
+  error_message: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  note: string | null;
   created_at: string;
 }
 
@@ -149,5 +168,14 @@ export const api = {
 
   getMySessions: (): Promise<UserSessionSummary> =>
     fetchApi("/api/v1/auth/my-sessions"),
+
+  changePassword: (payload: { old_password: string; new_password: string; username?: string }): Promise<{ success: boolean; message: string }> =>
+    fetchApi("/api/v1/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getActivityLogs: (limit = 200): Promise<ActivityLog[]> =>
+    fetchApi(`/api/v1/admin/activity-logs?limit=${limit}`),
 };
 

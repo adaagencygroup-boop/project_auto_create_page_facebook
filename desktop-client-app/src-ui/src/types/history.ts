@@ -14,5 +14,6 @@ export interface HistoryStats {
   total: number;
   success: number;
   failed: number;
+  partial?: number;
   creators_count: number;
 }

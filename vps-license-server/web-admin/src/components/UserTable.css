@@ -54,6 +54,7 @@
 .ut-row {
   border-top: 1px solid #f1f5f9;
   background: #ffffff;
+  cursor: pointer;
 }
 
 .ut-row:hover {
@@ -116,11 +117,22 @@
 }
 
 /* Cells */
+.ut-user-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+}
+
+.ut-user-link:hover .ut-user-name {
+  color: #2563eb;
+}
+
 .ut-user-name {
   font-size: 14px;
   font-weight: 700;
   color: #0f172a;
   line-height: 20px;
+  transition: color 0.15s ease;
 }
 
 .ut-user-uid {

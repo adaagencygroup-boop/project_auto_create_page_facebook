@@ -23,3 +23,7 @@ class User(Base):
     # Quick access fields cho last login (được cập nhật mỗi lần đăng nhập)
     last_login_at = Column(DateTime, nullable=True, default=None)
     last_login_ip = Column(String(45), nullable=True, default=None)  # IPv6 compatible
+
+    # Field quản lý Reset HWID
+    last_hwid_reset_at = Column(DateTime, nullable=True, default=None)
+

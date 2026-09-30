@@ -49,9 +49,16 @@ export default function HistoryStatCards({ stats }: HistoryStatCardsProps) {
           <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
             THẤT BẠI / LỖI
           </span>
-          <span className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] text-[#FFB4AB] mt-1">
-            {failed.toLocaleString("en-US")}
-          </span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] text-[#FFB4AB]">
+              {failed.toLocaleString("en-US")}
+            </span>
+            {stats.partial && stats.partial > 0 ? (
+              <span className="font-inter font-medium text-[11px] text-[#F59E0B]">
+                ({stats.partial} bán phần)
+              </span>
+            ) : null}
+          </div>
         </div>
         <div className="w-[48px] h-[48px] rounded-[12px] bg-[#FFB4AB]/10 flex items-center justify-center shrink-0">
           <AlertCircle className="w-[22px] h-[22px] text-[#FFB4AB]" />

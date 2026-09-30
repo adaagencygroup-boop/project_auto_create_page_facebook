@@ -40,6 +40,7 @@ export default function HistoryErrorModal({
 
   if (!item || !mounted) return null;
 
+  const isPartial = item.status === "PARTIAL";
   const { date, time } = formatDateTime(item.created_at);
   const vietnameseError = getVietnameseErrorMessage(item.log_detail);
   const creatorUid = formatStandardFbUid(item.creator_fb_uid);
@@ -66,12 +67,20 @@ export default function HistoryErrorModal({
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-[#1A202B]/60">
           <div className="flex items-center gap-3">
-            <div className="w-[36px] h-[36px] rounded-[10px] bg-[#FFB4AB]/15 text-[#FFB4AB] flex items-center justify-center shrink-0 border border-[#FFB4AB]/20">
+            <div
+              className={`w-[36px] h-[36px] rounded-[10px] flex items-center justify-center shrink-0 border ${
+                isPartial
+                  ? "bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/20"
+                  : "bg-[#FFB4AB]/15 text-[#FFB4AB] border-[#FFB4AB]/20"
+              }`}
+            >
               <AlertTriangle className="w-[18px] h-[18px]" />
             </div>
             <div>
               <h3 className="font-vietnam font-bold text-[15px] text-[#DDE2F3]">
-                Chi tiết lỗi tạo trang
+                {isPartial
+                  ? "Chi tiết cảnh báo bán phần (PARTIAL)"
+                  : "Chi tiết lỗi tạo trang (FAILED)"}
               </h3>
               <p className="font-inter text-[12px] text-[#8B90A0] truncate max-w-[320px]">
                 {item.page_name}
@@ -92,9 +101,19 @@ export default function HistoryErrorModal({
         {/* Modal Body */}
         <div className="p-5 space-y-4 font-inter text-[13px]">
           {/* Main Error Reason (Tiếng Việt) */}
-          <div className="p-3.5 rounded-[12px] bg-[#FFB4AB]/10 border border-[#FFB4AB]/20 flex flex-col gap-1">
-            <span className="font-semibold text-[11px] text-[#FFB4AB] uppercase tracking-wider">
-              Nguyên nhân:
+          <div
+            className={`p-3.5 rounded-[12px] border flex flex-col gap-1 ${
+              isPartial
+                ? "bg-[#F59E0B]/10 border-[#F59E0B]/20"
+                : "bg-[#FFB4AB]/10 border-[#FFB4AB]/20"
+            }`}
+          >
+            <span
+              className={`font-semibold text-[11px] uppercase tracking-wider ${
+                isPartial ? "text-[#F59E0B]" : "text-[#FFB4AB]"
+              }`}
+            >
+              {isPartial ? "Ghi chú tiến trình:" : "Nguyên nhân lỗi:"}
             </span>
             <p className="font-medium text-[13px] leading-[20px] text-[#DDE2F3]">
               {vietnameseError}
@@ -113,11 +132,19 @@ export default function HistoryErrorModal({
             </div>
             <div>
               <span className="text-[#8B90A0] block text-[11px]">Thời gian:</span>
-              <span className="text-[#DDE2F3]">{date} {time}</span>
+              <span className="text-[#DDE2F3]">
+                {date} {time}
+              </span>
             </div>
             <div>
               <span className="text-[#8B90A0] block text-[11px]">Trạng thái:</span>
-              <span className="text-[#FFB4AB] font-semibold">FAILED</span>
+              <span
+                className={`font-semibold ${
+                  isPartial ? "text-[#F59E0B]" : "text-[#FFB4AB]"
+                }`}
+              >
+                {item.status}
+              </span>
             </div>
           </div>
 
@@ -145,7 +172,11 @@ export default function HistoryErrorModal({
                 )}
               </button>
             </div>
-            <pre className="p-3.5 rounded-[10px] bg-[#0B0F17] border border-white/5 text-[#FFB4AB] font-mono text-[12px] leading-[18px] max-h-[160px] overflow-y-auto whitespace-pre-wrap break-all select-text">
+            <pre
+              className={`p-3.5 rounded-[10px] bg-[#0B0F17] border border-white/5 font-mono text-[12px] leading-[18px] max-h-[160px] overflow-y-auto whitespace-pre-wrap break-all select-text ${
+                isPartial ? "text-[#F59E0B]" : "text-[#FFB4AB]"
+              }`}
+            >
               {item.log_detail || "Không có thông tin chi tiết thêm."}
             </pre>
           </div>
