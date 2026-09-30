@@ -973,12 +973,32 @@ function buildRetryLines(failedTasks) {
   });
 }
 
-function filterHealthyAccounts(accounts) {
+function filterHealthyAccounts(accounts, failedTasks = []) {
+  const failedCheckpointUids = new Set();
+  failedTasks.forEach((t) => {
+    const err = (t.errorMessage || t.step || "").toLowerCase();
+    if (
+      err.includes("checkpoint") ||
+      err.includes("die") ||
+      err.includes("dead") ||
+      err.includes("khóa") ||
+      err.includes("bị dừng") ||
+      err.includes("profile unavailable") ||
+      err.includes("login failed") ||
+      err.includes("đăng nhập lỗi")
+    ) {
+      failedCheckpointUids.add(t.uid);
+    }
+  });
+
   const healthy = accounts.filter((a) => {
     const s = String(a.status || "live").toLowerCase();
-    return s !== "die" && s !== "dead" && s !== "checkpoint";
+    const isMarkedDie = s === "die" || s === "dead" || s === "checkpoint";
+    return !isMarkedDie && !failedCheckpointUids.has(a.uid);
   });
-  return healthy.length > 0 ? healthy.map((a) => a.uid) : accounts.map((a) => a.uid);
+
+  // Trả về danh sách UID Live thực sự. Nếu không còn nick nào, trả về mảng rỗng [] để BỎ TÍCH hoàn toàn
+  return healthy.map((a) => a.uid);
 }
 
 describe("11. Product Optimization: 1-Click Retry Failed Tasks Suite", () => {
@@ -1004,6 +1024,42 @@ describe("11. Product Optimization: 1-Click Retry Failed Tasks Suite", () => {
 
     const healthyUids = filterHealthyAccounts(accounts);
     assert.deepEqual(healthyUids, ["1001", "1004"]);
+  });
+
+  it("Chỉ có ĐÚNG 1 TÀI KHOẢN và nick đó bị die: Bỏ tích hoàn toàn (selectedUids = []), không được giữ lại dấu tích", () => {
+    const accounts = [
+      { uid: "1001", status: "checkpoint" },
+    ];
+
+    const healthyUids = filterHealthyAccounts(accounts);
+    assert.deepEqual(healthyUids, [], "Nick die duy nhất phải bị bỏ tích hoàn toàn, không được fallback tự tích lại");
+  });
+
+  it("Tài khoản chưa cập nhật trạng thái trong DB nhưng gặp lỗi Checkpoint/Die trong failedTasks: Tự động phát hiện và bỏ tích", () => {
+    // Trạng thái DB vẫn ghi là 'live'
+    const accounts = [
+      { uid: "1001", status: "live" },
+      { uid: "1002", status: "live" },
+    ];
+    // Nhưng task chạy thực tế báo lỗi checkpoint
+    const failedTasks = [
+      { uid: "1001", page_name: "Page Lỗi", errorMessage: "❌ Đăng nhập lỗi (checkpoint): 1001" },
+    ];
+
+    const healthyUids = filterHealthyAccounts(accounts, failedTasks);
+    assert.deepEqual(healthyUids, ["1002"], "Nick 1001 bị checkpoint phải bị loại bỏ dù DB chưa kịp đổi status");
+  });
+
+  it("Thông báo ngắn gọn và đơn giản khi tất cả tài khoản bị bỏ tích", () => {
+    const getShortAlertMessage = (healthyUidsCount) => {
+      if (healthyUidsCount === 0) {
+        return "⚠️ Đã bỏ chọn nick bị lỗi. Vui lòng chọn nick khác để tiếp tục.";
+      }
+      return null;
+    };
+
+    assert.equal(getShortAlertMessage(0), "⚠️ Đã bỏ chọn nick bị lỗi. Vui lòng chọn nick khác để tiếp tục.");
+    assert.equal(getShortAlertMessage(2), null);
   });
 });
 

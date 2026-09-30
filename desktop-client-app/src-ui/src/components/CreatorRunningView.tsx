@@ -64,7 +64,7 @@ interface Props {
   startTime?: number;
   onBackToSetup: (isEnded?: boolean) => void;
   onStopAll: () => Promise<void>;
-  onRetryFailed?: (failedTasks: RunningTaskItem[]) => void;
+  onRetryFailed?: (failedTasks: RunningTaskItem[]) => void | Promise<void>;
 }
 
 export default function CreatorRunningView({
@@ -900,14 +900,14 @@ export default function CreatorRunningView({
   };
 
   // ── 6. 1-Click Retry Failed Tasks ──
-  const handleRetryFailedPages = () => {
+  const handleRetryFailedPages = async () => {
     const failedTasks = taskList.filter((t) => t.status === "failed");
     if (failedTasks.length === 0) {
       alert("Không có tác vụ nào bị lỗi để chạy lại.");
       return;
     }
     if (onRetryFailed) {
-      onRetryFailed(failedTasks);
+      await onRetryFailed(failedTasks);
     } else {
       onBackToSetup();
     }

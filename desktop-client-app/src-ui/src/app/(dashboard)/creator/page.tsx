@@ -1110,7 +1110,7 @@ export default function PageCreatorRunnerPage() {
           } catch (e) {}
         }}
         onStopAll={handleStopTask}
-        onRetryFailed={(failedTasks) => {
+        onRetryFailed={async (failedTasks) => {
           // 1. Tái tạo danh sách dòng trong textarea từ các page lỗi
           const lines = failedTasks.map((t) => {
             const parts = [t.page_name];
@@ -1127,26 +1127,60 @@ export default function PageCreatorRunnerPage() {
             localStorage.setItem("pageforge_creator_page_names", rebuiltText);
           } catch (e) {}
 
-          // 2. Tự động loại bỏ các nick bị die hoặc checkpoint khỏi danh sách được chọn
-          const healthyAccs = accounts.filter((a) => {
-            const s = String(a.status || "live").toLowerCase();
-            return s !== "die" && s !== "dead" && s !== "checkpoint";
+          // 2. Nhận diện các UID bị lỗi Checkpoint/Die từ thông báo lỗi của mẻ vừa chạy
+          const failedCheckpointUids = new Set<string>();
+          failedTasks.forEach((t) => {
+            const err = (t.errorMessage || t.step || "").toLowerCase();
+            if (
+              err.includes("checkpoint") ||
+              err.includes("die") ||
+              err.includes("dead") ||
+              err.includes("khóa") ||
+              err.includes("bị dừng") ||
+              err.includes("profile unavailable") ||
+              err.includes("login failed") ||
+              err.includes("đăng nhập lỗi")
+            ) {
+              failedCheckpointUids.add(t.uid);
+            }
           });
-          if (healthyAccs.length > 0) {
-            const healthyUids = healthyAccs.map((a) => a.uid);
-            setSelectedUids(healthyUids);
-            try {
-              localStorage.setItem("pageforge_creator_selected_uids", JSON.stringify(healthyUids));
-            } catch (e) {}
-          }
 
-          // 3. Chuyển về màn hình setup
+          // 3. Tải lại danh sách tài khoản mới nhất từ Database
+          let latestAccounts = accounts;
+          try {
+            const freshAccs = await localApi.getAccounts();
+            if (Array.isArray(freshAccs) && freshAccs.length > 0) {
+              latestAccounts = freshAccs;
+              setAccounts(freshAccs);
+            }
+          } catch (e) {}
+
+          // 4. Lọc các nick Live: không mang cờ die/checkpoint và không thuộc failedCheckpointUids
+          const healthyAccs = latestAccounts.filter((a) => {
+            const s = String(a.status || "live").toLowerCase();
+            const isMarkedDie = s === "die" || s === "dead" || s === "checkpoint";
+            return !isMarkedDie && !failedCheckpointUids.has(a.uid);
+          });
+
+          // 5. Cập nhật selectedUids: Nếu nick duy nhất bị die, healthyUids = [] -> bỏ tích hoàn toàn!
+          const healthyUids = healthyAccs.map((a) => a.uid);
+          setSelectedUids(healthyUids);
+          try {
+            localStorage.setItem("pageforge_creator_selected_uids", JSON.stringify(healthyUids));
+          } catch (e) {}
+
+          // 6. Chuyển về màn hình setup
           setViewMode("setup");
           try {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
             sessionStorage.removeItem("pageforge_creator_task_list");
             sessionStorage.removeItem("pageforge_creator_start_time");
           } catch (e) {}
+
+          // 7. Thông báo ngắn gọn và đơn giản nếu tất cả nick đã bị bỏ chọn
+          if (healthyUids.length === 0) {
+            alert("⚠️ Đã bỏ chọn nick bị lỗi. Vui lòng chọn nick khác để tiếp tục.");
+          }
         }}
       />
     );
