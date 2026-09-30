@@ -75,3 +75,8 @@ class NotificationResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class BatchDeleteNotificationsPayload(BaseModel):
+    ids: List[int]
+
