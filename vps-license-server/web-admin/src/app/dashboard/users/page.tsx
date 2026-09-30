@@ -212,19 +212,6 @@ function UsersPageContent() {
             <img src="/icons/users-calendar.svg" alt="" width={16} height={16} />
             Thời gian
           </button>
-
-          <button
-            type="button"
-            onClick={() => loadUsers(true)}
-            className="users-tool-btn users-tool-btn--icon"
-            title="Xuất / làm mới"
-          >
-            <img src="/icons/users-download.svg" alt="" width={16} height={16} />
-          </button>
-
-          <button type="button" className="users-tool-btn users-tool-btn--icon" title="Tuỳ chỉnh cột">
-            <img src="/icons/users-sliders.svg" alt="" width={16} height={16} />
-          </button>
         </div>
 
         <div className="users-toolbar-right">
