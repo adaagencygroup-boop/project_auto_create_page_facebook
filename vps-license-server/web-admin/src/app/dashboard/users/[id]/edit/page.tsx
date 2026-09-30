@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
@@ -16,7 +16,6 @@ import {
   Ban,
   Unlock,
   Trash2,
-  Info,
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";

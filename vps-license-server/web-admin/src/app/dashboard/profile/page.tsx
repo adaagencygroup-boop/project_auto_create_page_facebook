@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, UserSessionSummary, UserSession, AdminMe, User } from "@/lib/api";
 import { AdminModal } from "@/app/dashboard/admins/components/AdminModal";

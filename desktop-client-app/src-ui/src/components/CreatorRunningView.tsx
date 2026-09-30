@@ -762,6 +762,14 @@ export default function CreatorRunningView({
     ) {
       hasPlayedFinishedSoundRef.current = true;
       markBatchAsNotified(currentBatchId);
+      // Permanently lock the batch completion timestamp at the exact moment it completes
+      try {
+        const batchSummary = {
+          pagesCount: totalCount,
+          timestamp: Date.now(),
+        };
+        localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+      } catch (e) {}
       if (soundEnabled) {
         playSuccessChime();
       }
