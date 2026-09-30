@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
 from app.models.user_session import UserSession
+from app.models.admin_activity_log import AdminActivityLog
 from app.schemas.admin_schema import (
     UserApprovePayload, ExtendDaysPayload, ResetHwidPayload,
     UserCreatePayload, UserEditPayload,
@@ -80,6 +81,59 @@ def _detect_device_info(user_agent: str) -> tuple:
         device_type = "Tablet" if "tablet" in ua or "ipad" in ua else "Mobile"
     
     return device_type, browser_name, os_name
+
+
+def _get_admin_from_request(request: Request, db: Session):
+    """Lay thong tin admin tu token trong request."""
+    auth_header = request.headers.get("Authorization", "") if request else ""
+    if not auth_header.startswith("Bearer "):
+        return "unknown", "unknown"
+    try:
+        token = auth_header.replace("Bearer ", "")
+        payload = decode_token(token)
+        username = payload.get("sub", "unknown")
+        role = payload.get("role", "unknown")
+        return username, role
+    except Exception:
+        return "unknown", "unknown"
+
+
+def _log_activity(
+    db: Session,
+    admin_username: str,
+    admin_role: str,
+    action_type: str,
+    target_username: str = None,
+    target_uid: int = None,
+    target_role: str = None,
+    change_detail: str = None,
+    result: str = "success",
+    error_message: str = None,
+    ip_address: str = None,
+    user_agent: str = None,
+    note: str = None,
+):
+    """Ghi log hoat dong admin vao bang admin_activity_logs."""
+    try:
+        log = AdminActivityLog(
+            admin_username=admin_username,
+            admin_role=admin_role,
+            action_type=action_type,
+            target_username=target_username,
+            target_uid=target_uid,
+            target_role=target_role,
+            change_detail=change_detail,
+            result=result,
+            error_message=error_message,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            note=note,
+            created_at=datetime.utcnow(),
+        )
+        db.add(log)
+        db.commit()
+    except Exception as e:
+        logger.warning(f"Failed to write activity log: {e}")
 
 
 # SSE queues cho Web Admin notifications
@@ -220,6 +274,22 @@ async def create_user_by_admin(
     db.commit()
     db.refresh(user)
 
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    is_admin_creation = payload.role in ("admin", "superadmin")
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="add_admin" if is_admin_creation else "create_user",
+        target_username=user.username,
+        target_uid=user.id,
+        target_role=user.role,
+        change_detail=f"Tạo mới tài khoản ({user.role}) với {payload.days} ngày",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
+
     logger.info(f"Admin created user {user.username} with role={user.role} and {payload.days} days")
     return UserResponse(
         id=user.id,
@@ -251,6 +321,18 @@ async def edit_user_by_admin(
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
     
+    changes = []
+    if payload.contact_info is not None and payload.contact_info != user.contact_info:
+        changes.append("liên hệ")
+    if payload.status is not None and payload.status != user.status:
+        changes.append(f"trạng thái ({user.status} -> {payload.status})")
+    if payload.role is not None and payload.role != user.role:
+        changes.append(f"vai trò ({user.role} -> {payload.role})")
+    if payload.password:
+        changes.append("mật khẩu")
+    if payload.days is not None:
+        changes.append(f"hạn dùng (+{payload.days} ngày)")
+
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
@@ -264,6 +346,22 @@ async def edit_user_by_admin(
 
     db.commit()
     db.refresh(user)
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    action_type = "reset_password" if (payload.password and len(changes) == 1) else "edit_user"
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type=action_type,
+        target_username=user.username,
+        target_uid=user.id,
+        target_role=user.role,
+        change_detail="Cập nhật: " + (", ".join(changes) if changes else "thông tin tài khoản"),
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
 
     broadcast_client_event(
         user.username,
@@ -290,6 +388,7 @@ async def edit_user_by_admin(
 
 @router.put("/users/{user_id}/approve")
 async def approve_user(
+    request: Request,
     user_id: int,
     payload: UserApprovePayload,
     db: Session = Depends(get_db)
@@ -299,6 +398,7 @@ async def approve_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    old_status = user.status
     user.status = "approved"
     user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
 
@@ -310,6 +410,20 @@ async def approve_user(
     )
     db.add(notif)
     db.commit()
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="approve_user",
+        target_username=user.username,
+        target_uid=user.id,
+        change_detail=f"{old_status} -> approved (+{payload.days} ngay)",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
 
     from app.core.security import create_access_token
     token = create_access_token(
@@ -339,6 +453,7 @@ async def approve_user(
 
 @router.put("/users/{user_id}/extend")
 async def extend_user(
+    request: Request,
     user_id: int,
     payload: ExtendDaysPayload,
     db: Session = Depends(get_db)
@@ -349,6 +464,7 @@ async def extend_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
+    old_expired = user.expired_at.isoformat() if user.expired_at else None
     user.expired_at = base + timedelta(days=payload.days)
 
     if payload.days >= 0:
@@ -368,6 +484,20 @@ async def extend_user(
     )
     db.add(notif)
     db.commit()
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="extend_license",
+        target_username=user.username,
+        target_uid=user.id,
+        change_detail=f"+{payload.days} ngay (het han: {user.expired_at.strftime('%d/%m/%Y') if user.expired_at else '?'})",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
 
     broadcast_client_event(
         user.username,
@@ -400,10 +530,11 @@ async def ban_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    # Chỉ superadmin mới được ban admin khác
+    # Chi superadmin moi duoc ban admin khac
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
     
+    old_status = user.status
     user.status = "banned"
 
     notif = SystemNotification(
@@ -414,6 +545,21 @@ async def ban_user(
     )
     db.add(notif)
     db.commit()
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="ban_user",
+        target_username=user.username,
+        target_uid=user.id,
+        target_role=user.role,
+        change_detail=f"{old_status} -> banned",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
 
     broadcast_client_event(
         user.username,
@@ -440,10 +586,11 @@ async def unban_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    # Chỉ superadmin mới được unban admin khác
+    # Chi superadmin moi duoc unban admin khac
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
     
+    old_status = user.status
     user.status = "approved"
 
     notif = SystemNotification(
@@ -454,6 +601,20 @@ async def unban_user(
     )
     db.add(notif)
     db.commit()
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="unban_user",
+        target_username=user.username,
+        target_uid=user.id,
+        change_detail=f"{old_status} -> approved (mo khoa)",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
 
     broadcast_client_event(
         user.username,
@@ -480,11 +641,11 @@ async def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Chỉ superadmin mới được xóa tài khoản admin
+    # Chi superadmin moi duoc xoa tai khoan admin
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
     
-    # Không cho xóa superadmin từ .env
+    # Khong cho xoa superadmin tu .env
     if user.username == settings.ADMIN_USERNAME:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -492,17 +653,34 @@ async def delete_user(
         )
 
     username = user.username
+    uid = user.id
+    role = user.role
 
-    # Xóa các thông báo hệ thống liên quan đến user này trước để tránh khóa ForeignKey
+    # Xoa cac thong bao he thong lien quan den user nay truoc de tranh khoa ForeignKey
     db.query(SystemNotification).filter(SystemNotification.user_id == user_id).delete(synchronize_session=False)
 
     db.delete(user)
     db.commit()
 
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="delete_user",
+        target_username=username,
+        target_uid=uid,
+        target_role=role,
+        change_detail=f"Da xoa tai khoan #{uid} khoi he thong",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
+
     broadcast_client_event(
         username,
         action="deleted",
-        message="Tài khoản của bạn đã bị XÓA khỏi hệ thống bởi Admin!"
+        message="Tai khoan cua ban da bi XOA khoi he thong boi Admin!"
     )
 
     logger.info(f"Admin deleted user: {username} (ID: #{user_id})")
@@ -510,18 +688,33 @@ async def delete_user(
 
 
 @router.put("/users/{user_id}/reject")
-async def reject_user(user_id: int, db: Session = Depends(get_db)):
-    """Từ chối đơn đăng ký."""
+async def reject_user(request: Request, user_id: int, db: Session = Depends(get_db)):
+    """Tu choi don dang ky."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    old_status = user.status
     user.status = "rejected"
     db.commit()
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="reject_user",
+        target_username=user.username,
+        target_uid=user.id,
+        change_detail=f"{old_status} -> rejected",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+    )
 
     broadcast_client_event(
         user.username,
         action="rejected",
-        message="Đơn đăng ký tài khoản của bạn đã bị từ chối."
+        message="Don dang ky tai khoan cua ban da bi tu choi."
     )
 
     return {"message": f"User {user.username} rejected"}
@@ -529,6 +722,7 @@ async def reject_user(user_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/users/{user_id}/hwid")
 async def reset_hwid(
+    request: Request,
     user_id: int,
     payload: ResetHwidPayload,
     db: Session = Depends(get_db)
@@ -537,6 +731,7 @@ async def reset_hwid(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    old_hwid_snippet = (user.hwid[:10] + "...") if user.hwid else "(none)"
     user.hwid = None
     now = datetime.utcnow()
     user.last_hwid_reset_at = now
@@ -576,6 +771,21 @@ async def reset_hwid(
                 pass
     except Exception:
         pass
+
+    admin_username, admin_role = _get_admin_from_request(request, db)
+    ip_address = request.client.host if request and request.client else None
+    ua = request.headers.get("user-agent", "") if request else ""
+    _log_activity(
+        db, admin_username, admin_role,
+        action_type="reset_hwid",
+        target_username=user.username,
+        target_uid=user.id,
+        change_detail=f"{old_hwid_snippet} -> Dat lai (Moi)",
+        result="success",
+        ip_address=ip_address,
+        user_agent=ua,
+        note=payload.reason if payload.reason else None,
+    )
 
     broadcast_client_event(
         user.username,
@@ -739,6 +949,15 @@ async def admin_login(
         user.last_login_ip = ip_address
         db.commit()
 
+        _log_activity(
+            db, username, "superadmin",
+            action_type="login",
+            change_detail=f"IP: {ip_address} ({device_type} / {browser} / {os_name})",
+            result="success",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
         logger.info(f"SuperAdmin login from: {username}, IP={ip_address}, Device={device_type}")
         return {"access_token": token, "token_type": "bearer", "role": "superadmin"}
 
@@ -768,11 +987,20 @@ async def admin_login(
         )
         db.add(session)
         
-        # Cập nhật last_login fields
+        # Cap nhat last_login fields
         user.last_login_at = datetime.utcnow()
         user.last_login_ip = ip_address
         
         db.commit()
+
+        _log_activity(
+            db, user.username, user.role,
+            action_type="login",
+            change_detail=f"IP: {ip_address} ({device_type} / {browser} / {os})",
+            result="success",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
         
         logger.info(f"Admin login: {user.username}, IP={ip_address}, Device={device_type}")
         
@@ -847,3 +1075,47 @@ async def get_current_admin(
     except Exception as e:
         logger.error(f"Error getting current admin: {e}")
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+
+# ─────────────── ACTIVITY LOGS ───────────────
+
+@router.get("/activity-logs")
+async def list_activity_logs(
+    request: Request,
+    skip: int = 0,
+    limit: int = 200,
+    db: Session = Depends(get_db)
+):
+    """Lay danh sach nhat ky hoat dong admin (admin_activity_logs)."""
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing authorization header")
+
+    logs = (
+        db.query(AdminActivityLog)
+        .order_by(AdminActivityLog.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    result = []
+    for log in logs:
+        result.append({
+            "id": log.id,
+            "admin_username": log.admin_username,
+            "admin_role": log.admin_role or "unknown",
+            "action_type": log.action_type,
+            "target_username": log.target_username,
+            "target_uid": log.target_uid,
+            "target_role": log.target_role,
+            "change_detail": log.change_detail,
+            "result": log.result,
+            "error_message": log.error_message,
+            "ip_address": log.ip_address,
+            "user_agent": log.user_agent,
+            "note": log.note,
+            "created_at": log.created_at.isoformat() if log.created_at else None,
+        })
+
+    return result

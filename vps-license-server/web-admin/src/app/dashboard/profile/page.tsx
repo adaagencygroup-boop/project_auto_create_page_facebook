@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, UserSessionSummary, UserSession, AdminMe, User } from "@/lib/api";
 import { AdminModal } from "@/app/dashboard/admins/components/AdminModal";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { Toast, ToastState } from "@/app/dashboard/admins/components/Toast";
 import "@/app/dashboard/admins/admins.css";
 import "./profile.css";
@@ -91,14 +92,7 @@ export default function AdminProfilePage() {
   const [sessions, setSessions] = useState<UserSessionSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [showChangePw, setShowChangePw] = useState(false);
-  const [newPw, setNewPw] = useState("");
-  const [confirmPw, setConfirmPw] = useState("");
-  const [pwMsg, setPwMsg] = useState("");
-  const [pwError, setPwError] = useState("");
-  const [showPw, setShowPw] = useState(false);
-  const [savingPw, setSavingPw] = useState(false);
-
+  const [pwModalOpen, setPwModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
 
@@ -139,25 +133,6 @@ export default function AdminProfilePage() {
 
     Promise.all([p1, p2]).finally(() => setLoading(false));
   }, [router]);
-
-  const handleChangePw = async () => {
-    setPwError(""); setPwMsg("");
-    if (!newPw.trim()) { setPwError("Vui lòng nhập mật khẩu mới."); return; }
-    if (newPw !== confirmPw) { setPwError("Mật khẩu xác nhận không khớp."); return; }
-    setSavingPw(true);
-    try {
-      if (me) {
-        await api.editUser(me.id, { password: newPw });
-        setPwMsg("✓ Đã đổi mật khẩu thành công.");
-        setNewPw(""); setConfirmPw(""); setShowChangePw(false);
-        setTimeout(() => setPwMsg(""), 4000);
-      }
-    } catch (e: any) {
-      setPwError(e.message || "Lỗi khi đổi mật khẩu.");
-    } finally {
-      setSavingPw(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -283,69 +258,31 @@ export default function AdminProfilePage() {
               <span>BẢO MẬT TÀI KHOẢN</span>
             </div>
 
-            {pwMsg && <div className="prof-msg-success">{pwMsg}</div>}
-            {pwError && <div className="prof-msg-error">{pwError}</div>}
-
-            {!showChangePw ? (
-              <div className="prof-pw-row">
-                <div className="prof-pw-row-left">
-                  <div className="prof-pw-icon-box">
-                    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                      <path d="M2.5 7.5H15.5C16.42 7.5 17.167 8.246 17.167 9.167V15C17.167 15.92 16.42 16.667 15.5 16.667H2.5C1.58 16.667 0.833 15.92 0.833 15V9.167C0.833 8.246 1.58 7.5 2.5 7.5Z" stroke="#0866FF" strokeWidth="1.5"/>
-                      <path d="M4.5 7.5V4.5C4.5 2.015 6.515 0 9 0C11.485 0 13.5 2.015 13.5 4.5V7.5" stroke="#0866FF" strokeWidth="1.5"/>
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="prof-pw-label">Mật khẩu</div>
-                    <div className="prof-pw-dots">••••••••••••</div>
-                  </div>
-                </div>
-                <button type="button" className="prof-btn-changepw" onClick={() => setShowChangePw(true)}>
-                  <svg width="12" height="14" viewBox="0 0 12 14" fill="none">
-                    <path d="M1.67 5.25H10.33C10.98 5.25 11.5 5.77 11.5 6.417V10.5C11.5 11.144 10.98 11.667 10.33 11.667H1.67C1.02 11.667 0.5 11.144 0.5 10.5V6.417C0.5 5.77 1.02 5.25 1.67 5.25Z" stroke="#0866FF" strokeWidth="1"/>
-                    <path d="M2.83 5.25V2.917C2.83 1.307 4.14 0 5.75 0C7.36 0 8.67 1.307 8.67 2.917V5.25" stroke="#0866FF" strokeWidth="1"/>
+            <div className="prof-pw-row">
+              <div className="prof-pw-row-left">
+                <div className="prof-pw-icon-box">
+                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                    <path d="M2.5 7.5H15.5C16.42 7.5 17.167 8.246 17.167 9.167V15C17.167 15.92 16.42 16.667 15.5 16.667H2.5C1.58 16.667 0.833 15.92 0.833 15V9.167C0.833 8.246 1.58 7.5 2.5 7.5Z" stroke="#0866FF" strokeWidth="1.5"/>
+                    <path d="M4.5 7.5V4.5C4.5 2.015 6.515 0 9 0C11.485 0 13.5 2.015 13.5 4.5V7.5" stroke="#0866FF" strokeWidth="1.5"/>
                   </svg>
-                  <span>Đổi mật khẩu</span>
-                </button>
-              </div>
-            ) : (
-              <div className="prof-pw-form">
-                <div className="prof-pw-field">
-                  <label className="prof-fw-label">Mật khẩu mới <span className="prof-req">*</span></label>
-                  <div className="prof-input-wrap">
-                    <input
-                      type={showPw ? "text" : "password"}
-                      className="prof-input"
-                      placeholder="Nhập mật khẩu mới..."
-                      value={newPw}
-                      onChange={(e) => setNewPw(e.target.value)}
-                      autoFocus
-                    />
-                    <button type="button" className="prof-eye-btn" onClick={() => setShowPw(!showPw)}>
-                      {showPw ? "Ẩn" : "Hiện"}
-                    </button>
-                  </div>
                 </div>
-                <div className="prof-pw-field">
-                  <label className="prof-fw-label">Xác nhận mật khẩu <span className="prof-req">*</span></label>
-                  <div className="prof-input-wrap">
-                    <input
-                      type={showPw ? "text" : "password"}
-                      className="prof-input"
-                      placeholder="Nhập lại mật khẩu mới..."
-                      value={confirmPw}
-                      onChange={(e) => setConfirmPw(e.target.value)}
-                    />
-                  </div>
-                  {confirmPw && newPw === confirmPw && <span className="prof-match-ok">✓ Mật khẩu khớp</span>}
-                  {confirmPw && newPw !== confirmPw && <span className="prof-match-err">✗ Mật khẩu không khớp</span>}
-                </div>
-                <div className="prof-pw-actions">
-                  <button type="button" className="prof-btn-cancel" onClick={() => { setShowChangePw(false); setNewPw(""); setConfirmPw(""); setPwError(""); }}>Hủy</button>
-                  <button type="button" className="prof-btn-save" onClick={handleChangePw} disabled={savingPw}>{savingPw ? "Đang lưu..." : "Lưu mật khẩu"}</button>
+                <div>
+                  <div className="prof-pw-label">Mật khẩu</div>
+                  <div className="prof-pw-dots">••••••••••••</div>
                 </div>
               </div>
-            )}
+              <button
+                type="button"
+                className="prof-btn-changepw"
+                onClick={() => setPwModalOpen(true)}
+              >
+                <svg width="12" height="14" viewBox="0 0 12 14" fill="none">
+                  <path d="M1.67 5.25H10.33C10.98 5.25 11.5 5.77 11.5 6.417V10.5C11.5 11.144 10.98 11.667 10.33 11.667H1.67C1.02 11.667 0.5 11.144 0.5 10.5V6.417C0.5 5.77 1.02 5.25 1.67 5.25Z" stroke="#0866FF" strokeWidth="1"/>
+                  <path d="M2.83 5.25V2.917C2.83 1.307 4.14 0 5.75 0C7.36 0 8.67 1.307 8.67 2.917V5.25" stroke="#0866FF" strokeWidth="1"/>
+                </svg>
+                <span>Đổi mật khẩu</span>
+              </button>
+            </div>
           </div>
 
           <div className="prof-section-divider" />
@@ -407,6 +344,16 @@ export default function AdminProfilePage() {
               }
             }).catch(console.error);
           }}
+        />
+      )}
+
+      {/* ── Change Password Modal Dialog (Figma 1:1) ── */}
+      {pwModalOpen && (
+        <ChangePasswordModal
+          isOpen={pwModalOpen}
+          username={me?.username}
+          onClose={() => setPwModalOpen(false)}
+          onSuccess={(msg) => showToast(msg, "success")}
         />
       )}
 
