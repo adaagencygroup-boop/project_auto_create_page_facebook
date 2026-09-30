@@ -132,6 +132,11 @@ def run_share_admin(
             cur_url = clean_facebook_page_url(driver.current_url or "")
             result["success"] = True
             result["page_url"] = cur_url
+            try:
+                from app.automation.login_flow import ensure_personal_profile
+                ensure_personal_profile(driver, uid=clean_creator)
+            except Exception:
+                pass
             return result
 
         # ── Bước 1: Điều hướng tới trang quản lý quyền truy cập ──
@@ -251,15 +256,16 @@ def run_share_admin(
             _post_welcome_content(driver, post_content, image_path)
             human_sleep(3.0, 5.0)
 
-        # ── Bước 10: Chuyển trạng thái về nick Facebook cá nhân ban đầu (me) ──
+        # ── Bước 10: Lấy URL Page trước khi chuyển trạng thái về nick cá nhân ──
+        from app.automation.page_flow import clean_facebook_page_url
+        cur_url = clean_facebook_page_url(driver.current_url or "")
+        if cur_url:
+            result["page_url"] = cur_url
+
         try:
-            logger.info("Switching profile back to personal account (me)...")
-            driver.get("https://web.facebook.com/me")
-            human_sleep(3.0, 5.0)
-            from app.automation.page_flow import clean_facebook_page_url
-            cur_url = clean_facebook_page_url(driver.current_url or "")
-            if cur_url:
-                result["page_url"] = cur_url
+            logger.info(f"[{clean_creator}] Switching profile back to personal account...")
+            from app.automation.login_flow import ensure_personal_profile
+            ensure_personal_profile(driver, uid=clean_creator)
         except Exception as e:
             logger.warning(f"Failed to return to personal profile: {e}")
 
@@ -268,5 +274,10 @@ def run_share_admin(
     except Exception as e:
         logger.exception(f"Share admin flow failed: {e}")
         result["error"] = str(e)
+        try:
+            from app.automation.login_flow import ensure_personal_profile
+            ensure_personal_profile(driver, uid=clean_creator)
+        except Exception:
+            pass
 
     return result

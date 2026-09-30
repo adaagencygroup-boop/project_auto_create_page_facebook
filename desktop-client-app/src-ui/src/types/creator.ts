@@ -15,4 +15,5 @@ export interface CreatePageRequest {
   delay_max?: number;
   repeat_count?: number;
   country_code?: string;
+  batch_id?: string;
 }

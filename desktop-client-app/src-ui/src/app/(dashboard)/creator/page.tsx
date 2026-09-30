@@ -187,7 +187,7 @@ function parsePageLines(rawText: string, sep: string): ParsedPageData[] {
     } else {
       parts = line.split(effectiveSep);
     }
-    parts = parts.map((p) => p.trim());
+    parts = parts.map((p) => p.trim().replace(/^["']|["']$/g, "").trim());
 
     if (parts.length === 0 || !parts[0]) continue;
 
@@ -382,6 +382,7 @@ export default function PageCreatorRunnerPage() {
     return [];
   });
   const [recentCompletedRun, setRecentCompletedRun] = useState<{
+    batchId?: string;
     pagesCount: number;
     timestamp: number;
   } | null>(() => {
@@ -390,13 +391,19 @@ export default function PageCreatorRunnerPage() {
         const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Date.now() - parsed.timestamp < 24 * 3600 * 1000) {
+          if (parsed && typeof parsed.timestamp === "number" && Date.now() - parsed.timestamp < 24 * 3600 * 1000) {
             return parsed;
           }
         }
       } catch (e) {}
     }
     return null;
+  });
+  const [currentBatchId, setCurrentBatchId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("pageforge_creator_current_batch_id") || "";
+    }
+    return "";
   });
   // Periodic ticker to smoothly update relative completion time
   const [, setCompletionTicker] = useState<number>(0);
@@ -606,6 +613,12 @@ export default function PageCreatorRunnerPage() {
       // Check running tasks state from engine
       if (taskStatus && taskStatus.running) {
         setRunning(true);
+        if (taskStatus.batch_id) {
+          setCurrentBatchId(taskStatus.batch_id);
+          try {
+            localStorage.setItem("pageforge_creator_current_batch_id", taskStatus.batch_id);
+          } catch (e) {}
+        }
         if (taskStatus.pages && taskStatus.pages.length > 0) {
           setLaunchedPages(taskStatus.pages);
           try {
@@ -622,6 +635,7 @@ export default function PageCreatorRunnerPage() {
           setTaskStartTime(taskStatus.start_time);
           try {
             sessionStorage.setItem("pageforge_creator_start_time", String(taskStatus.start_time));
+            localStorage.setItem("pageforge_creator_start_time", String(taskStatus.start_time));
           } catch (e) {}
         }
 
@@ -631,6 +645,12 @@ export default function PageCreatorRunnerPage() {
         }
       } else {
         setRunning(false);
+        if (taskStatus && taskStatus.batch_id) {
+          setCurrentBatchId(taskStatus.batch_id);
+          try {
+            localStorage.setItem("pageforge_creator_current_batch_id", taskStatus.batch_id);
+          } catch (e) {}
+        }
         if (taskStatus && taskStatus.pages && taskStatus.pages.length > 0) {
           setLaunchedPages(taskStatus.pages);
           try {
@@ -639,6 +659,34 @@ export default function PageCreatorRunnerPage() {
         }
         if (taskStatus && taskStatus.start_time) {
           setTaskStartTime(taskStatus.start_time);
+        }
+        // If task finished and has finished_time, check if recentCompletedRun needs syncing
+        if (taskStatus && taskStatus.finished_time && taskStatus.finished_time > 0) {
+          const finishedBatchId = taskStatus.batch_id || "";
+          setRecentCompletedRun((prev) => {
+            if (prev && prev.batchId === finishedBatchId && prev.timestamp) return prev;
+            let completionTimestamp = taskStatus.finished_time;
+            let pagesCount = taskStatus.pages?.length || 0;
+            try {
+              const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+              if (saved) {
+                const parsed = JSON.parse(saved);
+                if (parsed?.batchId === finishedBatchId && parsed?.timestamp) {
+                  completionTimestamp = parsed.timestamp;
+                }
+                if (parsed?.pagesCount) pagesCount = parsed.pagesCount;
+              }
+            } catch (e) {}
+            const batchSummary = {
+              batchId: finishedBatchId,
+              pagesCount: pagesCount > 0 ? pagesCount : (launchedPages.length || buildPages().length),
+              timestamp: completionTimestamp,
+            };
+            try {
+              localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+            } catch (e) {}
+            return batchSummary;
+          });
         }
         const savedMode = localStorage.getItem("pageforge_creator_view_mode");
         if (savedMode === "running") {
@@ -664,18 +712,24 @@ export default function PageCreatorRunnerPage() {
         const taskStatus = await localApi.getTaskStatus();
         if (taskStatus && taskStatus.running === false) {
           setRunning(false);
+          const finishedBatchId = taskStatus.batch_id || currentBatchId || "";
           setRecentCompletedRun((prev) => {
-            if (prev && prev.timestamp) return prev;
-            let existingTimestamp = Date.now();
+            if (prev && prev.batchId === finishedBatchId && prev.timestamp) return prev;
+            let existingTimestamp = taskStatus.finished_time || Date.now();
+            let existingPagesCount = launchedPages.length > 0 ? launchedPages.length : buildPages().length;
             try {
               const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
               if (saved) {
                 const parsed = JSON.parse(saved);
-                if (parsed?.timestamp) existingTimestamp = parsed.timestamp;
+                if (parsed?.batchId === finishedBatchId && parsed?.timestamp) {
+                  existingTimestamp = parsed.timestamp;
+                }
+                if (parsed?.pagesCount) existingPagesCount = parsed.pagesCount;
               }
             } catch (e) {}
             const batchSummary = {
-              pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+              batchId: finishedBatchId,
+              pagesCount: existingPagesCount,
               timestamp: existingTimestamp,
             };
             try {
@@ -690,7 +744,7 @@ export default function PageCreatorRunnerPage() {
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [running, viewMode, launchedPages]);
+  }, [running, viewMode, launchedPages, currentBatchId]);
 
   // ── Auto-save inputs & options to localStorage ──
   useEffect(() => {
@@ -927,14 +981,15 @@ export default function PageCreatorRunnerPage() {
 
   const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, effectiveRepeatCount]);
 
-  // Handle template download
+  // Handle template download (Chuẩn Excel UTF-8 BOM)
   const handleDownloadTemplate = () => {
     const content =
-      "Tên Page|SĐT|Email|Địa Chỉ\n" +
-      "Luna Coffee Premium|0988888888|contact@lunacoffee.com|Hoàn Kiếm, Hà Nội\n" +
-      "Nội Thất Hiện Đại SkyHome|0977123456|support@skyhome.vn|Ba Đình, Hà Nội\n" +
-      "Thời Trang Trẻ GenZ|0912345678|sales@genzstyle.com|Quận 1, TP Hồ Chí Minh\n";
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+      "Tên Page,SĐT,Email,Địa Chỉ\r\n" +
+      'Luna Coffee Premium,"\t0988888888",contact@lunacoffee.com,"Hoàn Kiếm, Hà Nội"\r\n' +
+      'Nội Thất Hiện Đại SkyHome,"\t0977123456",support@skyhome.vn,"Ba Đình, Hà Nội"\r\n' +
+      'Thời Trang Trẻ GenZ,"\t0912345678",sales@genzstyle.com,"Quận 1, TP Hồ Chí Minh"\r\n';
+    const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+    const blob = new Blob([bom, content], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -942,6 +997,7 @@ export default function PageCreatorRunnerPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // Process CSV/TXT file content
@@ -1064,6 +1120,7 @@ export default function PageCreatorRunnerPage() {
 
     const pages = buildPages();
     const now = Date.now();
+    const newBatchId = `batch_${now}`;
 
     // Clear previous logs on new batch launch
     clearAllLogs();
@@ -1073,8 +1130,12 @@ export default function PageCreatorRunnerPage() {
       localStorage.removeItem("pageforge_creator_task_list");
       localStorage.removeItem("pageforge_creator_last_completed_batch");
       localStorage.removeItem("pageforge_creator_elapsed_seconds");
+      localStorage.removeItem("pageforge_notified_batch_id");
+      localStorage.setItem("pageforge_creator_current_batch_id", newBatchId);
       setRecentCompletedRun(null);
+      setCurrentBatchId(newBatchId);
       sessionStorage.setItem("pageforge_creator_start_time", String(now));
+      localStorage.setItem("pageforge_creator_start_time", String(now));
     } catch (e) {}
 
     try {
@@ -1098,6 +1159,7 @@ export default function PageCreatorRunnerPage() {
         delay_max: delayMaxNum,
         repeat_count: effectiveRepeatCount,
         country_code: countryCode,
+        batch_id: newBatchId,
       });
 
       // Switch to running view ONLY after backend has initialized the new task
@@ -1152,24 +1214,28 @@ export default function PageCreatorRunnerPage() {
         accounts={accounts}
         maxThreads={maxThreads}
         startTime={taskStartTime}
-        onBackToSetup={(isEnded?: boolean) => {
+        batchId={currentBatchId}
+        onBackToSetup={(isEnded?: boolean, count?: number) => {
           setViewMode("setup");
           try {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
             if (isEnded) {
               setRunning(false);
               setRecentCompletedRun((prev) => {
-                if (prev && prev.timestamp) return prev;
+                if (prev && prev.batchId === currentBatchId && prev.timestamp) return prev;
                 let existingTimestamp = Date.now();
+                let existingPagesCount = count || (launchedPages.length > 0 ? launchedPages.length : buildPages().length);
                 try {
                   const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
                   if (saved) {
                     const parsed = JSON.parse(saved);
                     if (parsed?.timestamp) existingTimestamp = parsed.timestamp;
+                    if (parsed?.pagesCount) existingPagesCount = parsed.pagesCount;
                   }
                 } catch (e) {}
                 const batchSummary = {
-                  pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+                  batchId: currentBatchId,
+                  pagesCount: existingPagesCount,
                   timestamp: existingTimestamp,
                 };
                 try {

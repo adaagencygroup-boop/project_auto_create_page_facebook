@@ -41,6 +41,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
 import { parseToVietnamDate } from "@/lib/date-utils";
 import { calculateEstimatedTimeRemaining, formatDuration } from "@/lib/etr";
+import { getVietnameseErrorMessage } from "@/app/(dashboard)/history/_components/HistoryTable";
 
 export interface RunningTaskItem {
   uid: string;
@@ -63,7 +64,8 @@ interface Props {
   accounts: Account[];
   maxThreads: number;
   startTime?: number;
-  onBackToSetup: (isEnded?: boolean) => void;
+  batchId?: string;
+  onBackToSetup: (isEnded?: boolean, count?: number) => void;
   onStopAll: () => Promise<void>;
   onRetryFailed?: (failedTasks: RunningTaskItem[]) => void | Promise<void>;
 }
@@ -73,6 +75,7 @@ export default function CreatorRunningView({
   accounts,
   maxThreads,
   startTime,
+  batchId,
   onBackToSetup,
   onStopAll,
   onRetryFailed,
@@ -81,6 +84,7 @@ export default function CreatorRunningView({
   const { logs, connected, clearLogs } = useLocalSSE(true);
   const [isPaused, setIsPaused] = useState(false);
   const [isStopped, setIsStopped] = useState(false);
+  const [backendEnded, setBackendEnded] = useState(false);
   const isStoppedRef = useRef(false); // Ref để tránh stale closure trong SSE effect
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
@@ -191,32 +195,35 @@ export default function CreatorRunningView({
   );
 
   const currentBatchId = useMemo(() => {
+    if (batchId) return batchId;
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("pageforge_creator_current_batch_id");
+      if (stored) return stored;
+    }
     return `batch_${mountTimeRef.current}`;
-  }, []);
+  }, [batchId]);
 
-  const isBatchAlreadyNotified = (batchId: string): boolean => {
+  const isBatchAlreadyNotified = (bId: string): boolean => {
     if (typeof window === "undefined") return true;
     try {
       const notifiedId = localStorage.getItem("pageforge_notified_batch_id");
-      return notifiedId === batchId;
+      return notifiedId === bId;
     } catch {
       return false;
     }
   };
 
-  const markBatchAsNotified = (batchId: string) => {
+  const markBatchAsNotified = (bId: string) => {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem("pageforge_notified_batch_id", batchId);
+      localStorage.setItem("pageforge_notified_batch_id", bId);
     } catch {}
   };
 
-  // Check on mount if any task is actively running or queued to run
+  // Check on mount if any task is actively running
   useEffect(() => {
-    const hasActiveTasks = taskList.some(
-      (t) => t.status === "running" || t.status === "pending"
-    );
-    if (hasActiveTasks) {
+    const hasRunningTasks = taskList.some((t) => t.status === "running");
+    if (hasRunningTasks) {
       wasActivelyRunningRef.current = true;
     }
   }, []);
@@ -236,6 +243,7 @@ export default function CreatorRunningView({
         if (status) {
           if (status.paused !== undefined) setIsPaused(Boolean(status.paused));
           if (status.running) {
+            wasActivelyRunningRef.current = true;
             setIsStopped(false);
             isStoppedRef.current = false;
           } else if (status.stopped) {
@@ -326,6 +334,56 @@ export default function CreatorRunningView({
         const msg = logItem.message;
         const extra = logItem.extra || {};
 
+        // 0. Bắt tín hiệu hoàn tất toàn cục từ Backend (hoặc dừng khẩn cấp)
+        if (
+          extra.action === "all_finished" ||
+          msg.includes("🏁 Hoàn tất") ||
+          msg.includes("TẤT CẢ TÁC VỤ TẠO PAGE ĐÃ ĐƯỢC DỪNG")
+        ) {
+          setBackendEnded(true);
+          const isStopSignal = Boolean(extra.stopped || msg.includes("DỪNG HOÀN TOÀN"));
+          if (isStopSignal) {
+            setIsStopped(true);
+            isStoppedRef.current = true;
+          }
+          if (extra.finished_time) {
+            try {
+              let completionTimestamp = extra.finished_time;
+              const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+              let prevPagesCount = currentList.length;
+              if (saved) {
+                const parsed = JSON.parse(saved);
+                if (parsed?.batchId === currentBatchId && parsed?.timestamp) {
+                  completionTimestamp = parsed.timestamp;
+                }
+                if (parsed?.pagesCount) prevPagesCount = parsed.pagesCount;
+              }
+              localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify({
+                batchId: currentBatchId,
+                pagesCount: prevPagesCount,
+                timestamp: completionTimestamp,
+              }));
+            } catch (e) {}
+          }
+          for (let i = 0; i < currentList.length; i++) {
+            if (currentList[i].status === "pending" || currentList[i].status === "running") {
+              currentList[i] = {
+                ...currentList[i],
+                status: "failed" as const,
+                subStage: "Đã hủy",
+                percent: 100,
+                step: isStopSignal
+                  ? "Tiến trình bị dừng khẩn cấp"
+                  : "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước",
+                errorMessage: isStopSignal
+                  ? "Tiến trình bị dừng khẩn cấp"
+                  : (extra.reason || "Bị hủy do tài khoản phụ trách gặp lỗi hoặc tiến trình đã dừng"),
+              };
+              anyChanged = true;
+            }
+          }
+        }
+
         // Trích xuất UID
         let matchedUid = extra.uid || logItem.uid;
         if (!matchedUid) {
@@ -340,40 +398,41 @@ export default function CreatorRunningView({
           if (pMatch) matchedPageName = pMatch[1];
         }
 
-        if (matchedUid) {
+        if (matchedUid || matchedPageName) {
           // Tìm index của task cần cập nhật:
           let targetIndex = -1;
 
           // 1. Ưu tiên khớp chính xác cả UID và Tên Page
-          if (matchedPageName) {
+          if (matchedUid && matchedPageName) {
             targetIndex = currentList.findIndex(
               (t) => t.uid === matchedUid && t.page_name === matchedPageName
             );
-            // 1b. Hàng đợi động: Nếu page này được bốc bởi nick khác (chưa cập nhật UID thực tế), tìm theo Tên Page
-            if (targetIndex === -1) {
-              targetIndex = currentList.findIndex(
-                (t) => t.page_name === matchedPageName && t.status !== "completed"
-              );
-              if (targetIndex !== -1) {
-                currentList[targetIndex] = {
-                  ...currentList[targetIndex],
-                  uid: matchedUid,
-                  loop_round: extra.loop_round || currentList[targetIndex].loop_round,
-                };
-                anyChanged = true;
-              }
+          }
+
+          // 1b. Hàng đợi động: Nếu page này chưa có UID hoặc được bốc bởi nick khác, tìm theo Tên Page
+          if (targetIndex === -1 && matchedPageName) {
+            targetIndex = currentList.findIndex(
+              (t) => t.page_name === matchedPageName && t.status !== "completed"
+            );
+            if (targetIndex !== -1 && matchedUid) {
+              currentList[targetIndex] = {
+                ...currentList[targetIndex],
+                uid: matchedUid,
+                loop_round: extra.loop_round || currentList[targetIndex].loop_round,
+              };
+              anyChanged = true;
             }
           }
 
           // 2. Nếu log không mang tên page: tìm page đang "running" của nick này
-          if (targetIndex === -1) {
+          if (targetIndex === -1 && matchedUid) {
             targetIndex = currentList.findIndex(
               (t) => t.uid === matchedUid && t.status === "running"
             );
           }
 
           // 3. Nếu chưa có page nào running: tìm page "pending" đầu tiên của nick này
-          if (targetIndex === -1) {
+          if (targetIndex === -1 && matchedUid) {
             targetIndex = currentList.findIndex(
               (t) => t.uid === matchedUid && t.status === "pending"
             );
@@ -438,13 +497,14 @@ export default function CreatorRunningView({
               };
             } else if (extra.action === "failed") {
               taskChanged = true;
+              const errStr = extra.error || extra.reason || msg || "";
               updatedTask = {
                 ...updatedTask,
                 status: "failed" as const,
                 step: msg,
-                subStage: "Lỗi thực thi",
+                subStage: errStr.includes("hủy") ? "Đã hủy" : "Lỗi thực thi",
                 percent: 100,
-                errorMessage: extra.error || extra.reason || msg,
+                errorMessage: errStr,
               };
             } else if (!isStoppedRef.current) {
               // Priority 2: Fallback text message parsing
@@ -493,7 +553,23 @@ export default function CreatorRunningView({
                   subStage: "Final Handshake",
                   percent: 90,
                 };
-              } else if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
+              } else if (
+                msg.includes("Status: FAILED") ||
+                msg.includes("Tạo page thất bại") ||
+                msg.includes("Lỗi nghiêm trọng") ||
+                msg.includes("thất bại") ||
+                logItem.type === "error"
+              ) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "failed" as const,
+                  step: msg,
+                  subStage: "Lỗi thực thi",
+                  percent: 100,
+                  errorMessage: msg,
+                };
+              } else if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS")) {
                 taskChanged = true;
                 const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s\)]+)/);
                 const extractedUrl = urlMatch && !urlMatch[1].includes("pages/creation") ? urlMatch[1] : undefined;
@@ -504,16 +580,6 @@ export default function CreatorRunningView({
                   subStage: "Thành công",
                   percent: 100,
                   page_url: extractedUrl || (updatedTask.page_url && !updatedTask.page_url.includes("pages/creation") ? updatedTask.page_url : undefined),
-                };
-              } else if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || logItem.type === "error") {
-                taskChanged = true;
-                updatedTask = {
-                  ...updatedTask,
-                  status: "failed" as const,
-                  step: msg,
-                  subStage: "Lỗi thực thi",
-                  percent: 100,
-                  errorMessage: msg,
                 };
               }
             }
@@ -559,7 +625,13 @@ export default function CreatorRunningView({
               const record = historyMap.get(key);
               if (record && t.status !== "completed") {
                 changed = true;
-                const isSuccess = record.status === "SUCCESS" || record.status === "PARTIAL";
+                const isFailedPartial =
+                  record.status === "PARTIAL" &&
+                  (!record.page_url ||
+                    record.log_detail?.toLowerCase().includes("dừng") ||
+                    record.log_detail?.toLowerCase().includes("cấp quyền admin thất bại") ||
+                    record.log_detail?.toLowerCase().includes("phân quyền admin thất bại"));
+                const isSuccess = record.status === "SUCCESS" || (record.status === "PARTIAL" && !isFailedPartial);
                 return {
                   ...t,
                   status: isSuccess ? ("completed" as const) : ("failed" as const),
@@ -571,6 +643,7 @@ export default function CreatorRunningView({
                       : undefined,
                   percent: 100,
                   subStage: isSuccess ? "Thành công" : "Lỗi",
+                  errorMessage: !isSuccess ? (record.log_detail || t.errorMessage || "Thực thi thất bại") : undefined,
                 };
               }
               return t;
@@ -621,7 +694,57 @@ export default function CreatorRunningView({
     taskList.length > 0 &&
     hasStarted &&
     taskList.every((t) => t.status === "completed" || t.status === "failed");
-  const isProcessEnded = isStopped || isAllFinished;
+  const isProcessEnded = isStopped || isAllFinished || backendEnded;
+
+  // Định kỳ polling trạng thái Engine mỗi 2.5s để bắt kịp trường hợp backend đã dừng
+  // mà SSE log bị miss hoặc các round sau bị hủy do tài khoản lỗi
+  useEffect(() => {
+    if (isProcessEnded) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const status = await localApi.getTaskStatus();
+        if (status) {
+          if (status.paused !== undefined) setIsPaused(Boolean(status.paused));
+          // Nếu backend đã dừng hẳn (running === false) và tiến trình đã từng khởi chạy
+          if (status.running === false && hasStarted) {
+            setBackendEnded(true);
+            if (status.stopped) {
+              setIsStopped(true);
+              isStoppedRef.current = true;
+            }
+            // Tự động thanh lý các task còn pending/running sang failed
+            setTaskList((prev) => {
+              let hasPendingOrRunning = false;
+              const next = prev.map((t) => {
+                if (t.status === "pending" || t.status === "running") {
+                  hasPendingOrRunning = true;
+                  return {
+                    ...t,
+                    status: "failed" as const,
+                    subStage: "Đã hủy",
+                    percent: 100,
+                    step: status.stopped
+                      ? "Tiến trình bị dừng khẩn cấp"
+                      : "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước",
+                    errorMessage: status.stopped
+                      ? "Tiến trình bị dừng khẩn cấp"
+                      : "Bị hủy do tài khoản phụ trách gặp lỗi hoặc tiến trình đã dừng",
+                  };
+                }
+                return t;
+              });
+              return hasPendingOrRunning ? next : prev;
+            });
+          }
+        }
+      } catch (e) {
+        // Engine offline or unreachable
+      }
+    }, 2500);
+
+    return () => clearInterval(interval);
+  }, [isProcessEnded, hasStarted]);
 
   // Toggle Pause / Resume
   const handleTogglePause = async () => {
@@ -764,9 +887,18 @@ export default function CreatorRunningView({
       markBatchAsNotified(currentBatchId);
       // Permanently lock the batch completion timestamp at the exact moment it completes
       try {
+        let completionTimestamp = Date.now();
+        const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.batchId === currentBatchId && parsed?.timestamp) {
+            completionTimestamp = parsed.timestamp;
+          }
+        }
         const batchSummary = {
+          batchId: currentBatchId,
           pagesCount: totalCount,
-          timestamp: Date.now(),
+          timestamp: completionTimestamp,
         };
         localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
       } catch (e) {}
@@ -836,7 +968,7 @@ export default function CreatorRunningView({
     }
   };
 
-  // ── 4. Export CSV (UTF-8 BOM for Excel) ──
+  // ── 4. Export CSV (Chuẩn UTF-8 BOM nhị phân & Format Excel) ──
   const handleExportCSV = () => {
     const headers = [
       "STT",
@@ -853,10 +985,15 @@ export default function CreatorRunningView({
       "Chi Tiết / Lỗi",
     ];
 
-    const escapeCSV = (val?: string | number) => {
-      if (val === undefined || val === null) return '""';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
+    const escapeCSV = (val?: string | number, isTextOnly: boolean = false) => {
+      if (val === undefined || val === null || val === "") return '""';
+      // Khử triệt để các ký tự xuống dòng (\r\n, \n, \r) để tránh vỡ hàng bảng tính trong Excel
+      const sanitized = String(val).replace(/\r\n|\r|\n/g, " ; ").replace(/"/g, '""').trim();
+      // Tiền tố \t để Excel giữ nguyên chuỗi Text (UID, SĐT) không biến thành số mũ 1.00089E+14 hoặc mất số 0 đầu
+      if (isTextOnly && sanitized) {
+        return `"\t${sanitized}"`;
+      }
+      return `"${sanitized}"`;
     };
 
     const rows = taskList.map((item, idx) => {
@@ -870,36 +1007,61 @@ export default function CreatorRunningView({
           ? `Đang xử lý (${item.percent || 0}%)`
           : "Đang chờ xử lý";
 
+      const cleanUrl =
+        item.page_url && !item.page_url.includes("pages/creation")
+          ? item.page_url.startsWith("http")
+            ? item.page_url
+            : `https://${item.page_url}`
+          : "";
+
+      const rawMsg = item.errorMessage || item.step || "";
+      let errorDetail = "";
+      if (item.status === "failed") {
+        if (rawMsg.includes("dừng khẩn cấp") || rawMsg.includes("DỪNG HOÀN TOÀN") || rawMsg.includes("lệnh dừng")) {
+          errorDetail = "Đã dừng bởi lệnh Dừng khẩn cấp";
+        } else if (rawMsg.includes("Bị hủy") || rawMsg.includes("hủy do tài khoản")) {
+          errorDetail = "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước";
+        } else {
+          errorDetail = getVietnameseErrorMessage(rawMsg);
+        }
+      } else if (item.status === "completed") {
+        errorDetail = "Hoàn tất tạo trang thành công";
+      } else {
+        errorDetail = item.step || "Đang xử lý...";
+      }
+
       return [
         idx + 1,
         escapeCSV(item.page_name),
         escapeCSV(statusText),
-        escapeCSV(item.page_url || ""),
-        escapeCSV(item.uid),
-        escapeCSV(acc?.profile_name || `Nick ${item.uid.slice(-4)}`),
+        escapeCSV(cleanUrl),
+        escapeCSV(item.uid, true), // Ép kiểu text chống 1.00089E+14
+        escapeCSV(acc?.profile_name || `Nick ${item.uid ? item.uid.slice(-4) : ""}`),
         escapeCSV(acc?.proxy || "Direct IP"),
         escapeCSV(`Vòng ${item.loop_round || 1}`),
-        escapeCSV(item.phone || ""),
+        escapeCSV(item.phone || "", true), // Ép kiểu text giữ số 0 đầu
         escapeCSV(item.email || ""),
         escapeCSV(item.address || ""),
-        escapeCSV(item.errorMessage || item.step || ""),
+        escapeCSV(errorDetail),
       ].join(",");
     });
 
-    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const csvBody = [headers.join(","), ...rows].join("\r\n");
+    // Sử dụng Uint8Array chứa 3 byte nhị phân BOM UTF-8 (EF BB BF) bắt buộc để Excel nhận diện chuẩn bảng mã
+    const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+    const blob = new Blob([bom, csvBody], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     const now = new Date();
     const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     link.href = url;
-    link.setAttribute("download", `Ket_qua_tao_page_${timestamp}.csv`);
+    link.setAttribute("download", `Ket_qua_tao_fanpage_${timestamp}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    toast.success("Đã tải xuống file CSV kết quả!", "XUẤT DỮ LIỆU");
+    toast.success("Đã tải xuống file CSV kết quả (chuẩn Excel UTF-8)!", "XUẤT DỮ LIỆU");
   };
 
   // ── 5. Copy All Success URLs ──
@@ -1082,7 +1244,7 @@ export default function CreatorRunningView({
             /* Nút Quay lại Setup */
             <button
               type="button"
-              onClick={() => onBackToSetup(true)}
+              onClick={() => onBackToSetup(true, totalCount)}
               className="flex h-[38px] items-center gap-[8px] rounded-[12px] px-4 text-[13px] font-semibold text-white tracking-[0.13px] font-inter bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] shadow-sm transition-all cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />

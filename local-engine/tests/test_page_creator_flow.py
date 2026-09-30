@@ -1001,6 +1001,113 @@ class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(routes.current_task_status["running"])
         mock_close_scoped.assert_called_with(scope="creator")
 
+    # ── Test C6: Phân quyền admin thất bại -> Ghi nhận trạng thái FAILED ──
+    @patch("app.local_api.sse_broadcaster.broadcast")
+    @patch("app.database.local_db.PageRepo.create")
+    @patch("app.database.local_db.AccountRepo.get_by_uid")
+    @patch("app.database.local_db.SettingRepo.get", return_value=None)
+    @patch("app.integrations.gemini_client.GeminiClient")
+    @patch("app.automation.browser_manager.create_driver")
+    @patch("app.automation.browser_manager.close_driver_for_uid")
+    @patch("app.automation.browser_manager.get_profile_lock")
+    @patch("app.automation.login_flow.ensure_logged_in", return_value={"success": True, "reloaded": False})
+    @patch("app.automation.page_flow.run_page_creation")
+    @patch("app.automation.share_admin_flow.run_share_admin")
+    def test_failed_admin_delegation_records_failed_status(
+        self,
+        mock_share_admin,
+        mock_run_page,
+        mock_ensure_login,
+        mock_get_lock,
+        mock_close_driver,
+        mock_create_driver,
+        mock_gemini,
+        mock_setting_get,
+        mock_get_account,
+        mock_page_create,
+        mock_broadcast,
+    ):
+        mock_get_lock.return_value = MagicMock()
+        acc = Mock(uid="10001", password="enc", two_fa=None, proxy=None, cookie="c_user=10001")
+        mock_get_account.return_value = acc
+        mock_create_driver.return_value = MagicMock()
+
+        mock_run_page.return_value = {
+            "success": True,
+            "page_url": "https://www.facebook.com/MyNewPage",
+            "page_name": "My New Page",
+        }
+        # Admin delegation thất bại do sai password hoặc Facebook chặn
+        mock_share_admin.return_value = {"success": False, "error": "Sai mật khẩu xác nhận"}
+
+        page_item = {"uid": "10001", "page_name": "My New Page"}
+        res = routes._create_page_worker(page_item, target_admin_uid="20002", country_code="+84")
+
+        self.assertFalse(res["success"])
+        self.assertEqual(res["status"], "FAILED")
+        mock_page_create.assert_called_once()
+        saved = mock_page_create.call_args[0][1]
+        self.assertEqual(saved["status"], "FAILED")
+        self.assertIn("cấp quyền Admin thất bại", saved["log_detail"])
+
+    # ── Test C7: ensure_personal_profile phát hiện và xóa cookie i_user ──
+    def test_ensure_personal_profile_cleans_i_user_cookie(self):
+        from app.automation.login_flow import ensure_personal_profile
+
+        driver = MagicMock()
+        driver.get_cookie.side_effect = lambda k: (
+            {"name": "i_user", "value": "999888777"} if k == "i_user"
+            else {"name": "c_user", "value": "10001"} if k == "c_user"
+            else None
+        )
+
+        res = ensure_personal_profile(driver, uid="10001")
+        self.assertTrue(res)
+        driver.delete_cookie.assert_called_once_with("i_user")
+        driver.get.assert_called_once_with("https://www.facebook.com")
+
+    # ── Test C8: Khi nick lỗi ở vòng 1, các page vòng 2 tồn đọng được broadcast failed và all_finished ──
+    @patch("app.local_api.routes.broadcast")
+    @patch("app.local_api.routes._create_page_worker", return_value={"success": False, "reason": "checkpoint"})
+    @patch("app.local_api.routes.close_scoped_active_drivers")
+    async def test_unprocessed_round_pages_cancelled_on_early_failure(
+        self,
+        mock_close_scoped,
+        mock_worker,
+        mock_broadcast,
+    ):
+        req = routes.CreatePageRequest(
+            pages=[
+                routes.CreatePageItem(uid="10001", page_name="Page Round 1", loop_round=1),
+                routes.CreatePageItem(uid="10001", page_name="Page Round 2", loop_round=2),
+            ],
+            target_admin_uid="20002",
+            threads=1,
+            delay_min=0,
+            delay_max=0,
+            repeat_count=2,
+        )
+
+        mock_bg = MagicMock()
+        await routes.start_create_pages(req, mock_bg)
+        await routes.active_creator_task
+
+        # Worker chỉ được gọi 1 lần (vòng 1), vòng 2 không được gọi do nick đã dừng
+        self.assertEqual(mock_worker.call_count, 1)
+
+        # Kiểm tra broadcast có gửi action="failed" cho Page Round 2
+        broadcast_extras = [call.kwargs.get("extra", {}) for call in mock_broadcast.call_args_list if call.kwargs]
+        failed_extras = [ex for ex in broadcast_extras if ex.get("action") == "failed" and ex.get("page_name") == "Page Round 2"]
+        self.assertTrue(len(failed_extras) > 0)
+        self.assertIn("gặp lỗi ở vòng trước", failed_extras[0]["error"])
+
+        # Kiểm tra broadcast có gửi action="all_finished"
+        finished_extras = [ex for ex in broadcast_extras if ex.get("action") == "all_finished"]
+        self.assertTrue(len(finished_extras) > 0)
+        self.assertFalse(finished_extras[0]["running"])
+
 
 if __name__ == "__main__":
     unittest.main()
+
+

@@ -187,13 +187,33 @@ def run_page_creation(
     result = {"success": False, "page_url": "", "error": ""}
 
     try:
+        # ── Đảm bảo trình duyệt đang ở Profile cá nhân gốc, không kẹt trong Fanpage vòng trước ──
+        try:
+            from app.automation.login_flow import ensure_personal_profile
+            ensure_personal_profile(driver)
+        except Exception as pe:
+            logger.debug(f"Pre-creation ensure_personal_profile note: {pe}")
+
         # ── B1: Truy cập trang tạo Page ──
         logger.info(f"Opening page creation form for '{page_name}'")
         driver.get(PAGE_CREATION_URL)
         human_sleep(3.0, 5.0)
 
-        # ── B2: Nhập tên trang ──
-        name_input = wait_and_find(driver, PAGE_CREATION["page_name_input"])
+        # ── B2: Nhập tên trang (kèm fallback nếu phiên FB bị kẹt hoặc chưa load) ──
+        name_input = None
+        try:
+            name_input = wait_and_find(driver, PAGE_CREATION["page_name_input"], timeout=10)
+        except TimeoutException:
+            logger.warning(f"Chưa thấy form tạo trang cho '{page_name}', kích hoạt fallback reset profile cá nhân...")
+            try:
+                from app.automation.login_flow import ensure_personal_profile
+                ensure_personal_profile(driver)
+            except Exception:
+                pass
+            driver.get(PAGE_CREATION_URL)
+            human_sleep(3.5, 5.5)
+            name_input = wait_and_find(driver, PAGE_CREATION["page_name_input"], timeout=15)
+
         human_type(name_input, page_name)
         human_sleep(0.5, 1.0)
 
