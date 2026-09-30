@@ -21,7 +21,7 @@ from app.models.admin_activity_log import AdminActivityLog
 from app.schemas.admin_schema import (
     UserApprovePayload, ExtendDaysPayload, ResetHwidPayload,
     UserCreatePayload, UserEditPayload,
-    UserResponse, NotificationResponse
+    UserResponse, NotificationResponse, BatchDeleteNotificationsPayload
 )
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin"])
@@ -32,7 +32,7 @@ def require_superadmin(request: Request) -> Dict:
     """Dependency: Yêu cầu quyền superadmin. Trả về payload của token."""
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing authorization header")
+        raise HTTPException(status_code=401, detail="Thiếu thông tin xác thực đăng nhập")
     
     token = auth_header.replace("Bearer ", "")
     try:
@@ -55,7 +55,7 @@ def require_superadmin(request: Request) -> Dict:
         raise
     except Exception as e:
         logger.error(f"Token decode error: {e}")
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn hoặc không hợp lệ")
 
 
 def _detect_device_info(user_agent: str) -> tuple:
@@ -212,7 +212,7 @@ async def list_admins(
     # Chỉ admin mới được xem danh sách này
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing authorization header")
+        raise HTTPException(status_code=401, detail="Thiếu thông tin xác thực đăng nhập")
     
     token = auth_header.replace("Bearer ", "")
     payload = decode_token(token)
@@ -259,7 +259,7 @@ async def create_user_by_admin(
         require_superadmin(request)
     existing = db.query(User).filter(User.username == payload.username).first()
     if existing:
-        raise HTTPException(status_code=409, detail="Username already exists")
+        raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại trên hệ thống")
 
     expired_at = datetime.utcnow() + timedelta(days=payload.days)
     user = User(
@@ -316,7 +316,7 @@ async def edit_user_by_admin(
     # Kiểm tra quyền superadmin nếu chỉnh sửa tài khoản admin/superadmin khác
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
@@ -396,7 +396,7 @@ async def approve_user(
     """Duyệt tài khoản và cấp số ngày sử dụng."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
     old_status = user.status
     user.status = "approved"
@@ -461,7 +461,7 @@ async def extend_user(
     """Gia hạn thêm số ngày sử dụng (hoặc trừ bớt nếu payload.days âm)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
     old_expired = user.expired_at.isoformat() if user.expired_at else None
@@ -528,7 +528,7 @@ async def ban_user(
     """Khóa tài khoản vĩnh viễn."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     
     # Chi superadmin moi duoc ban admin khac
     if user.role in ("admin", "superadmin"):
@@ -584,7 +584,7 @@ async def unban_user(
     """Mở khóa tài khoản."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     
     # Chi superadmin moi duoc unban admin khac
     if user.role in ("admin", "superadmin"):
@@ -639,7 +639,7 @@ async def delete_user(
     """Xóa tài khoản người dùng khỏi hệ thống."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
     # Chi superadmin moi duoc xoa tai khoan admin
     if user.role in ("admin", "superadmin"):
@@ -692,7 +692,7 @@ async def reject_user(request: Request, user_id: int, db: Session = Depends(get_
     """Tu choi don dang ky."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     old_status = user.status
     user.status = "rejected"
     db.commit()
@@ -730,7 +730,7 @@ async def reset_hwid(
     """Reset HWID — cho phép user đăng nhập trên máy mới."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     old_hwid_snippet = (user.hwid[:10] + "...") if user.hwid else "(none)"
     user.hwid = None
     now = datetime.utcnow()
@@ -872,6 +872,25 @@ async def mark_all_read(db: Session = Depends(get_db)):
     return {"marked": True}
 
 
+@router.delete("/notifications/{notif_id}")
+async def delete_notification(notif_id: int, db: Session = Depends(get_db)):
+    notif = db.query(SystemNotification).filter(SystemNotification.id == notif_id).first()
+    if not notif:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông báo")
+    db.delete(notif)
+    db.commit()
+    return {"deleted": True, "id": notif_id}
+
+
+@router.post("/notifications/batch-delete")
+async def batch_delete_notifications(payload: BatchDeleteNotificationsPayload, db: Session = Depends(get_db)):
+    if not payload.ids:
+        return {"deleted_count": 0}
+    deleted = db.query(SystemNotification).filter(SystemNotification.id.in_(payload.ids)).delete(synchronize_session=False)
+    db.commit()
+    return {"deleted_count": deleted}
+
+
 @router.get("/notifications/stream")
 async def notifications_sse():
     """SSE stream cho realtime notifications trên Web Admin."""
@@ -1006,7 +1025,7 @@ async def admin_login(
         
         return {"access_token": token, "token_type": "bearer", "role": user.role}
 
-    raise HTTPException(status_code=401, detail="Invalid admin credentials")
+    raise HTTPException(status_code=401, detail="Tài khoản hoặc mật khẩu quản trị viên không chính xác")
 
 
 @router.get("/me")
@@ -1019,7 +1038,7 @@ async def get_current_admin(
     
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing authorization header")
+        raise HTTPException(status_code=401, detail="Thiếu thông tin xác thực đăng nhập")
     
     token = auth_header.replace("Bearer ", "")
     try:
@@ -1028,7 +1047,7 @@ async def get_current_admin(
         role = payload.get("role")
         
         if not username:
-            raise HTTPException(status_code=401, detail="Invalid token")
+            raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ")
         
         # 1. Lấy thông tin từ database trước
         user = db.query(User).filter(User.username == username).first()
@@ -1069,12 +1088,12 @@ async def get_current_admin(
                 "last_login_ip": None,
             }
         
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error getting current admin: {e}")
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn hoặc không hợp lệ")
 
 
 # ─────────────── ACTIVITY LOGS ───────────────
@@ -1089,7 +1108,7 @@ async def list_activity_logs(
     """Lay danh sach nhat ky hoat dong admin (admin_activity_logs)."""
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing authorization header")
+        raise HTTPException(status_code=401, detail="Thiếu thông tin xác thực đăng nhập")
 
     logs = (
         db.query(AdminActivityLog)

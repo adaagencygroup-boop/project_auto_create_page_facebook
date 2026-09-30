@@ -14,12 +14,14 @@ export type {
 
 function getVpsBase(): string {
   if (process.env.NEXT_PUBLIC_VPS_API_URL) return process.env.NEXT_PUBLIC_VPS_API_URL;
-  if (typeof window !== "undefined" && window.location.hostname) {
-    return `http://${window.location.hostname}:8000`;
-  }
-  return "http://localhost:8000";
+  if (typeof window !== "undefined") return "";
+  return "http://127.0.0.1:8000";
 }
-const LOCAL_ENGINE_BASE = "http://127.0.0.1:28129";
+
+function getLocalEngineBase(): string {
+  if (typeof window !== "undefined") return "/local-api";
+  return "http://127.0.0.1:28129";
+}
 
 
 function formatApiError(data: any): string {
@@ -183,13 +185,13 @@ export const vpsApi = {
 
 export const localApi = {
   checkHealth: () =>
-    fetch(`${LOCAL_ENGINE_BASE}/health`).then((r) => r.json()),
+    fetch(`${getLocalEngineBase()}/health`).then((r) => r.json()),
 
   getHwid: (): Promise<{ hwid: string }> =>
-    fetch(`${LOCAL_ENGINE_BASE}/hwid`).then((r) => r.json()),
+    fetch(`${getLocalEngineBase()}/hwid`).then((r) => r.json()),
 
   importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/import`, {
+    fetch(`${getLocalEngineBase()}/accounts/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accounts, check_status: checkStatus }),
@@ -200,14 +202,14 @@ export const localApi = {
     }),
 
   getAccounts: (): Promise<Account[]> =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts`).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/accounts`).then(async (r) => {
       if (!r.ok) return [];
       const data = await r.json();
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
 
   checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/check-status`, { method: "POST" }).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/accounts/check-status`, { method: "POST" }).then(async (r) => {
       const data = await r.json();
       if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");
       if (!r.ok) throw new Error(formatApiError(data));
@@ -215,28 +217,28 @@ export const localApi = {
     }),
 
   addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/single`, {
+    fetch(`${getLocalEngineBase()}/accounts/single`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(account),
     }).then((r) => r.json()),
 
   getAccountDetail: (uid: string): Promise<Account> =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/accounts/${encodeURIComponent(uid)}`).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
 
   deleteAccount: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
 
   bulkDeleteAccounts: (uids: string[]) =>
-    fetch(`${LOCAL_ENGINE_BASE}/accounts/bulk-delete`, {
+    fetch(`${getLocalEngineBase()}/accounts/bulk-delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uids }),
@@ -247,14 +249,14 @@ export const localApi = {
     }),
 
   openLiveBrowser: (uid: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/open-browser`, {
+    fetch(`${getLocalEngineBase()}/tasks/open-browser`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uid }),
     }).then((r) => r.json()),
 
   loginAccounts: (uids: string[], threads: number) =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/login`, {
+    fetch(`${getLocalEngineBase()}/tasks/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uids, threads }),
@@ -265,7 +267,7 @@ export const localApi = {
     }),
 
   startPageCreation: (payload: CreatePageRequest) =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/start`, {
+    fetch(`${getLocalEngineBase()}/tasks/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -276,7 +278,7 @@ export const localApi = {
     }),
 
   pausePageCreation: () =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/pause`, {
+    fetch(`${getLocalEngineBase()}/tasks/pause`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }).then(async (r) => {
@@ -291,7 +293,7 @@ export const localApi = {
     }),
 
   resumePageCreation: () =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/resume`, {
+    fetch(`${getLocalEngineBase()}/tasks/resume`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }).then(async (r) => {
@@ -318,7 +320,7 @@ export const localApi = {
     batch_id?: string;
     finished_time?: number;
   }> =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/status`)
+    fetch(`${getLocalEngineBase()}/tasks/status`)
       .then(async (r) => {
         if (!r.ok) return { running: false };
         const data = await r.json().catch(() => ({ running: false }));
@@ -327,7 +329,7 @@ export const localApi = {
       .catch(() => ({ running: false })),
 
   stopPageCreation: () =>
-    fetch(`${LOCAL_ENGINE_BASE}/tasks/stop`, {
+    fetch(`${getLocalEngineBase()}/tasks/stop`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }).then(async (r) => {
@@ -337,21 +339,21 @@ export const localApi = {
     }),
 
   getHistory: () =>
-    fetch(`${LOCAL_ENGINE_BASE}/pages/history`).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/pages/history`).then(async (r) => {
       if (!r.ok) return [];
       const data = await r.json();
       return Array.isArray(data) ? data : [];
     }).catch(() => []),
 
   getSettings: (): Promise<Record<string, string>> =>
-    fetch(`${LOCAL_ENGINE_BASE}/settings`).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/settings`).then(async (r) => {
       if (!r.ok) return {};
       const data = await r.json();
       return data || {};
     }).catch(() => ({})),
 
   saveSetting: (key: string, value: string) =>
-    fetch(`${LOCAL_ENGINE_BASE}/settings`, {
+    fetch(`${getLocalEngineBase()}/settings`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key, value }),

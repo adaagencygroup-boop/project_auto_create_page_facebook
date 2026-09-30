@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { User, UserSessionSummary, api } from "@/lib/api";
 import {
   IconDetailBadge,
@@ -34,7 +34,6 @@ export function AdminDetailDrawer({
   onViewLogs,
 }: AdminDetailDrawerProps) {
   const [sessionData, setSessionData] = useState<UserSessionSummary | null>(null);
-  const [loadingSessions, setLoadingSessions] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -60,15 +59,12 @@ export function AdminDetailDrawer({
     }
 
     const fetchSessions = async () => {
-      setLoadingSessions(true);
       try {
         const data = await api.getUserSessions(admin.id);
         setSessionData(data);
       } catch (err) {
         console.error("Failed to fetch sessions:", err);
         setSessionData(null);
-      } finally {
-        setLoadingSessions(false);
       }
     };
 
@@ -97,11 +93,6 @@ export function AdminDetailDrawer({
   
   // Số phiên hoạt động từ session data
   const activeSessions = isLocked ? 0 : (sessionData?.active_sessions_count ?? 0);
-  
-  // Device info
-  const deviceInfo = sessionData?.last_device_type && sessionData?.last_browser 
-    ? `(${sessionData.last_device_type}, ${sessionData.last_browser})`
-    : "(macOS, Web)"; // Fallback như cũ
 
   return (
     <div className="adm-drawer-backdrop" onClick={onClose}>

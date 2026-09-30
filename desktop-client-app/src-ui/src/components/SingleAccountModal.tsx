@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { localApi } from "@/lib/api_client";
 import { Check, UserRoundPlus, X } from "lucide-react";
 
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess }: Props) {
+  const [mounted, setMounted] = useState(false);
   const [uid, setUid] = useState("");
   const [password, setPassword] = useState("");
   const [twoFa, setTwoFa] = useState("");
@@ -25,6 +27,10 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
   const [proxy, setProxy] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -65,7 +71,18 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
     setProxy("");
   }, [isOpen, editUid]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, loading, onClose]);
+
+  if (!isOpen || !mounted) return null;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -117,13 +134,13 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
   const renderField = (field: (typeof fields)[number]) => (
     <label
       key={field.number}
-      className="flex min-h-[56px] min-w-0 flex-col gap-2 rounded-xl border border-[#263043] bg-[#151D2A] px-3.5 py-2 sm:flex-row sm:items-center"
+      className="flex min-h-[46px] min-w-0 items-center gap-2.5 rounded-[12px] border border-[#263043] bg-[#151D2A] px-3.5 py-1.5 focus-within:border-[#4B8EFF]/60 transition-colors"
     >
-      <span className="flex min-w-0 items-center gap-2.5 sm:w-[195px] sm:shrink-0">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#347BEA] bg-[#173B70] text-[14px] font-medium text-[#72B4FF]">
+      <span className="flex min-w-0 items-center gap-2.5 sm:w-[190px] sm:shrink-0">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#2868B2] bg-[#17355D] text-[11px] font-semibold text-[#65A7FF]">
           {field.number}
         </span>
-        <span className="truncate text-[13px] font-medium text-[#CBD3E3]" title={field.label}>
+        <span className="truncate text-[13px] font-medium text-[#CBD3E3] font-inter" title={field.label}>
           {field.label}
         </span>
       </span>
@@ -134,33 +151,45 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
         value={field.value}
         onChange={(event) => field.setValue(event.target.value)}
         placeholder={field.placeholder}
-        className="h-9 min-w-0 flex-1 rounded-lg border border-[#2B3548] bg-[#0E1522] px-3.5 text-[13px] text-[#E2E8F5] outline-none transition placeholder:text-[#747D8E] focus:border-[#438DFF] focus:ring-2 focus:ring-[#438DFF]/15 disabled:cursor-not-allowed disabled:opacity-60"
+        className="h-[36px] min-w-0 flex-1 rounded-[8px] border border-[#2B3548] bg-[#0E1522] px-3 text-[13px] font-inter text-[#E2E8F5] outline-none transition placeholder:text-[#5B667A] focus:border-[#4B8EFF] focus:ring-1 focus:ring-[#4B8EFF]/20 disabled:cursor-not-allowed disabled:opacity-50"
       />
     </label>
   );
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="relative max-h-[90vh] w-full max-w-[1000px] overflow-y-auto rounded-[20px] border border-[#293448] bg-[#101725] p-5 shadow-2xl sm:p-6">
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fadeIn select-none w-screen h-screen overflow-y-auto"
+      style={{ top: 0, left: 0, right: 0, bottom: 0, margin: 0 }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) onClose();
+      }}
+    >
+      <div
+        className="relative max-h-[90vh] w-full max-w-[1000px] overflow-y-auto rounded-[20px] border border-[#293448] bg-[#101725] p-5 shadow-2xl sm:p-6 font-inter animate-scaleUp"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={onClose}
+          disabled={loading}
           aria-label="Đóng"
-          className="absolute right-5 top-5 flex h-9 w-9 items-center justify-center rounded-lg text-[#8D96A8] transition hover:bg-white/[0.06] hover:text-white"
+          className="absolute right-5 top-5 flex h-8 w-8 items-center justify-center rounded-xl bg-[#202936] text-[#B9C2D2] transition hover:bg-[#293547] hover:text-white cursor-pointer disabled:opacity-50"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
 
-        <div className="mb-5 flex items-center gap-4 pr-10">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#1A2639] text-[#62AFFF] shadow-[0_12px_30px_rgba(23,71,134,0.2)]">
-            <UserRoundPlus className="h-6 w-6" strokeWidth={2} />
+        <div className="mb-5 flex items-center gap-3 pr-10">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[#14233D]/70 border border-[#1E3A66]/70 text-[#7BD0FF] shadow-inner">
+            <UserRoundPlus className="h-5 w-5" strokeWidth={2} />
           </div>
           <div className="min-w-0">
-            <h3 className="text-[22px] font-bold leading-tight text-[#E1E7F7] sm:text-[26px]">
+            <h3 className="text-[18px] font-bold text-[#DDE2F3] leading-[26px] font-vietnam">
               {editUid ? "Chỉnh sửa tài khoản Facebook" : "Nhập tài khoản Facebook"}
             </h3>
-            <p className="mt-1 text-[13px] text-[#B9C1D1] sm:text-[15px]">
-              Nhập danh sách tài khoản theo định dạng phân tách để tự động giải mã và lưu trữ an toàn
+            <p className="text-[13px] font-normal text-[#C1C6D6] mt-0.5 leading-[20px] font-vietnam">
+              {editUid
+                ? "Cập nhật thông tin chi tiết tài khoản Facebook để quản lý và lưu trữ an toàn"
+                : "Nhập danh sách tài khoản theo định dạng phân tách để tự động giải mã và lưu trữ an toàn"}
             </p>
           </div>
         </div>
@@ -182,14 +211,14 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="h-11 rounded-xl border border-[#354054] bg-[#1B2433] px-6 text-sm font-semibold text-[#C7CFDE] transition hover:bg-[#253044] disabled:opacity-50"
+              className="h-[38px] px-5 rounded-[12px] bg-[#1A202B] hover:bg-[#242A36] border border-white/5 text-[#C1C6D6] hover:text-white text-[13px] font-semibold tracking-[0.13px] font-inter transition cursor-pointer disabled:opacity-50"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="flex h-11 items-center gap-2 rounded-xl bg-[#2778E8] px-7 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-[#3689FA] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-[38px] items-center gap-[8px] rounded-[12px] bg-[#4B8EFF] hover:bg-[#3D7BE6] px-5 text-[13px] font-semibold text-white tracking-[0.13px] font-inter shadow-lg shadow-[#4B8EFF]/25 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 active:scale-95"
             >
               <Check className="h-4 w-4" />
               <span>{loading ? "Đang lưu..." : editUid ? "Lưu thay đổi" : "Lưu tài khoản"}</span>
@@ -199,4 +228,6 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : null;
 }

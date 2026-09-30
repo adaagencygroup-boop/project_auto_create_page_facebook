@@ -21,17 +21,17 @@ export default function NotificationTabs({
       <button
         type="button"
         onClick={() => onChangeTab("all")}
-        className={`flex flex-row items-center px-[16px] py-[6px] gap-[6px] h-[30px] rounded-full transition-all cursor-pointer ${
+        className={`flex flex-row items-center px-[16px] py-[6px] gap-[8px] h-[34px] rounded-full transition-all cursor-pointer ${
           activeTab === "all"
             ? "bg-[#ADC6FF] text-[#002E69] shadow-[0px_1px_2px_rgba(0,0,0,0.05)]"
             : "bg-[#1A202B] text-[#C1C6D6] hover:text-white hover:bg-[#222A38]"
         }`}
       >
-        <span className="font-inter font-medium text-[13px] leading-[18px] tracking-[0.13px]">
+        <span className="font-inter font-semibold text-[13px] leading-[18px] tracking-[0.13px]">
           Tất cả
         </span>
         <span
-          className={`font-inter font-medium text-[12px] leading-[16px] tracking-[0.24px] px-[6px] rounded-full flex items-center justify-center ${
+          className={`font-inter font-semibold text-[12px] leading-[16px] tracking-[0.24px] px-[6px] rounded-full flex items-center justify-center ${
             activeTab === "all"
               ? "bg-[#002E69]/20 text-[#002E69]"
               : "bg-[#ADC6FF]/20 text-[#ADC6FF]"
@@ -45,7 +45,7 @@ export default function NotificationTabs({
       <button
         type="button"
         onClick={() => onChangeTab("unread")}
-        className={`flex flex-row items-center px-[16px] py-[6px] gap-[6px] h-[30px] rounded-full transition-all cursor-pointer ${
+        className={`flex flex-row items-center px-[16px] py-[6px] gap-[8px] h-[34px] rounded-full transition-all cursor-pointer ${
           activeTab === "unread"
             ? "bg-[#ADC6FF] text-[#002E69] shadow-[0px_1px_2px_rgba(0,0,0,0.05)]"
             : "bg-[#1A202B] text-[#C1C6D6] hover:text-white hover:bg-[#222A38]"
@@ -56,11 +56,11 @@ export default function NotificationTabs({
             activeTab === "unread" ? "bg-[#002E69]" : "bg-[#ADC6FF]"
           }`}
         />
-        <span className="font-inter font-medium text-[13px] leading-[18px] tracking-[0.13px]">
+        <span className="font-inter font-semibold text-[13px] leading-[18px] tracking-[0.13px]">
           Chưa đọc
         </span>
         <span
-          className={`font-inter font-medium text-[12px] leading-[16px] tracking-[0.24px] px-[6px] rounded-full flex items-center justify-center ${
+          className={`font-inter font-semibold text-[12px] leading-[16px] tracking-[0.24px] px-[6px] rounded-full flex items-center justify-center ${
             activeTab === "unread"
               ? "bg-[#002E69]/20 text-[#002E69]"
               : "bg-[#ADC6FF]/20 text-[#ADC6FF]"

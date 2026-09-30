@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { api, User } from "@/lib/api";
 import "./admins.css";
 
@@ -166,11 +166,12 @@ export default function AdminsPage() {
     }
   };
 
-  const handleExportCSV = () => {
-    if (allAdmins.length === 0) {
+  const handleExportExcel = () => {
+    if (allAdmins.length === 0 || filtered.length === 0) {
       showToast("Không có dữ liệu để xuất", "error");
       return;
     }
+
     const headers = [
       "ID",
       "Username",
@@ -179,28 +180,108 @@ export default function AdminsPage() {
       "Trạng thái",
       "Ngày tạo",
     ];
+
+    const escapeXml = (str: string) => {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    };
+
     const rows = filtered.map((u) => [
       `#ADM-${String(u.id).padStart(3, "0")}`,
-      u.username,
-      `"${(u.contact_info || "").replace(/"/g, '""')}"`,
-      u.role,
+      u.username || "",
+      u.contact_info || "—",
+      u.role === "superadmin" ? "Super Admin" : "Admin",
       u.status === "approved" ? "Hoạt động" : "Đã khóa",
       fmtDateTime(u.created_at),
     ]);
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+
+    const headerXml = headers
+      .map(
+        (h) =>
+          `<Cell ss:StyleID="Header"><Data ss:Type="String">${escapeXml(h)}</Data></Cell>`
+      )
+      .join("");
+
+    const rowsXml = rows
+      .map((r) => {
+        const cells = r
+          .map(
+            (val, cIdx) =>
+              `<Cell ss:StyleID="${cIdx === 0 || cIdx >= 3 ? "Center" : "Left"}"><Data ss:Type="String">${escapeXml(val)}</Data></Cell>`
+          )
+          .join("");
+        return `<Row ss:Height="22">${cells}</Row>`;
+      })
+      .join("\n");
+
+    const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:o="urn:schemas-microsoft-com:office:office"
+  xmlns:x="urn:schemas-microsoft-com:office:excel"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:html="http://www.w3.org/TR/REC-html40">
+  <Styles>
+    <Style ss:ID="Default" ss:Name="Normal">
+      <Alignment ss:Vertical="Center"/>
+      <Font ss:FontName="Segoe UI" ss:Size="10" ss:Color="#334155"/>
+    </Style>
+    <Style ss:ID="Header">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="Segoe UI" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
+      <Interior ss:Color="#2563EB" ss:Pattern="Solid"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#1D4ED8"/>
+      </Borders>
+    </Style>
+    <Style ss:ID="Left">
+      <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
+      </Borders>
+    </Style>
+    <Style ss:ID="Center">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
+      </Borders>
+    </Style>
+  </Styles>
+  <Worksheet ss:Name="Danh sách Admin">
+    <Table>
+      <Column ss:Width="90"/>
+      <Column ss:Width="140"/>
+      <Column ss:Width="160"/>
+      <Column ss:Width="120"/>
+      <Column ss:Width="110"/>
+      <Column ss:Width="150"/>
+      <Row ss:Height="26">
+        ${headerXml}
+      </Row>
+      ${rowsXml}
+    </Table>
+  </Worksheet>
+</Workbook>`;
+
+    const blob = new Blob([xmlContent], {
+      type: "application/vnd.ms-excel;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute(
       "download",
-      `admins_export_${new Date().toISOString().slice(0, 10)}.csv`
+      `danh_sach_admin_${new Date().toISOString().slice(0, 10)}.xls`
     );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast(`Đã xuất ${filtered.length} admin ra CSV`);
+    URL.revokeObjectURL(url);
+    showToast(`Đã xuất thành công ${filtered.length} admin ra file Excel`);
   };
 
   return (
@@ -243,7 +324,7 @@ export default function AdminsPage() {
         sortOrder={sortOrder}
         setSortOrder={setSortOrder}
         onResetPage={() => setPage(1)}
-        onExportCSV={handleExportCSV}
+        onExportCSV={handleExportExcel}
       />
 
       {/* ── Table & Pagination ── */}

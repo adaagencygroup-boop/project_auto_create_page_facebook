@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
 import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check, AlertCircle } from "lucide-react";
 import "./AdminUserModal.css";
@@ -62,7 +62,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
         setStatus(user.status === "pending" ? "pending" : "approved");
       } else {
         setUsername("");
-        generateRandomPassword();
+        setPassword("");
         setContactInfo("");
         setHwid("");
         setDays(30);
@@ -203,7 +203,11 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
         </div>
 
         {/* Modal Form */}
-        <form noValidate onSubmit={handleSubmit} className="aum-form">
+        <form noValidate onSubmit={handleSubmit} className="aum-form" autoComplete="off">
+          {/* Prevent Chromium aggressive autofill */}
+          <input type="text" name="fake_username_remember" className="hidden" tabIndex={-1} autoComplete="off" />
+          <input type="password" name="fake_password_remember" className="hidden" tabIndex={-1} autoComplete="new-password" />
+
           {error && (
             <div className="aum-error flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -228,6 +232,8 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                   <span className="aum-input-icon">@</span>
                   <input
                     type="text"
+                    name="admin_user_username"
+                    autoComplete="off"
                     disabled={Boolean(user)}
                     value={username}
                     onChange={(e) => {
@@ -253,6 +259,8 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                   </span>
                   <input
                     type="text"
+                    name="admin_user_contact"
+                    autoComplete="off"
                     value={contactInfo}
                     onChange={(e) => {
                       setContactInfo(e.target.value);
@@ -286,6 +294,8 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
               <div className="aum-input-wrap">
                 <input
                   type={showPassword ? "text" : "password"}
+                  name="admin_user_password"
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -293,7 +303,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                       setFieldErrors((prev) => ({ ...prev, password: false }));
                     }
                   }}
-                  placeholder="FbTool#9821@"
+                  placeholder={user ? "Nhập mật khẩu mới nếu muốn đổi" : "Nhập mật khẩu khởi tạo"}
                   className={`aum-pass-input ${fieldErrors.password ? "aum-input-error" : ""}`}
                 />
                 <button
@@ -386,6 +396,8 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                 </span>
                 <input
                   type="text"
+                  name="admin_user_hwid"
+                  autoComplete="off"
                   value={hwid}
                   onChange={(e) => setHwid(e.target.value)}
                   placeholder="Để trống nếu muốn tự động gán HWID khi user login lần đầu"

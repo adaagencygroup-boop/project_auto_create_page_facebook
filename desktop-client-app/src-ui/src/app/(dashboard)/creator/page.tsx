@@ -1332,21 +1332,23 @@ export default function PageCreatorRunnerPage() {
       {/* ── Top Header Bar ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">Tạo Fanpage</h1>
-          <p className="text-xs text-gray-400 mt-1">
+          <h1 className="text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
+            Tạo Fanpage
+          </h1>
+          <p className="text-[14px] font-normal text-[#C1C6D6] mt-1 leading-[22px] font-vietnam">
             Nhập thông tin và cấu hình để bắt đầu tạo Fanpage tự động hàng loạt
           </p>
         </div>
 
         {/* Proxy Status Badge */}
-        <div className="flex items-center gap-3">
-          <div className="bg-[#111927] border border-[#1f2d42] rounded-xl px-4 py-2 flex items-center gap-3 shadow-inner">
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <div className="flex flex-col">
-              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider leading-none">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="h-[42px] bg-[#111927] border border-[#1f2d42] rounded-[12px] px-3.5 flex items-center gap-2.5 shadow-inner">
+            <ShieldCheck className="w-5 h-5 text-[#4EDEA3] shrink-0" />
+            <div className="flex flex-col justify-center">
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider leading-none font-inter">
                 Proxy Status
               </span>
-              <span className="text-xs font-bold text-emerald-400 font-mono mt-1">
+              <span className="text-xs font-bold text-[#4EDEA3] font-mono mt-1 leading-none">
                 {proxyStats.live}/{proxyStats.total} Live ({proxyStats.percent}%)
               </span>
             </div>
@@ -1354,10 +1356,10 @@ export default function PageCreatorRunnerPage() {
           <button
             type="button"
             onClick={handleRefreshProxy}
-            className="p-2.5 bg-[#111927] hover:bg-[#1c293d] border border-[#1f2d42] text-gray-400 hover:text-white rounded-xl transition shadow"
+            className="w-[42px] h-[42px] bg-[#111927] hover:bg-[#1c293d] border border-[#1f2d42] text-gray-400 hover:text-white rounded-[12px] transition shadow flex items-center justify-center cursor-pointer active:scale-95"
             title="Làm mới trạng thái tài khoản & Proxy"
           >
-            <RotateCw className={`w-4 h-4 ${refreshingProxy ? "animate-spin text-blue-400" : ""}`} />
+            <RotateCw className={`w-[16px] h-[16px] ${refreshingProxy ? "animate-spin text-[#7BD0FF]" : ""}`} />
           </button>
         </div>
       </div>
@@ -1388,7 +1390,7 @@ export default function PageCreatorRunnerPage() {
             <button
               type="button"
               onClick={() => setShowStopConfirm(true)}
-              className="px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-rose-300 border border-rose-500/30 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-3.5 py-2 rounded-[12px] bg-red-600/20 hover:bg-red-600/30 text-rose-300 border border-rose-500/30 text-[13px] font-semibold tracking-[0.13px] leading-[18px] font-inter transition flex items-center gap-[8px] cursor-pointer shadow-sm"
               title="Dừng khẩn cấp toàn bộ tiến trình"
             >
               <Square className="w-3.5 h-3.5 fill-rose-300" />
@@ -1397,9 +1399,9 @@ export default function PageCreatorRunnerPage() {
             <button
               type="button"
               onClick={() => setViewMode("running")}
-              className="px-3.5 py-1.5 rounded-xl bg-sky-500 text-white font-bold text-xs hover:bg-sky-400 transition flex items-center gap-1.5 shadow-lg shadow-sky-500/25 cursor-pointer"
+              className="px-4 py-2 rounded-[12px] bg-sky-500 text-white text-[13px] font-semibold tracking-[0.13px] leading-[18px] font-inter hover:bg-sky-400 transition flex items-center gap-[8px] shadow-lg shadow-sky-500/25 cursor-pointer"
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-4 h-4" />
               <span>Mở lại màn hình giám sát</span>
             </button>
           </div>
@@ -1429,9 +1431,9 @@ export default function PageCreatorRunnerPage() {
             <button
               type="button"
               onClick={() => setViewMode("running")}
-              className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-4 py-2 rounded-[12px] bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[13px] font-semibold tracking-[0.13px] leading-[18px] font-inter transition flex items-center gap-[8px] cursor-pointer shadow-sm"
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-4 h-4" />
               <span>Xem lại kết quả & Xuất CSV</span>
             </button>
             <button
@@ -1493,30 +1495,42 @@ export default function PageCreatorRunnerPage() {
         </div>
 
         {/* Table Contents */}
-        <div className="overflow-x-auto max-h-72 divide-y divide-[#1e293b]">
+        <div className="overflow-x-auto max-h-72 divide-y divide-white/5">
           <table className="w-full text-left border-collapse">
-            <thead className="bg-[#0b111a]/80 sticky top-0 z-10 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-              <tr>
-                <th className="py-3 px-4 w-12 text-center">
+            <thead className="bg-[#1A202B]/90 sticky top-0 z-10 border-b border-white/5">
+              <tr className="h-[48px]">
+                <th className="px-[16px] py-[12px] w-12 text-center">
                   <input
                     type="checkbox"
                     checked={isAllSelected}
                     onChange={handleToggleSelectAll}
-                    className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-0 cursor-pointer"
+                    className="w-4 h-4 rounded accent-[#4B8EFF] cursor-pointer"
                   />
                 </th>
-                <th className="py-3 px-3 w-16 text-center">STT</th>
-                <th className="py-3 px-4 w-40">UID FACEBOOK</th>
-                <th className="py-3 px-4">HỌ & TÊN TÀI KHOẢN</th>
-                <th className="py-3 px-4">TRẠNG THÁI KẾT NỐI</th>
-                <th className="py-3 px-4">TRẠNG THÁI TK</th>
-                <th className="py-3 px-4">PROXY</th>
+                <th className="px-[12px] py-[12px] w-16 text-center font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                  STT
+                </th>
+                <th className="px-[16px] py-[12px] w-40 font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                  UID FACEBOOK
+                </th>
+                <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                  HỌ & TÊN TÀI KHOẢN
+                </th>
+                <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                  TRẠNG THÁI KẾT NỐI
+                </th>
+                <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                  TRẠNG THÁI TK
+                </th>
+                <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                  PROXY
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#182333] text-xs">
+            <tbody className="divide-y divide-white/5 font-inter">
               {filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-gray-500">
+                  <td colSpan={7} className="py-12 text-center text-[#8B90A0] text-[13px] font-inter">
                     Không tìm thấy tài khoản Facebook nào phù hợp. Hãy thêm tài khoản ở mục Quản Lý Nick.
                   </td>
                 </tr>
@@ -1538,11 +1552,11 @@ export default function PageCreatorRunnerPage() {
                             : [...prev, acc.uid]
                         )
                       }
-                      className={`cursor-pointer transition-colors ${
-                        isChecked ? "bg-[#162338]/60 hover:bg-[#1a2b45]/70" : "hover:bg-[#141d2c]"
+                      className={`h-[56px] cursor-pointer transition-colors ${
+                        isChecked ? "bg-[#17243A]/60 hover:bg-[#1f304d]/70" : "hover:bg-white/[0.02]"
                       }`}
                     >
-                      <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-[16px] py-[10px] text-center" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={isChecked}
@@ -1553,52 +1567,52 @@ export default function PageCreatorRunnerPage() {
                                 : [...prev, acc.uid]
                             )
                           }
-                          className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-0 cursor-pointer"
+                          className="w-4 h-4 rounded accent-[#4B8EFF] cursor-pointer"
                         />
                       </td>
-                      <td className="py-3 px-3 text-center text-gray-400 font-mono">
+                      <td className="px-[12px] py-[10px] text-center text-[#8B90A0] font-mono text-[12px] font-medium">
                         {String(idx + 1).padStart(2, "0")}
                       </td>
-                      <td className="py-3 px-4">
-                        <span className="font-mono font-bold text-sky-400 hover:underline">
+                      <td className="px-[16px] py-[10px]">
+                        <span className="font-mono font-medium text-[12px] leading-[16px] text-[#7BD0FF] hover:underline">
                           {acc.uid}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
+                      <td className="px-[16px] py-[10px]">
+                        <div className="flex items-center gap-[10px]">
                           <div
-                            className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[10px] ${avatar.colorClass} shadow-sm`}
+                            className={`w-[28px] h-[28px] rounded-full flex items-center justify-center font-semibold text-[11px] text-white ${avatar.colorClass} shadow-sm shrink-0`}
                           >
                             {avatar.initials}
                           </div>
-                          <span className="font-medium text-gray-200">
+                          <span className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] truncate max-w-[180px]">
                             {displayName}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="px-[16px] py-[10px]">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${loginState.className}`}
+                          className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[12px] font-semibold tracking-[0.3px] ${loginState.className}`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${loginState.dot}`} />
+                          <span className={`w-[6px] h-[6px] rounded-full ${loginState.dot}`} />
                           {loginState.label}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="px-[16px] py-[10px]">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${accountState.className}`}
+                          className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[12px] font-semibold tracking-[0.3px] ${accountState.className}`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${accountState.dot}`} />
+                          <span className={`w-[6px] h-[6px] rounded-full ${accountState.dot}`} />
                           {accountState.label}
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-mono text-gray-400">
+                      <td className="px-[16px] py-[10px] font-mono font-medium text-[12px] text-[#C1C6D6]">
                         {acc.proxy ? (
                           <span className="truncate max-w-[180px] inline-block" title={acc.proxy}>
                             {acc.proxy}
                           </span>
                         ) : (
-                          <span className="text-gray-600">-</span>
+                          <span className="text-[#8B90A0]">--</span>
                         )}
                       </td>
                     </tr>
@@ -1615,15 +1629,17 @@ export default function PageCreatorRunnerPage() {
         {/* ── Left Column: Danh Sách Fanpage Cần Tạo ── */}
         <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl p-5 shadow-xl flex flex-col justify-between space-y-4 h-full">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
                 <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
                   <path d="M3.66667 12.8333H7.33333V9.16667H3.66667V12.8333ZM9.16667 12.8333H12.8333V9.16667H9.16667V12.8333ZM3.66667 7.33333H7.33333V3.66667H3.66667V7.33333ZM9.16667 7.33333H12.8333V3.66667H9.16667V7.33333ZM1.83333 16.5C1.32917 16.5 0.897569 16.3205 0.538542 15.9615C0.179514 15.6024 0 15.1708 0 14.6667V1.83333C0 1.32917 0.179514 0.897569 0.538542 0.538542C0.897569 0.179514 1.32917 0 1.83333 0H14.6667C15.1708 0 15.6024 0.179514 15.9615 0.538542C16.3205 0.897569 16.5 1.32917 16.5 1.83333V14.6667C16.5 15.1708 16.3205 15.6024 15.9615 15.9615C15.6024 16.3205 15.1708 16.5 14.6667 16.5H1.83333ZM1.83333 14.6667H14.6667V1.83333H1.83333V14.6667ZM1.83333 1.83333V14.6667V1.83333Z" fill="#7BD0FF"/>
                 </svg>
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white">Danh Sách Fanpage Cần Tạo</h3>
-                <p className="text-[11px] text-gray-400">
+                <h3 className="text-sm font-bold text-white tracking-wide">
+                  Danh Sách Fanpage Cần Tạo
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
                   Nạp danh sách từ tệp định dạng .CSV hoặc .TXT hoặc dán thủ công
                 </p>
               </div>
@@ -1632,7 +1648,7 @@ export default function PageCreatorRunnerPage() {
             <button
               type="button"
               onClick={handleDownloadTemplate}
-              className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1 hover:underline transition"
+              className="text-[13px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-[6px] hover:underline transition font-inter tracking-[0.13px]"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Tải template mẫu</span>
@@ -1640,29 +1656,29 @@ export default function PageCreatorRunnerPage() {
           </div>
 
           {/* Tab Switcher */}
-          <div className="flex items-center p-1 bg-[#0b111a] border border-[#202e42] rounded-xl text-xs font-semibold">
+          <div className="flex items-center p-1 bg-[#0b111a] border border-[#202e42] rounded-xl text-[13px] font-semibold font-inter">
             <button
               type="button"
               onClick={() => setInputTab("paste")}
-              className={`flex-1 py-1.5 px-3 rounded-lg transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-[8px] tracking-[0.13px] leading-[18px] ${
                 inputTab === "paste"
                   ? "bg-[#1d2a3d] text-white shadow-sm"
                   : "text-gray-400 hover:text-gray-200"
               }`}
             >
-              <FileText className="w-3.5 h-3.5" />
+              <FileText className="w-4 h-4" />
               <span>Dán thủ công</span>
             </button>
             <button
               type="button"
               onClick={() => setInputTab("upload")}
-              className={`flex-1 py-1.5 px-3 rounded-lg transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-[8px] tracking-[0.13px] leading-[18px] ${
                 inputTab === "upload"
                   ? "bg-[#1d2a3d] text-white shadow-sm"
                   : "text-gray-400 hover:text-gray-200"
               }`}
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-4 h-4" />
               <span>Tải tệp lên (.CSV/.TXT)</span>
             </button>
             <input
@@ -1684,23 +1700,27 @@ export default function PageCreatorRunnerPage() {
                 className="h-full flex flex-col justify-between"
               >
                 {/* Format Header */}
-                <div className="text-[11px] font-bold tracking-wider flex items-center gap-3 shrink-0 h-[18px]">
-                  <span className="text-[#C1C6D6]">ĐỊNH DẠNG:</span>
-                  <span className="text-[#7BD0FF] font-mono flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap">
-                    <span>TÊN PAGE</span>
-                    <span className="text-amber-300 font-bold bg-amber-400/10 px-1 py-0.5 rounded border border-amber-400/30 text-[10px]">
-                      {sepDisplay}
-                    </span>
-                    <span>SĐT</span>
-                    <span className="text-amber-300 font-bold bg-amber-400/10 px-1 py-0.5 rounded border border-amber-400/30 text-[10px]">
-                      {sepDisplay}
-                    </span>
-                    <span>EMAIL</span>
-                    <span className="text-amber-300 font-bold bg-amber-400/10 px-1 py-0.5 rounded border border-amber-400/30 text-[10px]">
-                      {sepDisplay}
-                    </span>
-                    <span>ĐỊA CHỈ</span>
+                <div className="flex items-center gap-2.5 text-[12px] font-inter shrink-0 mb-2">
+                  <span className="font-semibold text-[11px] uppercase tracking-[0.55px] text-[#8B90A0]">
+                    ĐỊNH DẠNG:
                   </span>
+                  <div className="flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded-[6px] bg-[#1A202B] border border-white/5 text-[#7BD0FF] font-semibold text-[12px] font-mono">
+                      Tên Page
+                    </span>
+                    <span className="text-amber-400 font-bold text-[12px] font-mono">{sepDisplay}</span>
+                    <span className="px-2 py-0.5 rounded-[6px] bg-[#1A202B] border border-white/5 text-[#C1C6D6] font-medium text-[12px] font-mono">
+                      SĐT
+                    </span>
+                    <span className="text-amber-400 font-bold text-[12px] font-mono">{sepDisplay}</span>
+                    <span className="px-2 py-0.5 rounded-[6px] bg-[#1A202B] border border-white/5 text-[#C1C6D6] font-medium text-[12px] font-mono">
+                      Email
+                    </span>
+                    <span className="text-amber-400 font-bold text-[12px] font-mono">{sepDisplay}</span>
+                    <span className="px-2 py-0.5 rounded-[6px] bg-[#1A202B] border border-white/5 text-[#C1C6D6] font-medium text-[12px] font-mono">
+                      Địa chỉ
+                    </span>
+                  </div>
                 </div>
 
                 {/* Textarea Input */}
@@ -1786,13 +1806,14 @@ export default function PageCreatorRunnerPage() {
             {/* Row 1: Delimiter Custom Dropdown */}
             <div className="flex items-center gap-2 text-xs">
               <span className="text-gray-400 text-xs shrink-0">Ký tự phân cách:</span>
-              <div className="w-56">
+              <div className="w-[240px]">
                 <CustomSelect
                   value={delimiter}
                   onChange={(val) => setDelimiter(val)}
                   options={delimiterOptions}
-                  buttonClassName="!h-[32px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner text-sky-300 font-semibold"
-                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl !min-w-[240px]"
+                  className="w-full"
+                  buttonClassName="!h-[36px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner text-sky-300 font-semibold w-full"
+                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-xl shadow-2xl w-full"
                   size="sm"
                 />
               </div>
@@ -1806,7 +1827,7 @@ export default function PageCreatorRunnerPage() {
                     onChange={(e) => setCustomDelimiter(e.target.value)}
                     placeholder="Ký tự"
                     maxLength={6}
-                    className="w-20 h-[32px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
+                    className="w-20 h-[36px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
                     title="Nhập ký tự phân cách tùy chỉnh (VD: -, ~, /, :::)"
                     autoFocus
                   />
@@ -1815,7 +1836,7 @@ export default function PageCreatorRunnerPage() {
             </div>
 
             {/* Row 2: Action buttons stacked on a new line */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-[10px]">
               <button
                 type="button"
                 onClick={() => {
@@ -1825,14 +1846,9 @@ export default function PageCreatorRunnerPage() {
                   }
                 }}
                 disabled={!pageNamesText.trim() && !uploadedFile}
-                className="h-[28px] w-[90px] rounded-[8px] bg-[#1A202B] hover:bg-[#232c3b] border border-white/[0.04] text-[#C1C6D6] hover:text-white text-xs font-medium flex items-center justify-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-[36px] px-[14px] rounded-[12px] bg-[#1A202B] hover:bg-[#242A36] border border-white/5 text-[#C1C6D6] hover:text-white text-[13px] font-semibold leading-[18px] tracking-[0.13px] font-inter flex items-center justify-center gap-[8px] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-sm"
               >
-                <svg className="w-3.5 h-3.5 text-[#C1C6D6] shrink-0" viewBox="7.5 9 13.5 10" fill="none">
-                  <path
-                    d="M16.125 17.9062V16.6562H18.625V17.9062H16.125ZM16.125 12.9062V11.6562H20.5V12.9062H16.125ZM16.125 15.4062V14.1562H19.875V15.4062H16.125ZM8.625 11.6562H8V10.4062H10.5V9.46875H13V10.4062H15.5V11.6562H14.875V17.2812C14.875 17.625 14.7526 17.9193 14.5078 18.1641C14.263 18.4089 13.9688 18.5312 13.625 18.5312H9.875C9.53125 18.5312 9.23698 18.4089 8.99219 18.1641C8.7474 17.9193 8.625 17.625 8.625 17.2812V11.6562ZM9.875 11.6562V17.2812H13.625V11.6562H9.875ZM9.875 11.6562V17.2812V11.6562Z"
-                    fill="currentColor"
-                  />
-                </svg>
+                <Trash2 className="w-4 h-4 text-[#C1C6D6]" />
                 <span>Xóa trắng</span>
               </button>
 
@@ -1842,9 +1858,9 @@ export default function PageCreatorRunnerPage() {
                   tablePreviewRef.current?.scrollIntoView({ behavior: "smooth" });
                 }}
                 disabled={parsedItems.length === 0}
-                className="h-[28px] px-3.5 rounded-[8px] bg-[#14233D]/60 hover:bg-[#1E3A66]/70 text-[#7BD0FF] border border-[#1E3A66]/80 text-xs font-medium flex items-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-[36px] px-[14px] rounded-[12px] bg-[#14233D]/80 hover:bg-[#1E3A66] border border-[#1E3A66] text-[#7BD0FF] hover:text-white text-[13px] font-semibold leading-[18px] tracking-[0.13px] font-inter flex items-center justify-center gap-[8px] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-sm"
               >
-                <Eye className="w-3.5 h-3.5 text-[#7BD0FF]" />
+                <Eye className="w-4 h-4 text-[#7BD0FF]" />
                 <span>Xem chi tiết dữ liệu</span>
               </button>
             </div>
@@ -1855,13 +1871,20 @@ export default function PageCreatorRunnerPage() {
         <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl p-5 shadow-xl flex flex-col justify-between space-y-4 h-full">
           <div className="space-y-4 flex-1 flex flex-col justify-between">
             {/* Header */}
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
                 <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
                   <path d="M7.33333 16.5V11H9.16667V12.8333H16.5V14.6667H9.16667V16.5H7.33333ZM0 14.6667V12.8333H5.5V14.6667H0ZM3.66667 11V9.16667H0V7.33333H3.66667V5.5H5.5V11H3.66667ZM7.33333 9.16667V7.33333H16.5V9.16667H7.33333ZM11 5.5V0H12.8333V1.83333H16.5V3.66667H12.8333V5.5H11ZM0 3.66667V1.83333H9.16667V3.66667H0Z" fill="#7BD0FF"/>
                 </svg>
               </div>
-              <h3 className="text-base font-bold text-white tracking-wide">Thiết Lập Job Tự Động</h3>
+              <div>
+                <h3 className="text-sm font-bold text-white tracking-wide">
+                  Thiết Lập Job Tự Động
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Cấu hình luồng chạy song song, số vòng lặp và tài khoản nhận Admin
+                </p>
+              </div>
             </div>
 
             {/* Field 1: Facebook UID nhận quyền Admin */}
@@ -2013,7 +2036,7 @@ export default function PageCreatorRunnerPage() {
                       }}
                       options={threadOptions}
                       buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-bold text-sky-300"
-                      dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl"
+                      dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-xl shadow-2xl w-full"
                       size="sm"
                     />
                   </div>
@@ -2074,7 +2097,7 @@ export default function PageCreatorRunnerPage() {
                       }}
                       options={repeatOptions}
                       buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-bold text-sky-300"
-                      dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl"
+                      dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-xl shadow-2xl w-full"
                       size="sm"
                     />
                   </div>
@@ -2195,7 +2218,7 @@ export default function PageCreatorRunnerPage() {
                   onChange={(val) => setCountryCode(val)}
                   options={countryOptions}
                   buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-medium text-white"
-                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl !min-w-[240px]"
+                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-xl shadow-2xl w-full"
                   size="sm"
                 />
               </div>
@@ -2207,7 +2230,7 @@ export default function PageCreatorRunnerPage() {
                   onChange={(val) => setGeminiModel(val)}
                   options={geminiModelOptions}
                   buttonClassName="!h-[38px] !text-xs !rounded-xl !bg-[#0b111a] !border-[#223147] hover:!border-blue-500 shadow-inner font-medium text-white"
-                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-2xl shadow-2xl !min-w-[260px]"
+                  dropdownClassName="!bg-[#0F141F] !border-[#223147] !rounded-xl shadow-2xl w-full"
                   size="sm"
                 />
               </div>
@@ -2269,10 +2292,10 @@ export default function PageCreatorRunnerPage() {
       {/* ── Section 3: Bảng Xem Chi Tiết Danh Sách Fanpage Cần Tạo ── */}
       <div
         ref={tablePreviewRef}
-        className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm scroll-mt-6"
+        className="w-full flex flex-col gap-[20px] p-[24px] rounded-[16px] bg-[#161C27]/90 border border-white/5 backdrop-blur-[12px] shadow-[0px_20px_25px_-5px_rgba(0,0,0,0.1),0px_8px_10px_-6px_rgba(0,0,0,0.1)] scroll-mt-6 select-none"
       >
         {/* Table Card Header */}
-        <div className="p-4 sm:p-5 border-b border-[#1e293b] flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-[10px] bg-[#14233D]/70 border border-[#1E3A66]/70 flex items-center justify-center shrink-0 shadow-inner">
               <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -2280,7 +2303,7 @@ export default function PageCreatorRunnerPage() {
               </svg>
             </div>
             <div>
-              <h2 className="text-base font-bold text-white tracking-wide">
+              <h2 className="text-sm font-bold text-white tracking-wide">
                 Chi Tiết Danh Sách Fanpage Cần Tạo
               </h2>
               <p className="text-xs text-gray-400 mt-0.5">
@@ -2290,22 +2313,22 @@ export default function PageCreatorRunnerPage() {
           </div>
 
           {/* Quick Badges */}
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF]">
+          <div className="flex items-center gap-[8px] flex-wrap font-inter">
+            <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF]">
               {previewPages.length} Fanpage lên lịch
             </span>
             {parsedItems.length > previewPages.length && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#1B2536] border border-[#2B3B52] text-gray-300">
+              <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#1B2536] border border-[#2B3B52] text-[#C1C6D6]">
                 {parsedItems.length - previewPages.length} chờ đợt sau
               </span>
             )}
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/70 border border-emerald-800/70 text-emerald-400">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#4EDEA3]/15 border border-[#4EDEA3]/30 text-[#4EDEA3]">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#4EDEA3]" />
               {previewPages.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
             </span>
             {previewPages.filter((i) => !validatePageItem(i).isValid).length > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#2C191E] border border-[#63222B] text-[#FF6370]">
-                <AlertCircle className="w-3.5 h-3.5 text-[#FF6370]" />
+              <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#FFB4AB]/15 border border-[#FFB4AB]/30 text-[#FFB4AB]">
+                <AlertCircle className="w-3.5 h-3.5 text-[#FFB4AB]" />
                 {previewPages.filter((i) => !validatePageItem(i).isValid).length} Lỗi
               </span>
             )}
@@ -2313,157 +2336,184 @@ export default function PageCreatorRunnerPage() {
         </div>
 
         {/* Table Content */}
-        <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#0c121d] border-b border-[#1e293b]">
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-14">
-                  STT
-                </th>
-                <th className="py-3.5 px-3 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-24 text-center">
-                  VÒNG
-                </th>
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-36">
-                  UID
-                </th>
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px]">
-                  TÊN PAGE
-                </th>
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-36">
-                  SỐ ĐIỆN THOẠI
-                </th>
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-48">
-                  EMAIL
-                </th>
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px]">
-                  ĐỊA CHỈ
-                </th>
-                <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-28">
-                  TRẠNG THÁI
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1b2638]/40">
-              {parsedItems.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-gray-500 text-xs">
-                    Chưa có dữ liệu Fanpage. Hãy nhập danh sách ở khung bên trên hoặc tải tệp .CSV / .TXT để xem chi tiết tại đây.
-                  </td>
+        <div className="w-full rounded-[12px] bg-[#080E19]/80 border border-white/5 shadow-inner backdrop-blur-[6px] overflow-hidden">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[900px]">
+              <thead>
+                <tr className="h-[64px] bg-[#1A202B]/60 border-b border-white/5">
+                  <th className="w-[60px] px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                    STT
+                  </th>
+                  <th className="w-[100px] px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">
+                    VÒNG
+                  </th>
+                  <th className="w-[160px] px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                    UID
+                  </th>
+                  <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                    TÊN PAGE
+                  </th>
+                  <th className="w-[160px] px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                    SỐ ĐIỆN THOẠI
+                  </th>
+                  <th className="w-[200px] px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                    EMAIL
+                  </th>
+                  <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                    ĐỊA CHỈ
+                  </th>
+                  <th className="w-[130px] px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">
+                    TRẠNG THÁI
+                  </th>
                 </tr>
-              ) : selectedUids.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-amber-400/90 text-xs">
-                    Vui lòng chọn ít nhất 1 tài khoản Facebook ở danh sách bên trái để phân bổ lịch tạo theo từng vòng.
-                  </td>
-                </tr>
-              ) : (
-                previewPages.map((item, idx) => {
-                  const assignedUid = item.uid;
+              </thead>
+              <tbody className="divide-y divide-white/5 font-inter">
+                {parsedItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-16 text-center text-[#8B90A0] text-[13px] font-inter">
+                      Chưa có dữ liệu Fanpage. Hãy nhập danh sách ở khung bên trên hoặc tải tệp .CSV / .TXT để xem chi tiết tại đây.
+                    </td>
+                  </tr>
+                ) : selectedUids.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-16 text-center text-[#F59E0B] text-[13px] font-inter">
+                      Vui lòng chọn ít nhất 1 tài khoản Facebook ở danh sách bên trái để phân bổ lịch tạo theo từng vòng.
+                    </td>
+                  </tr>
+                ) : (
+                  previewPages.map((item, idx) => {
+                    const assignedUid = item.uid;
 
-                  const {
-                    isValid,
-                    errors,
-                    isPhoneMissing,
-                    isPhoneInvalid,
-                    isEmailInvalid,
-                  } = validatePageItem(item);
+                    const {
+                      isValid,
+                      errors,
+                      isPhoneMissing,
+                      isPhoneInvalid,
+                      isEmailInvalid,
+                    } = validatePageItem(item);
 
-                  return (
-                    <tr
-                      key={idx}
-                      className="border-b border-[#1b2638]/60 hover:bg-[#141d2c]/80 transition text-xs"
-                    >
-                      {/* STT */}
-                      <td className="py-3.5 px-4 font-mono text-gray-400">
-                        {String(idx + 1).padStart(2, "0")}
-                      </td>
+                    return (
+                      <tr
+                        key={idx}
+                        className="h-[72px] hover:bg-white/[0.02] transition-colors group"
+                      >
+                        {/* STT */}
+                        <td className="px-[16px] py-[12px] font-mono text-[12px] font-medium text-[#8B90A0]">
+                          {String(idx + 1).padStart(2, "0")}
+                        </td>
 
-                      {/* VÒNG */}
-                      <td className="py-3.5 px-3 text-center">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
-                          Vòng {item.loop_round || 1}
-                        </span>
-                      </td>
-
-                      {/* UID */}
-                      <td className="py-3.5 px-4 font-mono font-medium text-[#7BD0FF]">
-                        {assignedUid}
-                      </td>
-
-                      {/* TÊN PAGE */}
-                      <td className="py-3.5 px-4 font-medium text-white">
-                        {item.page_name ? (
-                          item.page_name
-                        ) : (
-                          <span className="text-red-400 italic font-semibold">(Thiếu tên Fanpage)</span>
-                        )}
-                      </td>
-
-                      {/* SỐ ĐIỆN THOẠI */}
-                      <td className="py-3.5 px-4 font-mono">
-                        {isPhoneMissing ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] text-[11px] font-medium bg-[#2C2123] border border-[#52292E] text-[#FF8585]">
-                            <AlertCircle className="w-3 h-3 text-[#FF8585]" />
-                            Thiếu SĐT
+                        {/* VÒNG */}
+                        <td className="px-[16px] py-[12px] text-center">
+                          <span className="inline-block px-[10px] py-[4px] rounded-[6px] bg-[#1A202B] text-[#7BD0FF] font-medium text-[11px] leading-[16px] tracking-[0.55px] text-center border border-white/5 font-mono">
+                            Vòng {item.loop_round || 1}
                           </span>
-                        ) : isPhoneInvalid ? (
+                        </td>
+
+                        {/* UID */}
+                        <td className="px-[16px] py-[12px]">
                           <span
-                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] text-[11px] font-medium bg-[#2C2123] border border-[#52292E] text-[#FF8585]"
-                            title="Số điện thoại cần từ 8-15 chữ số"
+                            className="font-medium text-[12px] leading-[16px] text-[#7BD0FF] font-mono truncate block"
+                            title={assignedUid}
                           >
-                            <AlertCircle className="w-3 h-3 text-[#FF8585]" />
-                            {item.phone}
+                            {assignedUid}
                           </span>
-                        ) : (
-                          <span className="text-gray-300">{item.phone}</span>
-                        )}
-                      </td>
+                        </td>
 
-                      {/* EMAIL */}
-                      <td className="py-3.5 px-4 font-mono">
-                        {isEmailInvalid ? (
+                        {/* TÊN PAGE */}
+                        <td className="px-[16px] py-[12px]">
                           <span
-                            className="inline-flex items-center gap-1 text-[#FF8585]"
-                            title="Email không đúng định dạng (thiếu @ hoặc domain)"
+                            className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] truncate max-w-[200px] block"
+                            title={item.page_name}
                           >
-                            <AlertCircle className="w-3 h-3 text-[#FF8585] shrink-0" />
-                            <span className="underline decoration-dotted">{item.email}</span>
+                            {item.page_name ? (
+                              item.page_name
+                            ) : (
+                              <span className="text-[#FFB4AB] italic font-semibold">(Thiếu tên Fanpage)</span>
+                            )}
                           </span>
-                        ) : (
-                          <span className="text-gray-300">
-                            {item.email || <span className="text-gray-600">-</span>}
-                          </span>
-                        )}
-                      </td>
+                        </td>
 
-                      {/* ĐỊA CHỈ */}
-                      <td className="py-3.5 px-4 text-gray-300">
-                        {item.address || <span className="text-gray-600">-</span>}
-                      </td>
+                        {/* SỐ ĐIỆN THOẠI */}
+                        <td className="px-[16px] py-[12px]">
+                          {isPhoneMissing ? (
+                            <span className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30">
+                              <AlertCircle className="w-3 h-3 text-[#FFB4AB]" />
+                              Thiếu SĐT
+                            </span>
+                          ) : isPhoneInvalid ? (
+                            <span
+                              className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30"
+                              title="Số điện thoại cần từ 8-15 chữ số"
+                            >
+                              <AlertCircle className="w-3 h-3 text-[#FFB4AB]" />
+                              {item.phone}
+                            </span>
+                          ) : (
+                            <span className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] font-mono">
+                              {item.phone}
+                            </span>
+                          )}
+                        </td>
 
-                      {/* TRẠNG THÁI */}
-                      <td className="py-3.5 px-4">
-                        {isValid ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0D2824] border border-[#135446] text-[#4EDEA3]">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[#4EDEA3]" />
-                            Hợp lệ
-                          </span>
-                        ) : (
+                        {/* EMAIL */}
+                        <td className="px-[16px] py-[12px]">
+                          {isEmailInvalid ? (
+                            <span
+                              className="inline-flex items-center gap-1 text-[#FFB4AB] text-[12px] font-mono"
+                              title="Email không đúng định dạng (thiếu @ hoặc domain)"
+                            >
+                              <AlertCircle className="w-3 h-3 text-[#FFB4AB] shrink-0" />
+                              <span className="underline decoration-dotted">{item.email}</span>
+                            </span>
+                          ) : (
+                            <span
+                              className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] font-mono truncate max-w-[180px] block"
+                              title={item.email || "--"}
+                            >
+                              {item.email || "--"}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* ĐỊA CHỈ */}
+                        <td className="px-[16px] py-[12px]">
                           <span
-                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#2C191E] border border-[#63222B] text-[#FF6370] cursor-help"
-                            title={errors.join(" • ")}
+                            className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] truncate max-w-[180px] block"
+                            title={item.address || "--"}
                           >
-                            <AlertCircle className="w-3.5 h-3.5 text-[#FF6370]" />
-                            Lỗi
+                            {item.address || "--"}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                        </td>
+
+                        {/* TRẠNG THÁI */}
+                        <td className="px-[16px] py-[12px] text-center">
+                          {isValid ? (
+                            <span className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#4EDEA3]/15 text-[#4EDEA3] font-semibold text-[12px] tracking-[0.3px]">
+                              <span className="w-[6px] h-[6px] rounded-full bg-[#4EDEA3] shadow-[0px_0px_8px_rgba(78,222,163,0.9)]" />
+                              Hợp lệ
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#FFB4AB]/15 text-[#FFB4AB] font-semibold text-[12px] tracking-[0.3px] cursor-help"
+                              title={errors.join(" • ")}
+                            >
+                              <span className="w-[6px] h-[6px] rounded-full bg-[#FFB4AB] shadow-[0px_0px_8px_rgba(255,180,171,0.9)]" />
+                              Lỗi
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Accent Blue Line under table */}
+          <div className="w-full px-[16px] py-[4px]">
+            <div className="w-full h-[3px] bg-[#4B8EFF] rounded-full opacity-80" />
+          </div>
         </div>
       </div>
 
@@ -2547,7 +2597,7 @@ export default function PageCreatorRunnerPage() {
               <button
                 type="button"
                 onClick={() => setShowStopConfirm(true)}
-                className="h-[36px] px-4 rounded-[8px] bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs shadow-lg shadow-red-600/20 flex items-center gap-2 transition cursor-pointer"
+                className="h-[38px] px-5 rounded-[12px] bg-red-600/90 hover:bg-red-600 text-white font-semibold text-[13px] tracking-[0.13px] leading-[18px] font-inter shadow-lg shadow-red-600/20 flex items-center gap-[8px] transition cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-white" />
                 <span>DỪNG TIẾN TRÌNH</span>
@@ -2562,7 +2612,7 @@ export default function PageCreatorRunnerPage() {
                   background: "linear-gradient(90deg, #002E69 0%, #1B8DFD 100%)",
                   boxShadow: "0px 0px 25px rgba(27, 141, 253, 0.45)",
                 }}
-                className="h-[36px] px-4 rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98] animate-pulse cursor-pointer shadow-lg"
+                className="h-[38px] px-5 rounded-[12px] font-semibold text-[13px] text-white tracking-[0.13px] leading-[18px] font-inter flex items-center justify-center gap-[8px] transition-all hover:brightness-110 active:scale-[0.98] animate-pulse cursor-pointer shadow-lg"
                 title="Bấm để mở màn hình giám sát tiến trình"
               >
                 <Loader2 className="w-4 h-4 animate-spin text-white shrink-0" />
@@ -2576,7 +2626,7 @@ export default function PageCreatorRunnerPage() {
                   background: "linear-gradient(90deg, #002E69 0%, #1B8DFD 100%)",
                   boxShadow: "0px 0px 25px rgba(27, 141, 253, 0.45)",
                 }}
-                className={`h-[36px] w-[154px] rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98] ${
+                className={`h-[38px] px-5 rounded-[12px] font-semibold text-[13px] text-white tracking-[0.13px] leading-[18px] font-inter flex items-center justify-center gap-[8px] transition-all hover:brightness-110 active:scale-[0.98] ${
                   delayOverallError ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
                 }`}
               >
@@ -2620,27 +2670,27 @@ export default function PageCreatorRunnerPage() {
 
             {/* Modal Table Body */}
             <div className="overflow-y-auto p-4 flex-1">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-[#0b111a] text-gray-400 text-[11px] uppercase sticky top-0 border-b border-[#203047]">
-                  <tr>
-                    <th className="py-2.5 px-3 w-12 text-center">#</th>
-                    <th className="py-2.5 px-3">Nick (UID Phụ trách)</th>
-                    <th className="py-2.5 px-3">Tên Page</th>
-                    <th className="py-2.5 px-3">SĐT</th>
-                    <th className="py-2.5 px-3">Email</th>
-                    <th className="py-2.5 px-3">Địa Chỉ</th>
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-[#1A202B]/90 text-[#C1C6D6] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase sticky top-0 border-b border-white/5">
+                  <tr className="h-[44px]">
+                    <th className="px-[12px] py-[10px] w-12 text-center font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">#</th>
+                    <th className="px-[14px] py-[10px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">Nick (UID Phụ trách)</th>
+                    <th className="px-[14px] py-[10px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">Tên Page</th>
+                    <th className="px-[14px] py-[10px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">SĐT</th>
+                    <th className="px-[14px] py-[10px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">Email</th>
+                    <th className="px-[14px] py-[10px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">Địa Chỉ</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#182333]">
+                <tbody className="divide-y divide-white/5 font-inter">
                   {previewPages.map((page, idx) => (
-                    <tr key={idx} className="hover:bg-[#152030]/60">
-                      <td className="py-2.5 px-3 text-center text-gray-500 font-mono">{idx + 1}</td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-sky-400">{page.uid}</td>
-                      <td className="py-2.5 px-3 font-semibold text-white">{page.page_name}</td>
-                      <td className="py-2.5 px-3 font-mono text-emerald-400">{page.phone || "-"}</td>
-                      <td className="py-2.5 px-3 text-gray-300">{page.email || "-"}</td>
-                      <td className="py-2.5 px-3 text-amber-300/90 truncate max-w-[150px]" title={page.address}>
-                        {page.address || "-"}
+                    <tr key={idx} className="h-[48px] hover:bg-white/[0.02] transition-colors">
+                      <td className="px-[12px] py-[10px] text-center text-[#8B90A0] font-mono text-[12px] font-medium">{idx + 1}</td>
+                      <td className="px-[14px] py-[10px] font-mono font-medium text-[12px] text-[#7BD0FF]">{page.uid}</td>
+                      <td className="px-[14px] py-[10px] font-semibold text-[13px] leading-[18px] text-[#DDE2F3]">{page.page_name}</td>
+                      <td className="px-[14px] py-[10px] font-mono font-medium text-[12px] text-[#C1C6D6]">{page.phone || "--"}</td>
+                      <td className="px-[14px] py-[10px] font-medium text-[12px] text-[#C1C6D6]">{page.email || "--"}</td>
+                      <td className="px-[14px] py-[10px] font-medium text-[12px] text-[#C1C6D6] truncate max-w-[150px]" title={page.address}>
+                        {page.address || "--"}
                       </td>
                     </tr>
                   ))}

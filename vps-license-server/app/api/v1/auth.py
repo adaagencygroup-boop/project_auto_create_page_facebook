@@ -105,7 +105,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Username already exists"
+            detail="Tên đăng nhập đã tồn tại trên hệ thống"
         )
 
     user = User(

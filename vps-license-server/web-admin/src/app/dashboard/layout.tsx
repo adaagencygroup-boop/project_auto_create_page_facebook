@@ -77,26 +77,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const displayName = adminInfo?.username || "...";
   const displayRole = adminInfo?.role === "superadmin" ? "Super Admin" : "Admin";
-  const displayEmail = adminInfo?.contact_info || "";
 
   return (
     <div className="dash-shell">
       <header className="dash-header">
         <div className="dash-header-inner">
           <div className="dash-header-left">
-            <div className="dash-brand">
+            <Link href="/dashboard/users" className="dash-brand">
               <div className="dash-brand-icon">
                 <img src="/icons/users-brand-bolt.svg" alt="" />
               </div>
               <span className="dash-brand-title">FB Tool Admin</span>
-            </div>
+            </Link>
 
             <nav className="dash-nav">
               {NAV.map((item) => {
-                const active =
-                  item.href === "/dashboard"
-                    ? pathname === "/dashboard"
-                    : pathname.startsWith(item.href);
+                const active = pathname.startsWith(item.href);
                 return (
                   <Link
                     key={item.href}
