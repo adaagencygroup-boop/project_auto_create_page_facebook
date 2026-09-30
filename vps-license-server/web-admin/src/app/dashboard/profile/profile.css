@@ -665,3 +665,352 @@
   background: #fee2e2;
   border-color: #fca5a5;
 }
+
+/* ─────────── Change Password Modal (Figma 1:1) ─────────── */
+.cpm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+  animation: cpmFadeIn 0.2s ease-out;
+}
+
+@keyframes cpmFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.cpm-container {
+  width: 100%;
+  max-width: 512px;
+  background: #ffffff;
+  border: 1px solid #f1f5f9;
+  border-radius: 24px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  animation: cpmSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes cpmSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Modal Header */
+.cpm-header {
+  position: relative;
+  padding: 22px 24px 20px;
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.cpm-header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.cpm-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 16px;
+  background: #dbeafe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cpm-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cpm-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.4px;
+  line-height: 24px;
+}
+
+.cpm-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 18px;
+}
+
+.cpm-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #94a3b8;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.cpm-close-btn:hover {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+/* Modal Body */
+.cpm-body {
+  padding: 22px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.cpm-error-alert {
+  padding: 10px 14px;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  border-radius: 10px;
+  color: #e11d48;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cpm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cpm-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 18px;
+}
+
+.cpm-required {
+  color: #ef4444;
+  margin-left: 2px;
+}
+
+.cpm-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.cpm-input {
+  width: 100%;
+  height: 42px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0 42px 0 14px;
+  font-size: 13.5px;
+  color: #0f172a;
+  background: #ffffff;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-sizing: border-box;
+}
+
+.cpm-input:focus {
+  border-color: #0866ff;
+  box-shadow: 0 0 0 3px rgba(8, 102, 255, 0.12);
+}
+
+.cpm-input::placeholder {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.cpm-input--valid {
+  border-color: #10b981;
+}
+
+.cpm-input--invalid {
+  border-color: #f43f5e;
+}
+
+.cpm-eye-btn {
+  position: absolute;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #94a3b8;
+  border-radius: 6px;
+  transition: color 0.15s ease;
+}
+
+.cpm-eye-btn:hover {
+  color: #475569;
+}
+
+.cpm-match-hint {
+  font-size: 11.5px;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.cpm-match-hint--ok {
+  color: #059669;
+}
+
+.cpm-match-hint--err {
+  color: #e11d48;
+}
+
+/* Security Box */
+.cpm-security-box {
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cpm-security-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 2px;
+}
+
+.cpm-security-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cpm-rule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #64748b;
+  transition: color 0.15s ease;
+}
+
+.cpm-rule--met {
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.cpm-rule-icon {
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Actions Footer */
+.cpm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+  padding-top: 4px;
+}
+
+.cpm-btn-cancel {
+  height: 42px;
+  padding: 0 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cpm-btn-cancel:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.cpm-btn-submit {
+  height: 42px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 12px;
+  background: #0866ff;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 2px 4px rgba(8, 102, 255, 0.2);
+}
+
+.cpm-btn-submit:hover:not(:disabled) {
+  background: #0052cc;
+  box-shadow: 0 4px 8px rgba(8, 102, 255, 0.3);
+}
+
+.cpm-btn-submit:disabled,
+.cpm-btn-cancel:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cpm-btn-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: cpmSpin 0.7s linear infinite;
+}
+
+@keyframes cpmSpin {
+  to { transform: rotate(360deg); }
+}
+

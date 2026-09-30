@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine
 from app.models import user, notification, user_session  # noqa: trigger model registration
+from app.models import admin_activity_log  # noqa: trigger model registration
 from app.api.v1 import auth, admin
 
 logging.basicConfig(
