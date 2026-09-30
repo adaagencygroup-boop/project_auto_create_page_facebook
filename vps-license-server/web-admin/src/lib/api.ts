@@ -84,6 +84,38 @@ export interface Stats {
   unread_notifications: number;
 }
 
+export function translateApiError(raw: any): string {
+  if (!raw) return "Lỗi không xác định từ máy chủ";
+  let str = typeof raw === "string" ? raw : (raw.detail || raw.message || "");
+  if (typeof str !== "string") {
+    if (Array.isArray(str)) {
+      str = str.map((item: any) => item.msg || JSON.stringify(item)).join(", ");
+    } else {
+      str = JSON.stringify(str);
+    }
+  }
+  str = str.trim();
+  if (/username already exists/i.test(str)) {
+    return "Tên đăng nhập đã tồn tại trên hệ thống.";
+  }
+  if (/user not found/i.test(str)) {
+    return "Không tìm thấy người dùng trên hệ thống.";
+  }
+  if (/invalid.*credentials/i.test(str)) {
+    return "Tên đăng nhập hoặc mật khẩu không chính xác.";
+  }
+  if (/missing authorization/i.test(str)) {
+    return "Phiên làm việc hết hạn hoặc thiếu thông tin xác thực.";
+  }
+  if (/invalid.*token/i.test(str) || /expired token/i.test(str)) {
+    return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+  }
+  if (/admin only|unauthorized|forbidden/i.test(str)) {
+    return "Bạn không có quyền thực hiện thao tác này.";
+  }
+  return str || "Lỗi xử lý yêu cầu";
+}
+
 async function fetchApi(path: string, options?: RequestInit) {
   const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
   const res = await fetch(`${getVpsBase()}${path}`, {
@@ -96,7 +128,8 @@ async function fetchApi(path: string, options?: RequestInit) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || "API Error");
+    const rawDetail = typeof err.detail === "string" ? err.detail : (Array.isArray(err.detail) ? err.detail.map((d: any) => d.msg).join(", ") : res.statusText);
+    throw new Error(translateApiError(rawDetail || "Lỗi kết nối máy chủ"));
   }
   return res.json();
 }

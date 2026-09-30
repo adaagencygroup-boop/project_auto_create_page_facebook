@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, Suspense } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { api, User, Stats } from "@/lib/api";
 import UserTable from "@/components/UserTable";
@@ -211,6 +211,19 @@ function UsersPageContent() {
           <button type="button" className="users-tool-btn" title="Lọc theo thời gian">
             <img src="/icons/users-calendar.svg" alt="" width={16} height={16} />
             Thời gian
+          </button>
+
+          <button
+            type="button"
+            onClick={() => loadUsers(true)}
+            className="users-tool-btn users-tool-btn--icon"
+            title="Xuất / làm mới"
+          >
+            <img src="/icons/users-download.svg" alt="" width={16} height={16} />
+          </button>
+
+          <button type="button" className="users-tool-btn users-tool-btn--icon" title="Tuỳ chỉnh cột">
+            <img src="/icons/users-sliders.svg" alt="" width={16} height={16} />
           </button>
         </div>
 

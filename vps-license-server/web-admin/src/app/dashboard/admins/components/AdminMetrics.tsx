@@ -1,4 +1,3 @@
-import React from "react";
 import { IconTotalAdmin, IconActive, IconLocked } from "./AdminIcons";
 
 interface AdminMetricsProps {

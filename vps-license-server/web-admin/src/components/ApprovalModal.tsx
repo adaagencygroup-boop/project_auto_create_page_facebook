@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { User, api } from "@/lib/api";
 import { X, User as UserIcon, Contact, Cpu, Calendar, Copy, CheckCircle2, XCircle } from "lucide-react";
 
@@ -18,7 +18,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
   const [loadingReject, setLoadingReject] = useState(false);
   const [error, setError] = useState("");
   const [copiedHwid, setCopiedHwid] = useState(false);
-  const datePickerRef = React.useRef<HTMLInputElement>(null);
+  const datePickerRef = useRef<HTMLInputElement>(null);
 
   const isExtend = mode === "extend" || (user && user.status === "approved");
 
@@ -272,7 +272,11 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                           className="w-[28px] h-[28px] ml-1 bg-white hover:bg-slate-100 text-[#475569] hover:text-[#0B1C30] border border-[#E2E8F0] shadow-sm rounded-[8px] flex items-center justify-center transition-all cursor-pointer"
                           title="Copy HWID"
                         >
-                          <Copy className="w-3.5 h-3.5" />
+                          {copiedHwid ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     ) : (
