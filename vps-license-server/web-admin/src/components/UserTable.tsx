@@ -24,6 +24,24 @@ interface PaginationProps {
   onPageSizeChange: (n: number) => void;
 }
 
+export interface VisibleColumns {
+  phone: boolean;
+  hwid: boolean;
+  status: boolean;
+  expiry: boolean;
+  activity: boolean;
+  createdAt: boolean;
+}
+
+export const DEFAULT_VISIBLE_COLUMNS: VisibleColumns = {
+  phone: true,
+  hwid: true,
+  status: true,
+  expiry: true,
+  activity: true,
+  createdAt: true,
+};
+
 interface Props {
   users: User[];
   allFilteredCount: number;
@@ -31,6 +49,7 @@ interface Props {
   onSelectionChange: (ids: number[]) => void;
   onRefresh: () => void;
   pagination: PaginationProps;
+  visibleColumns?: VisibleColumns;
 }
 
 function StatusDot({ tone }: { tone: "green" | "amber" | "red" | "slate" }) {
@@ -118,15 +137,21 @@ function truncateHwid(hwid: string) {
   return `${hwid.slice(0, 12)}...`;
 }
 
-const COLS = [
-  { label: "USERNAME", align: "left" as const },
-  { label: "SĐT", align: "left" as const },
-  { label: "HWID", align: "left" as const },
-  { label: "TRẠNG THÁI", align: "center" as const },
-  { label: "HẾT HẠN", align: "center" as const },
-  { label: "HOẠT ĐỘNG", align: "center" as const },
-  { label: "NGÀY TẠO", align: "center" as const },
-  { label: "THAO TÁC", align: "right" as const },
+interface TableCol {
+  label: string;
+  align: "left" | "center" | "right";
+  key?: keyof VisibleColumns;
+}
+
+const ALL_COLS: TableCol[] = [
+  { label: "USERNAME", align: "left" },
+  { label: "SĐT", align: "left", key: "phone" },
+  { label: "HWID", align: "left", key: "hwid" },
+  { label: "TRẠNG THÁI", align: "center", key: "status" },
+  { label: "HẾT HẠN", align: "center", key: "expiry" },
+  { label: "HOẠT ĐỘNG", align: "center", key: "activity" },
+  { label: "NGÀY TẠO", align: "center", key: "createdAt" },
+  { label: "THAO TÁC", align: "right" },
 ];
 
 export default function UserTable({
@@ -135,6 +160,7 @@ export default function UserTable({
   onSelectionChange,
   onRefresh,
   pagination,
+  visibleColumns = DEFAULT_VISIBLE_COLUMNS,
 }: Props) {
   const router = useRouter();
   const [selectedUserForApprove, setSelectedUserForApprove] = useState<User | null>(null);
@@ -309,118 +335,137 @@ export default function UserTable({
     <>
       <div className="ut-wrap">
         <div className="ut-scroll">
-          <table className="ut-table">
-            <thead>
-              <tr className="ut-thead-row">
-                <th className="ut-th ut-th--check">
-                  <button
-                    type="button"
-                    onClick={toggleAll}
-                    className={`ut-check${allSelected ? " ut-check--on" : ""}`}
-                    aria-label="Chọn tất cả"
-                  >
-                    {allSelected && <img src="/icons/users-check.svg" alt="" />}
-                  </button>
-                </th>
-                {COLS.map((col) => (
-                  <th key={col.label} className={`ut-th ut-th--${col.align}`}>
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {users.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="ut-empty">
-                    Không tìm thấy người dùng nào
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => {
-                  const checked = selectedIds.includes(u.id);
-                  return (
-                    <tr
-                      key={u.id}
-                      className={`ut-row${checked ? " ut-row--selected" : ""}`}
-                      onClick={(e) => {
-                        const target = e.target as HTMLElement;
-                        if (
-                          target.closest(".ut-td--check") ||
-                          target.closest(".ut-td--actions") ||
-                          target.closest(".ut-hwid-copy") ||
-                          target.closest("button") ||
-                          target.closest("a") ||
-                          target.closest("input")
-                        ) {
-                          return;
-                        }
-                        router.push(`/dashboard/users/${u.id}`);
-                      }}
-                    >
-                      <td className="ut-td ut-td--check">
-                        <button
-                          type="button"
-                          onClick={() => toggleOne(u.id)}
-                          className={`ut-check${checked ? " ut-check--on" : ""}`}
-                          aria-label={`Chọn ${u.username}`}
+          {(() => {
+            const visibleColList = ALL_COLS.filter(
+              (col) => !col.key || visibleColumns[col.key]
+            );
+            const totalColSpan = 1 + visibleColList.length;
+
+            return (
+              <table className="ut-table">
+                <thead>
+                  <tr className="ut-thead-row">
+                    <th className="ut-th ut-th--check">
+                      <button
+                        type="button"
+                        onClick={toggleAll}
+                        className={`ut-check${allSelected ? " ut-check--on" : ""}`}
+                        aria-label="Chọn tất cả"
+                      >
+                        {allSelected && <img src="/icons/users-check.svg" alt="" />}
+                      </button>
+                    </th>
+                    {visibleColList.map((col) => (
+                      <th key={col.label} className={`ut-th ut-th--${col.align}`}>
+                        {col.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.length === 0 ? (
+                    <tr>
+                      <td colSpan={totalColSpan} className="ut-empty">
+                        Không tìm thấy người dùng nào
+                      </td>
+                    </tr>
+                  ) : (
+                    users.map((u) => {
+                      const checked = selectedIds.includes(u.id);
+                      return (
+                        <tr
+                          key={u.id}
+                          className={`ut-row${checked ? " ut-row--selected" : ""}`}
+                          onClick={(e) => {
+                            const target = e.target as HTMLElement;
+                            if (
+                              target.closest(".ut-td--check") ||
+                              target.closest(".ut-td--actions") ||
+                              target.closest(".ut-hwid-copy") ||
+                              target.closest("button") ||
+                              target.closest("a") ||
+                              target.closest("input")
+                            ) {
+                              return;
+                            }
+                            router.push(`/dashboard/users/${u.id}`);
+                          }}
                         >
-                          {checked && <img src="/icons/users-check.svg" alt="" />}
-                        </button>
-                      </td>
-
-                      <td className="ut-td">
-                        <Link href={`/dashboard/users/${u.id}`} className="ut-user-link">
-                          <div className="ut-user-name">{u.username}</div>
-                          <div className="ut-user-uid">UID: #{u.id}</div>
-                        </Link>
-                      </td>
-
-                      <td className="ut-td ut-phone">{u.contact_info || "—"}</td>
-
-                      <td className="ut-td">
-                        {u.hwid ? (
-                          <div className="ut-hwid">
-                            <img src="/icons/users-hwid-key.svg" alt="" width={12} height={9} />
-                            <span className="ut-hwid-text">{truncateHwid(u.hwid)}</span>
+                          <td className="ut-td ut-td--check">
                             <button
                               type="button"
-                              onClick={() => copyHwid(u.hwid!)}
-                              className="ut-hwid-copy"
-                              title="Copy HWID"
+                              onClick={() => toggleOne(u.id)}
+                              className={`ut-check${checked ? " ut-check--on" : ""}`}
+                              aria-label={`Chọn ${u.username}`}
                             >
-                              <img src="/icons/users-copy.svg" alt="" width={9} height={10} />
+                              {checked && <img src="/icons/users-check.svg" alt="" />}
                             </button>
-                          </div>
-                        ) : (
-                          <span className="ut-hwid-empty">Chưa liên kết</span>
-                        )}
-                      </td>
+                          </td>
 
-                      <td className="ut-td ut-td--center">
-                        <StatusPill status={u.status} daysRemaining={u.days_remaining} />
-                      </td>
+                          <td className="ut-td">
+                            <Link href={`/dashboard/users/${u.id}`} className="ut-user-link">
+                              <div className="ut-user-name">{u.username}</div>
+                              <div className="ut-user-uid">UID: #{u.id}</div>
+                            </Link>
+                          </td>
 
-                      <td className="ut-td ut-td--center">
-                        {u.expired_at ? (
-                          <span className="ut-expiry">
-                            <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
-                            {new Date(u.expired_at).toLocaleDateString("vi-VN")}
-                          </span>
-                        ) : (
-                          <span className="ut-dash">—</span>
-                        )}
-                      </td>
+                          {visibleColumns.phone && (
+                            <td className="ut-td ut-phone">{u.contact_info || "—"}</td>
+                          )}
 
-                      <td className="ut-td ut-td--center">
-                        <ActivityCell status={u.status} createdAt={u.created_at} />
-                      </td>
+                          {visibleColumns.hwid && (
+                            <td className="ut-td">
+                              {u.hwid ? (
+                                <div className="ut-hwid">
+                                  <img src="/icons/users-hwid-key.svg" alt="" width={12} height={9} />
+                                  <span className="ut-hwid-text">{truncateHwid(u.hwid)}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyHwid(u.hwid!)}
+                                    className="ut-hwid-copy"
+                                    title="Copy HWID"
+                                  >
+                                    <img src="/icons/users-copy.svg" alt="" width={9} height={10} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="ut-hwid-empty">Chưa liên kết</span>
+                              )}
+                            </td>
+                          )}
 
-                      <td className="ut-td ut-date">
-                        {new Date(u.created_at).toLocaleDateString("vi-VN")}
-                      </td>
+                          {visibleColumns.status && (
+                            <td className="ut-td ut-td--center">
+                              <StatusPill status={u.status} daysRemaining={u.days_remaining} />
+                            </td>
+                          )}
 
-                      <td className="ut-td ut-td--actions">
+                          {visibleColumns.expiry && (
+                            <td className="ut-td ut-td--center">
+                              {u.expired_at ? (
+                                <span className="ut-expiry">
+                                  <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
+                                  {new Date(u.expired_at).toLocaleDateString("vi-VN")}
+                                </span>
+                              ) : (
+                                <span className="ut-dash">—</span>
+                              )}
+                            </td>
+                          )}
+
+                          {visibleColumns.activity && (
+                            <td className="ut-td ut-td--center">
+                              <ActivityCell status={u.status} createdAt={u.created_at} />
+                            </td>
+                          )}
+
+                          {visibleColumns.createdAt && (
+                            <td className="ut-td ut-date">
+                              {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                            </td>
+                          )}
+
+                          <td className="ut-td ut-td--actions">
                         <div className="ut-actions">
                           <Link
                             href={`/dashboard/users/${u.id}`}
@@ -461,6 +506,8 @@ export default function UserTable({
               )}
             </tbody>
           </table>
+            );
+          })()}
         </div>
 
         <div className="ut-footer">
