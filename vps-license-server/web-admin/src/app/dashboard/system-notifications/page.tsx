@@ -65,13 +65,7 @@ export default function SystemNotificationsPage() {
     const validDate = isNaN(d.getTime()) ? new Date(dateStr) : d;
     if (isNaN(validDate.getTime())) return dateStr;
 
-    const day = String(validDate.getDate()).padStart(2, "0");
-    const month = String(validDate.getMonth() + 1).padStart(2, "0");
-    const year = validDate.getFullYear();
-    const hours = String(validDate.getHours()).padStart(2, "0");
-    const minutes = String(validDate.getMinutes()).padStart(2, "0");
-
-    return `${day}/${month}/${year} ${hours}:${minutes}`;
+    return validDate.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
   };
 
   // User mapping lookup

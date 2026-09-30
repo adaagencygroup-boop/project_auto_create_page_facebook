@@ -119,11 +119,11 @@ export function DashboardFeatureCards({
               </div>
             </div>
 
-            <div className="flex flex-col items-start px-[8px] py-[4px] rounded-[6px] bg-[#1A202B]">
+            {/* <div className="flex flex-col items-start px-[8px] py-[4px] rounded-[6px] bg-[#1A202B]">
               <span className="text-[12px] font-medium text-[#C1C6D6] tracking-[0.24px] leading-[16px] font-inter">
                 Queue: 0
               </span>
-            </div>
+            </div> */}
           </div>
         </div>
 

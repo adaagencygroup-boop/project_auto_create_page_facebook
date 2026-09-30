@@ -47,13 +47,12 @@ function getActionName(actionType: string): string {
 
 function formatApiDate(iso: string) {
   try {
-    const dt = new Date(iso);
-    const hh = String(dt.getHours()).padStart(2, "0");
-    const mm = String(dt.getMinutes()).padStart(2, "0");
-    const dd = String(dt.getDate()).padStart(2, "0");
-    const mo = String(dt.getMonth() + 1).padStart(2, "0");
-    const yyyy = dt.getFullYear();
-    return `${hh}:${mm} ${dd}/${mo}/${yyyy}`;
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    const valid = isNaN(dt.getTime()) ? new Date(iso) : dt;
+    return isNaN(valid.getTime())
+      ? iso
+      : valid.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
   } catch {
     return iso;
   }

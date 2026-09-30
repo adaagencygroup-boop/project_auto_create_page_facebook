@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
 import { X, User as UserIcon, Contact, Cpu, Calendar, Copy, CheckCircle2, XCircle } from "lucide-react";
-import "./ApprovalModal.css";
 
 interface Props {
   user: User | null;
@@ -80,11 +79,24 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
     setLoadingApprove(true);
     setError("");
     try {
+      let successMsg = "";
       if (isExtend) {
         await api.extendUser(user.id, days);
+        successMsg =
+          days >= 0
+            ? `Gia hạn thành công +${days} ngày cho tài khoản ${user.username}!`
+            : `Đã trừ thành công ${Math.abs(days)} ngày của tài khoản ${user.username}!`;
       } else {
         await api.approveUser(user.id, days);
+        successMsg = `Phê duyệt tài khoản ${user.username} thành công (+${days} ngày)!`;
       }
+
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: successMsg, type: "success" },
+        })
+      );
+
       onSuccess();
       onClose();
     } catch (e: any) {
@@ -99,6 +111,12 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
     setError("");
     try {
       await api.rejectUser(user.id);
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: `Đã từ chối tài khoản ${user.username}!`, type: "success" },
+        })
+      );
+
       onSuccess();
       onClose();
     } catch (e: any) {
@@ -162,78 +180,96 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
       : user.status;
 
   return (
-    <div className="apm-backdrop">
-      <div className="apm-modal">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[999] p-4 overflow-y-auto">
+      <div className="relative w-[970px] max-w-[970px] h-[640px] max-h-[95vh] bg-[#F8F9FF] border border-[#9BA7B5] rounded-[15px] shadow-2xl overflow-hidden flex flex-col box-border">
         {/* Close Button Top Right */}
-        <button type="button" onClick={onClose} className="apm-close-btn" title="Đóng">
-          <X className="w-5 h-5" />
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute w-[36px] h-[36px] right-[20px] top-[8px] bg-[#F1F7FF] hover:bg-slate-200 text-[#0B1C30] hover:text-slate-800 rounded-[12px] flex items-center justify-center z-30 transition-all hover:scale-105"
+          title="Đóng"
+        >
+          <X className="w-4 h-4" />
         </button>
 
         {/* Main 2-Column Grid */}
-        <div className="apm-body-grid">
+        <div className="w-[970px] h-[640px] p-[50px_20px_20px] flex flex-row items-center gap-[24px] box-border">
           {/* LEFT COLUMN: USER DETAILS */}
-          <div className="apm-left-card">
-            <div>
+          <div className="relative w-[531px] h-[568px] p-[32px] bg-white border border-[#E2E8F0] rounded-[16px] shadow-sm overflow-hidden flex flex-col justify-between items-start shrink-0 box-border">
+            {/* Subtle Glow Layer */}
+            <div className="absolute w-[208px] h-[208px] -left-[63px] -top-[63px] bg-[#DBEAFE]/60 blur-[32px] rounded-full pointer-events-none z-0" />
+
+            <div className="w-full relative z-10">
               {/* User Avatar & Status */}
-              <div className="apm-user-header">
-                <div className="apm-user-profile">
-                  <div className="apm-avatar-wrap">
+              <div className="w-full pb-[24px] border-b border-[#E2E8F0] flex flex-row justify-between items-center box-border">
+                <div className="flex flex-row items-center gap-[16px]">
+                  <div className="relative w-[64px] h-[64px] bg-[#EFF6FF] border border-[#DBEAFE] rounded-full shadow-sm flex items-center justify-center shrink-0">
                     <svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
                         d="M5.775 22.65C7.05 21.675 8.475 20.9062 10.05 20.3438C11.625 19.7812 13.275 19.5 15 19.5C16.725 19.5 18.375 19.7812 19.95 20.3438C21.525 20.9062 22.95 21.675 24.225 22.65C25.1 21.625 25.7812 20.4625 26.2687 19.1625C26.7562 17.8625 27 16.475 27 15C27 11.675 25.8312 8.84375 23.4937 6.50625C21.1562 4.16875 18.325 3 15 3C11.675 3 8.84375 4.16875 6.50625 6.50625C4.16875 8.84375 3 11.675 3 15C3 16.475 3.24375 17.8625 3.73125 19.1625C4.21875 20.4625 4.9 21.625 5.775 22.65ZM15 16.5C13.525 16.5 12.2812 15.9937 11.2688 14.9812C10.2563 13.9688 9.75 12.725 9.75 11.25C9.75 9.775 10.2563 8.53125 11.2688 7.51875C12.2812 6.50625 13.525 6 15 6C16.475 6 17.7188 6.50625 18.7313 7.51875C19.7438 8.53125 20.25 9.775 20.25 11.25C20.25 12.725 19.7438 13.9688 18.7313 14.9812C17.7188 15.9937 16.475 16.5 15 16.5ZM15 30C12.925 30 10.975 29.6063 9.15 28.8188C7.325 28.0312 5.7375 26.9625 4.3875 25.6125C3.0375 24.2625 1.96875 22.675 1.18125 20.85C0.39375 19.025 0 17.075 0 15C0 12.925 0.39375 10.975 1.18125 9.15C1.96875 7.325 3.0375 5.7375 4.3875 4.3875C5.7375 3.0375 7.325 1.96875 9.15 1.18125C10.975 0.39375 12.925 0 15 0C17.075 0 19.025 0.39375 20.85 1.18125C22.675 1.96875 24.2625 3.0375 25.6125 4.3875C26.9625 5.7375 28.0312 7.325 28.8188 9.15C29.6063 10.975 30 12.925 30 15C30 17.075 29.6063 19.025 28.8188 20.85C28.0312 22.675 26.9625 24.2625 25.6125 25.6125C24.2625 26.9625 22.675 28.0312 20.85 28.8188C19.025 29.6063 17.075 30 15 30Z"
                         fill="#2563EB"
                       />
                     </svg>
-                    <span className="apm-status-dot-bottom" />
+                    <span className="absolute w-[16px] h-[16px] right-[1px] bottom-[1px] bg-white rounded-full flex items-center justify-center">
+                      <span className="w-[12px] h-[12px] bg-[#2563EB] rounded-full" />
+                    </span>
                   </div>
-                  <div className="apm-user-info">
-                    <h3 className="apm-username">{user.username}</h3>
-                    <p className="apm-uid">{displayUid}</p>
+                  <div className="flex flex-col items-start">
+                    <h3 className="font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] leading-[30px] -tracking-[0.55px] text-[#0B1C30] m-0">
+                      {user.username}
+                    </h3>
+                    <p className="font-['Inter',sans-serif] font-medium text-[12px] leading-[16px] tracking-[0.24px] text-[#64748B] m-0">
+                      {displayUid}
+                    </p>
                   </div>
                 </div>
 
-                <div className="apm-status-badge">
-                  <span className="apm-status-dot" />
+                <div className="flex flex-row items-center px-[12px] py-[6px] gap-[6px] h-[32px] bg-[#FFFBEB] border border-[#FDE68A] shadow-sm rounded-full text-[#B45309] font-['Inter',sans-serif] font-bold text-[13px] leading-[18px] tracking-[0.325px]">
+                  <span className="w-[8px] h-[8px] bg-[#F59E0B] shadow-[0_0_8px_#F59E0B] rounded-full" />
                   <span>{displayStatus}</span>
                 </div>
               </div>
 
               {/* Details list */}
-              <div className="apm-details-list">
+              <div className="flex flex-col justify-around items-start py-[18px] gap-[16px] w-full box-border">
                 {/* Username */}
-                <div className="apm-detail-item">
-                  <div className="apm-detail-left">
-                    <UserIcon className="apm-detail-icon" />
+                <div className="flex flex-row justify-between items-center p-[14px_16px] w-full bg-[#F8FAFC] border border-[#F1F5F9] rounded-[12px] box-border">
+                  <div className="flex flex-row items-center gap-[8px] font-['Inter',sans-serif] font-medium text-[13px] leading-[18px] tracking-[0.13px] text-[#475569]">
+                    <UserIcon className="w-[15px] h-[15px] text-[#94A3B8]" />
                     <span>Username</span>
                   </div>
-                  <div className="apm-detail-val-badge">{user.username}</div>
+                  <div className="flex flex-col items-start px-[8px] py-[4px] bg-white border border-[#E2E8F0] shadow-sm rounded-[4px] font-['Inter',sans-serif] font-semibold text-[12px] leading-[16px] tracking-[0.24px] text-[#0B1C30]">
+                    {user.username}
+                  </div>
                 </div>
 
                 {/* Contact Info */}
-                <div className="apm-detail-item">
-                  <div className="apm-detail-left">
-                    <Contact className="apm-detail-icon" />
+                <div className="flex flex-row justify-between items-center p-[14px_16px] w-full bg-[#F8FAFC] border border-[#F1F5F9] rounded-[12px] box-border">
+                  <div className="flex flex-row items-center gap-[8px] font-['Inter',sans-serif] font-medium text-[13px] leading-[18px] tracking-[0.13px] text-[#475569]">
+                    <Contact className="w-[15px] h-[15px] text-[#94A3B8]" />
                     <span>Thông tin liên hệ</span>
                   </div>
                   <div>
-                    <div className="apm-detail-val-text">{user.contact_info || "Chưa cập nhật"}</div>
+                    <div className="font-['Inter',sans-serif] font-semibold text-[12px] leading-[16px] tracking-[0.24px] text-[#0B1C30] text-right">
+                      {user.contact_info || "Chưa cập nhật"}
+                    </div>
                   </div>
                 </div>
 
                 {/* HWID */}
-                <div className="apm-detail-item">
-                  <div className="apm-detail-left">
-                    <Cpu className="apm-detail-icon" />
+                <div className="flex flex-row justify-between items-center p-[14px_16px] w-full bg-[#F8FAFC] border border-[#F1F5F9] rounded-[12px] box-border">
+                  <div className="flex flex-row items-center gap-[8px] font-['Inter',sans-serif] font-medium text-[13px] leading-[18px] tracking-[0.13px] text-[#475569]">
+                    <Cpu className="w-[15px] h-[15px] text-[#94A3B8]" />
                     <span>Mã phần cứng (HWID)</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {user.hwid ? (
-                      <div className="apm-hwid-badge">
+                      <div className="flex flex-row items-center px-[8px] py-[4px] bg-[#EFF6FF] border border-[#BFDBFE] rounded-[4px] font-['Inter',sans-serif] font-bold text-[12px] leading-[16px] tracking-[0.6px] text-[#2563EB]">
                         {user.hwid.length > 14 ? `${user.hwid.slice(0, 14)}...` : user.hwid}
                         <button
                           type="button"
                           onClick={() => copyHwid(user.hwid!)}
-                          className="apm-copy-btn"
+                          className="w-[28px] h-[28px] ml-1 bg-white hover:bg-slate-100 text-[#475569] hover:text-[#0B1C30] border border-[#E2E8F0] shadow-sm rounded-[8px] flex items-center justify-center transition-all cursor-pointer"
                           title="Copy HWID"
                         >
                           <Copy className="w-3.5 h-3.5" />
@@ -246,33 +282,40 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                 </div>
 
                 {/* Registration Date */}
-                <div className="apm-detail-item">
-                  <div className="apm-detail-left">
-                    <Calendar className="apm-detail-icon" />
+                <div className="flex flex-row justify-between items-center p-[14px_16px] w-full bg-[#F8FAFC] border border-[#F1F5F9] rounded-[12px] box-border">
+                  <div className="flex flex-row items-center gap-[8px] font-['Inter',sans-serif] font-medium text-[13px] leading-[18px] tracking-[0.13px] text-[#475569]">
+                    <Calendar className="w-[15px] h-[15px] text-[#94A3B8]" />
                     <span>Ngày đăng ký</span>
                   </div>
-                  <div className="apm-detail-val-text font-mono">{formattedCreatedAt}</div>
+                  <div className="font-['Inter',sans-serif] font-semibold text-[12px] leading-[16px] tracking-[0.24px] text-[#0B1C30] font-mono text-right">
+                    {formattedCreatedAt}
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* Left Footer Info */}
-            <div className="apm-left-footer">
-              <span className="flex items-center gap-1.5">
-                <span className="apm-ip-dot" />
-                IP: 118.69.182.204 (Hà Nội, VN)
-              </span>
-              <span>Phiên bản Client: v2.3.9</span>
+            <div className="w-full pt-[16px] border-t border-[#E2E8F0] flex flex-row justify-between items-center relative z-10 box-border">
+              <div className="flex flex-row items-center gap-[6px] font-['Inter',sans-serif] font-semibold text-[11px] leading-[16px] tracking-[0.55px] text-[#64748B]">
+                <span className="w-[6px] h-[6px] bg-[#10B981] rounded-full inline-block shrink-0" />
+                <span>IP: 118.69.182.204 (Hà Nội, VN)</span>
+              </div>
+              <div className="flex flex-row items-center gap-[6px] font-['Inter',sans-serif] font-semibold text-[11px] leading-[16px] tracking-[0.55px] text-[#64748B]">
+                <span>Phiên bản Client: v2.3.9</span>
+              </div>
             </div>
           </div>
 
           {/* RIGHT COLUMN: LICENSE ALLOCATION */}
-          <div className="apm-right-card">
-            <div>
+          <div className="relative w-[373px] h-[568px] p-[15px_32px_30px] bg-white border border-[#E2E8F0] rounded-[16px] shadow-sm overflow-hidden flex flex-col justify-between items-start shrink-0 box-border">
+            {/* Ambient Decorative Bloom */}
+            <div className="absolute w-[240px] h-[240px] -right-[79px] -top-[79px] bg-[#DBEAFE]/40 blur-[32px] rounded-full pointer-events-none z-0" />
+
+            <div className="flex flex-col items-start w-[309px] gap-[16px] self-stretch relative z-10">
               {/* Header */}
-              <div className="apm-right-header">
-                <div className="apm-right-title-wrap">
-                  <div className="apm-key-icon-box">
+              <div className="flex flex-row justify-between items-center w-full h-[36px]">
+                <div className="flex flex-row items-center gap-[8px]">
+                  <div className="w-[36px] h-[36px] bg-[#EFF6FF] border border-[#DBEAFE] shadow-sm rounded-[12px] flex items-center justify-center text-[#2563EB]">
                     <svg width="19" height="10" viewBox="0 0 19 10" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
                         d="M5 10C3.61111 10 2.43056 9.51389 1.45833 8.54167C0.486111 7.56944 0 6.38889 0 5C0 3.61111 0.486111 2.43056 1.45833 1.45833C2.43056 0.486111 3.61111 0 5 0C5.91667 0 6.75694 0.229167 7.52083 0.6875C8.28472 1.14583 8.88889 1.75 9.33333 2.5H18.3333V7.5H16.6667V10H11.6667V7.5H9.33333C8.88889 8.25 8.28472 8.85417 7.52083 9.3125C6.75694 9.77083 5.91667 10 5 10ZM5 8.33333C5.91667 8.33333 6.65278 8.05208 7.20833 7.48958C7.76389 6.92708 8.09722 6.375 8.20833 5.83333H13.3333V8.33333H15V5.83333H16.6667V4.16667H8.20833C8.09722 3.625 7.76389 3.07292 7.20833 2.51042C6.65278 1.94792 5.91667 1.66667 5 1.66667C4.08333 1.66667 3.29861 1.99306 2.64583 2.64583C1.99306 3.29861 1.66667 4.08333 1.66667 5C1.66667 5.91667 1.99306 6.70139 2.64583 7.35417C3.29861 8.00694 4.08333 8.33333 5 8.33333ZM5 6.66667C5.45833 6.66667 5.85069 6.50347 6.17708 6.17708C6.50347 5.85069 6.66667 5.45833 6.66667 5C6.66667 4.54167 6.50347 4.14931 6.17708 3.82292C5.85069 3.49653 5.45833 3.33333 5 3.33333C4.54167 3.33333 4.14931 3.49653 3.82292 3.82292C3.49653 4.14931 3.33333 4.54167 3.33333 5C3.33333 5.45833 3.49653 5.85069 3.82292 6.17708C4.14931 6.50347 4.54167 6.66667 5 6.66667Z"
@@ -280,108 +323,174 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                       />
                     </svg>
                   </div>
-                  <h3 className="apm-right-title">{isExtend ? "Gia hạn license" : "Cấp license"}</h3>
+                  <h3 className="font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[18px] leading-[26px] text-[#0B1C30] m-0">
+                    {isExtend ? "Gia hạn license" : "Cấp license"}
+                  </h3>
                 </div>
-                <span className="apm-tier-badge">PRO TIER</span>
+                <span className="px-[8px] py-[4px] bg-[#EFF6FF] border border-[#DBEAFE] rounded-[4px] font-['Inter',sans-serif] font-bold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#2563EB]">
+                  PRO TIER
+                </span>
               </div>
 
               {/* Section: Thời hạn sử dụng */}
-              <label className="apm-section-label">Thời hạn sử dụng</label>
-              <div className="apm-durations-stack">
-                {/* 30 ngày */}
-                <div
-                  onClick={() => handleSelectDays(30)}
-                  className={`apm-duration-radio-card ${
-                    days === 30 && !customDaysInput ? "apm-duration-radio-card--active" : "apm-duration-radio-card--inactive"
-                  }`}
-                >
-                  <div className="apm-duration-card-left">
-                    <div className={days === 30 && !customDaysInput ? "apm-radio-circle-active" : "apm-radio-circle-inactive"} />
-                    <span className="apm-duration-card-title">30 ngày</span>
+              <div className="w-full">
+                <label className="font-['Inter',sans-serif] font-semibold text-[13px] leading-[18px] tracking-[0.13px] text-[#334155] mb-[6px] block">
+                  Thời hạn sử dụng
+                </label>
+                <div className="flex flex-col items-start gap-[6px] w-[309px] self-stretch">
+                  {/* 30 ngày */}
+                  <div
+                    onClick={() => handleSelectDays(30)}
+                    className={`flex flex-row justify-between items-center p-[12px_14px] w-[309px] rounded-[12px] cursor-pointer transition-all duration-150 box-border ${
+                      days === 30 && !customDaysInput
+                        ? "bg-[#EFF6FF] border-2 border-[#2563EB] shadow-sm"
+                        : "bg-[#F8FAFC] border border-[#E2E8F0] shadow-sm hover:border-[#CBD5E1] hover:bg-[#F1F5F9]"
+                    }`}
+                  >
+                    <div className="flex flex-row items-center gap-[8px]">
+                      <div
+                        className={
+                          days === 30 && !customDaysInput
+                            ? "w-[20px] h-[20px] bg-[#2563EB] shadow-[0_0_10px_rgba(37,99,235,0.35)] rounded-full flex items-center justify-center shrink-0 after:content-[''] after:w-[8px] after:h-[8px] after:bg-white after:rounded-full"
+                            : "w-[20px] h-[20px] bg-[#E2E8F0] border border-[#CBD5E1] rounded-full shrink-0"
+                        }
+                      />
+                      <span className="font-['Inter',sans-serif] font-semibold text-[14px] leading-[22px] text-[#0B1C30]">
+                        30 ngày
+                      </span>
+                    </div>
+                    <span className="px-[8px] py-[2px] bg-[#DBEAFE]/70 border border-[#BFDBFE] rounded-[4px] font-['Inter',sans-serif] font-bold text-[12px] leading-[16px] tracking-[0.24px] text-[#2563EB]">
+                      Khuyên dùng
+                    </span>
                   </div>
-                  <span className="apm-badge-recommend">Khuyên dùng</span>
-                </div>
 
-                {/* 90 ngày */}
-                <div
-                  onClick={() => handleSelectDays(90)}
-                  className={`apm-duration-radio-card ${
-                    days === 90 && !customDaysInput ? "apm-duration-radio-card--active" : "apm-duration-radio-card--inactive"
-                  }`}
-                >
-                  <div className="apm-duration-card-left">
-                    <div className={days === 90 && !customDaysInput ? "apm-radio-circle-active" : "apm-radio-circle-inactive"} />
-                    <span className="apm-duration-card-title">90 ngày</span>
+                  {/* 90 ngày */}
+                  <div
+                    onClick={() => handleSelectDays(90)}
+                    className={`flex flex-row justify-between items-center p-[12px_14px] w-[309px] rounded-[12px] cursor-pointer transition-all duration-150 box-border ${
+                      days === 90 && !customDaysInput
+                        ? "bg-[#EFF6FF] border-2 border-[#2563EB] shadow-sm"
+                        : "bg-[#F8FAFC] border border-[#E2E8F0] shadow-sm hover:border-[#CBD5E1] hover:bg-[#F1F5F9]"
+                    }`}
+                  >
+                    <div className="flex flex-row items-center gap-[8px]">
+                      <div
+                        className={
+                          days === 90 && !customDaysInput
+                            ? "w-[20px] h-[20px] bg-[#2563EB] shadow-[0_0_10px_rgba(37,99,235,0.35)] rounded-full flex items-center justify-center shrink-0 after:content-[''] after:w-[8px] after:h-[8px] after:bg-white after:rounded-full"
+                            : "w-[20px] h-[20px] bg-[#E2E8F0] border border-[#CBD5E1] rounded-full shrink-0"
+                        }
+                      />
+                      <span className="font-['Inter',sans-serif] font-semibold text-[14px] leading-[22px] text-[#0B1C30]">
+                        90 ngày
+                      </span>
+                    </div>
+                    <span className="font-['Inter',sans-serif] font-medium text-[11px] leading-[16px] tracking-[0.55px] text-[#64748B]">
+                      Gói quý
+                    </span>
                   </div>
-                  <span className="apm-badge-quarter">Gói quý</span>
-                </div>
 
-                {/* 365 ngày */}
-                <div
-                  onClick={() => handleSelectDays(365)}
-                  className={`apm-duration-radio-card ${
-                    days === 365 && !customDaysInput ? "apm-duration-radio-card--active" : "apm-duration-radio-card--inactive"
-                  }`}
-                >
-                  <div className="apm-duration-card-left">
-                    <div className={days === 365 && !customDaysInput ? "apm-radio-circle-active" : "apm-radio-circle-inactive"} />
-                    <span className="apm-duration-card-title">365 ngày</span>
+                  {/* 365 ngày */}
+                  <div
+                    onClick={() => handleSelectDays(365)}
+                    className={`flex flex-row justify-between items-center p-[12px_14px] w-[309px] rounded-[12px] cursor-pointer transition-all duration-150 box-border ${
+                      days === 365 && !customDaysInput
+                        ? "bg-[#EFF6FF] border-2 border-[#2563EB] shadow-sm"
+                        : "bg-[#F8FAFC] border border-[#E2E8F0] shadow-sm hover:border-[#CBD5E1] hover:bg-[#F1F5F9]"
+                    }`}
+                  >
+                    <div className="flex flex-row items-center gap-[8px]">
+                      <div
+                        className={
+                          days === 365 && !customDaysInput
+                            ? "w-[20px] h-[20px] bg-[#2563EB] shadow-[0_0_10px_rgba(37,99,235,0.35)] rounded-full flex items-center justify-center shrink-0 after:content-[''] after:w-[8px] after:h-[8px] after:bg-white after:rounded-full"
+                            : "w-[20px] h-[20px] bg-[#E2E8F0] border border-[#CBD5E1] rounded-full shrink-0"
+                        }
+                      />
+                      <span className="font-['Inter',sans-serif] font-semibold text-[14px] leading-[22px] text-[#0B1C30]">
+                        365 ngày
+                      </span>
+                    </div>
+                    <span className="px-[8px] py-[2px] bg-[#ECFDF5] border border-[#A7F3D0] rounded-[4px] font-['Inter',sans-serif] font-semibold text-[11px] leading-[16px] tracking-[0.55px] text-[#059669]">
+                      Tiết kiệm 25%
+                    </span>
                   </div>
-                  <span className="apm-badge-save">Tiết kiệm 25%</span>
                 </div>
               </div>
 
               {/* Custom time */}
-              <label className="apm-section-label">Nhập thời gian</label>
-              <div className="apm-input-time-wrap">
-                <input
-                  type="number"
-                  value={customDaysInput}
-                  onChange={(e) => handleCustomDaysChange(e.target.value)}
-                  placeholder={isExtend ? "Nhập số ngày (VD: 30 hoặc -10 để trừ)" : "Nhập số ngày sử dụng"}
-                  className="apm-input-time"
-                />
-                <span className="apm-input-time-suffix">Ngày</span>
+              <div className="w-full">
+                <label className="font-['Inter',sans-serif] font-semibold text-[13px] leading-[18px] tracking-[0.13px] text-[#334155] mb-[6px] block">
+                  Nhập thời gian
+                </label>
+                <div className="w-[309px] h-[42px] px-[16px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-[12px] shadow-[inset_0px_2px_4px_1px_rgba(0,0,0,0.05)] focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2563EB]/15 flex flex-row items-center relative transition-all duration-150 box-border">
+                  <input
+                    type="number"
+                    value={customDaysInput}
+                    onChange={(e) => handleCustomDaysChange(e.target.value)}
+                    placeholder={isExtend ? "Nhập số ngày (VD: 30 hoặc -10 để trừ)" : "Nhập số ngày sử dụng"}
+                    className="flex-1 h-full bg-transparent border-none outline-none font-['Inter',sans-serif] font-medium text-[12px] leading-[16px] tracking-[0.24px] text-[#0B1C30] p-0 min-w-0 placeholder:text-[#0B1C30]/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                  <span className="font-['Inter',sans-serif] font-medium text-[12px] leading-[16px] tracking-[0.24px] text-[#0B1C30] ml-[8px] select-none pointer-events-none shrink-0">
+                    Ngày
+                  </span>
+                </div>
               </div>
 
               {/* Expected Expiry Date */}
-              <div className="apm-exp-header">
-                <label className="apm-section-label" style={{ marginBottom: 0 }}>
-                  Ngày hết hạn dự kiến
-                </label>
-                <span className="apm-exp-auto">Tự động tính</span>
-              </div>
-              <div
-                className="apm-exp-input-wrap cursor-pointer"
-                onClick={() => datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus()}
-              >
-                <input
-                  type="text"
-                  readOnly
-                  value={calcExpiryDate()}
-                  className="apm-exp-input cursor-pointer"
-                />
-                <svg className="apm-exp-icon cursor-pointer" width="14" height="15" viewBox="0 0 14 15" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M1.5 15C1.0875 15 0.734375 14.8531 0.440625 14.5594C0.146875 14.2656 0 13.9125 0 13.5V3C0 2.5875 0.146875 2.23438 0.440625 1.94062C0.734375 1.64687 1.0875 1.5 1.5 1.5H2.25V0H3.75V1.5H9.75V0H11.25V1.5H12C12.4125 1.5 12.7656 1.64687 13.0594 1.94062C13.3531 2.23438 13.5 2.5875 13.5 3V13.5C13.5 13.9125 13.3531 14.2656 13.0594 14.5594C12.7656 14.8531 12.4125 15 12 15H1.5ZM1.5 13.5H12V6H1.5V13.5ZM1.5 4.5H12V3H1.5V4.5ZM1.5 4.5V3V4.5ZM6.75 9C6.5375 9 6.35938 8.92813 6.21562 8.78438C6.07187 8.64062 6 8.4625 6 8.25C6 8.0375 6.07187 7.85938 6.21562 7.71562C6.35938 7.57187 6.5375 7.5 6.75 7.5C6.9625 7.5 7.14062 7.57187 7.28438 7.71562C7.42813 7.85938 7.5 8.0375 7.5 8.25C7.5 8.4625 7.42813 8.64062 7.28438 8.78438C7.14062 8.92813 6.9625 9 6.75 9ZM3.75 9C3.5375 9 3.35938 8.92813 3.21563 8.78438C3.07188 8.64062 3 8.4625 3 8.25C3 8.0375 3.07188 7.85938 3.21563 7.71562C3.35938 7.57187 3.5375 7.5 3.75 7.5C3.9625 7.5 4.14062 7.57187 4.28438 7.71562C4.42813 7.85938 4.5 8.0375 4.5 8.25C4.5 8.4625 4.42813 8.64062 4.28438 8.78438C4.14062 8.92813 3.9625 9 3.75 9ZM9.75 9C9.5375 9 9.35938 8.92813 9.21562 8.78438C9.07187 8.64062 9 8.4625 9 8.25C9 8.0375 9.07187 7.85938 9.21562 7.71562C9.35938 7.57187 9.5375 7.5 9.75 7.5C9.9625 7.5 10.1406 7.57187 10.2844 7.71562C10.4281 7.85938 10.5 8.0375 10.5 8.25C10.5 8.4625 10.4281 8.64062 10.2844 8.78438C10.1406 8.92813 9.9625 9 9.75 9ZM6.75 12C6.5375 12 6.35938 11.9281 6.21562 11.7844C6.07187 11.6406 6 11.4625 6 11.25C6 11.0375 6.07187 10.8594 6.21562 10.7156C6.35938 10.5719 6.5375 10.5 6.75 10.5C6.9625 10.5 7.14062 10.5719 7.28438 10.7156C7.42813 10.8594 7.5 11.0375 7.5 11.25C7.5 11.4625 7.42813 11.6406 7.28438 11.7844C7.14062 11.9281 6.9625 12 6.75 12ZM3.75 12C3.5375 12 3.35938 11.9281 3.21563 11.7844C3.07188 11.6406 3 11.4625 3 11.25C3 11.0375 3.07188 10.8594 3.21563 10.7156C3.35938 10.5719 3.5375 10.5 3.75 10.5C3.9625 10.5 4.14062 10.5719 4.28438 10.7156C4.42813 10.8594 4.5 11.0375 4.5 11.25C4.5 11.4625 4.42813 11.6406 4.28438 11.7844C4.14062 11.9281 3.9625 12 3.75 12ZM9.75 12C9.5375 12 9.35938 11.9281 9.21562 11.7844C9.07187 11.6406 9 11.4625 9 11.25C9 11.0375 9.07187 10.8594 9.21562 10.7156C9.35938 10.5719 9.5375 10.5 9.75 10.5C9.9625 10.5 10.1406 10.5719 10.2844 10.7156C10.4281 10.8594 10.5 11.0375 10.5 11.25C10.5 11.4625 10.4281 11.6406 10.2844 11.7844C10.1406 11.9281 9.9625 12 9.75 12Z" fill="currentColor"/>
-                </svg>
-                <input
-                  ref={datePickerRef}
-                  type="date"
-                  onChange={handleDatePickerChange}
-                  className="sr-only absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                />
+              <div className="w-full">
+                <div className="flex flex-row justify-between items-center w-[309px] mb-[4px]">
+                  <label className="font-['Inter',sans-serif] font-semibold text-[13px] leading-[18px] tracking-[0.13px] text-[#334155] mb-0">
+                    Ngày hết hạn dự kiến
+                  </label>
+                  <span className="font-['Inter',sans-serif] font-semibold text-[11px] leading-[16px] text-center tracking-[0.55px] text-[#2563EB]">
+                    Tự động tính
+                  </span>
+                </div>
+                <div
+                  className="w-[309px] h-[42px] px-[16px] bg-[#F8FAFC] hover:border-[#93C5FD] border border-[#E2E8F0] rounded-[12px] shadow-[inset_0px_2px_4px_1px_rgba(0,0,0,0.05)] flex flex-row items-center relative cursor-pointer transition-all duration-150 box-border"
+                  onClick={() => datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus()}
+                >
+                  <input
+                    type="text"
+                    readOnly
+                    value={calcExpiryDate()}
+                    className="flex-1 h-full bg-transparent border-none outline-none font-['Inter',sans-serif] font-medium text-[12px] leading-[16px] tracking-[0.24px] text-[#0B1C30] p-0 cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    className="absolute w-[32px] h-[32px] right-[5px] top-[5px] bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#BFDBFE] shadow-sm rounded-[8px] flex items-center justify-center text-[#475569] hover:text-[#2563EB] cursor-pointer transition-all duration-150 box-border"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus();
+                    }}
+                    title="Chọn ngày"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    ref={datePickerRef}
+                    type="date"
+                    onChange={handleDatePickerChange}
+                    className="sr-only absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                  />
+                </div>
               </div>
 
-              {error && <div className="apm-error">{error}</div>}
+              {error && (
+                <div className="w-[309px] p-[8px_12px] mt-[6px] bg-[#FEF2F2] border border-[#FECACA] rounded-[8px] text-[#DC2626] text-[11px] box-border">
+                  {error}
+                </div>
+              )}
             </div>
 
             {/* Bottom Actions */}
-            <div className="apm-actions-grid">
+            <div className="w-[309px] pt-[16px] border-t border-[#E2E8F0] flex flex-row items-center gap-[8px] relative z-10 box-border">
               <button
                 type="button"
                 onClick={handleConfirm}
                 disabled={loadingApprove || loadingReject}
-                className="apm-approve-btn"
+                className="w-[169px] h-[50px] p-[12px_16px] gap-[6px] bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-98 disabled:opacity-60 disabled:cursor-not-allowed shadow-[0px_4px_6px_-1px_rgba(59,130,246,0.25),0px_2px_4px_-2px_rgba(59,130,246,0.25)] rounded-[12px] border-none font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[18px] leading-[26px] text-white flex items-center justify-center cursor-pointer transition-all duration-150 whitespace-nowrap box-border"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
@@ -404,7 +513,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                   type="button"
                   onClick={onClose}
                   disabled={loadingApprove}
-                  className="apm-cancel-btn"
+                  className="w-[130px] h-[50px] p-[6px_16px] gap-[4px] bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-98 disabled:opacity-60 disabled:cursor-not-allowed border border-[#FECACA] shadow-sm rounded-[12px] font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[18px] leading-[26px] text-[#DC2626] flex items-center justify-center cursor-pointer transition-all duration-150 whitespace-nowrap box-border"
                 >
                   <X className="w-4 h-4" />
                   <span>Hủy</span>
@@ -414,7 +523,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                   type="button"
                   onClick={handleReject}
                   disabled={loadingApprove || loadingReject}
-                  className="apm-reject-btn"
+                  className="w-[130px] h-[50px] p-[6px_16px] gap-[4px] bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-98 disabled:opacity-60 disabled:cursor-not-allowed border border-[#FECACA] shadow-sm rounded-[12px] font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[18px] leading-[26px] text-[#DC2626] flex items-center justify-center cursor-pointer transition-all duration-150 whitespace-nowrap box-border"
                 >
                   <XCircle className="w-4 h-4" />
                   <span>{loadingReject ? "Đang xử lý..." : "Từ chối"}</span>

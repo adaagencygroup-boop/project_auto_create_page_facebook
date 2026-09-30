@@ -1477,7 +1477,6 @@ describe("15. Vietnam Timezone Standardization Suite", () => {
     assert.equal(isWithinDaysVietnam(fourDaysAgo, 7, baseDate), true);
     assert.equal(isWithinDaysVietnam(tenDaysAgo, 7, baseDate), false);
   });
-
   describe("formatNotificationRelativeTime: Chuẩn hóa múi giờ và khắc phục lệch 7 giờ", () => {
     // Giả định hiện tại ở Việt Nam là 11:25:00 sáng ngày 30/09/2026 (UTC: 04:25:00)
     const nowVn = new Date("2026-09-30T11:25:00+07:00");
@@ -1962,7 +1961,6 @@ describe("8. Back Navigation & Dual Banner State Suite", () => {
     );
     assert.equal(relativeText, "15 phút trước");
   });
-
   it("Polling tiến trình ngầm từ trang Setup: Tự động chuyển Banner từ Đang chạy ngầm sang Hoàn tất khi engine xong", () => {
     // 1. Ban đầu đang ở Setup với tiến trình đang chạy ngầm
     let running = true;
@@ -2309,7 +2307,6 @@ describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
       assert.equal(scheduled[6].page_name, "Page 7");
     });
   });
-
   describe("Notification Unread Badge & Sidebar Sync", () => {
     // Pure logic simulation of Sidebar badge rendering and tooltip
     function getNotificationBadgeState(unreadCount) {

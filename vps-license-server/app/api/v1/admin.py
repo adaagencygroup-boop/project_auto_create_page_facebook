@@ -749,7 +749,7 @@ async def reset_hwid(
         user_id=user.id,
         type="RESET_HWID",
         target="admin",
-        message=f"Đã Reset HWID cho người dùng: {user.username} (Lý do: {payload.reason or 'Không có'})"
+        message=f"Đã Reset HWID cho người dùng: {user.username}"
     )
     db.add(admin_notif)
     db.commit()

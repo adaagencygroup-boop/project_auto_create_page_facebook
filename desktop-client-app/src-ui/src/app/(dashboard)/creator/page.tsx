@@ -398,7 +398,6 @@ export default function PageCreatorRunnerPage() {
     }
     return null;
   });
-
   // Periodic ticker to smoothly update relative completion time
   const [, setCompletionTicker] = useState<number>(0);
   useEffect(() => {
@@ -408,7 +407,6 @@ export default function PageCreatorRunnerPage() {
     }, 30000);
     return () => clearInterval(interval);
   }, [recentCompletedRun]);
-
   const [taskStartTime, setTaskStartTime] = useState<number>(0);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
