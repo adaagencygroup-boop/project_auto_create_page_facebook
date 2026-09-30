@@ -14,7 +14,8 @@ import {
   Settings,
 } from "lucide-react";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
-import { clearAuthSession } from "@/lib/auth";
+import { clearAuthSession, getAuthToken, getAuthUser } from "@/lib/auth";
+import { vpsApi } from "@/lib/api_client";
 
 interface SidebarProps {
   className?: string;
@@ -24,17 +25,87 @@ export default function Sidebar({ className = "" }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const [username, setUsername] = useState<string>("Nguyễn Văn A");
+  const [username, setUsername] = useState<string>("User");
+  const [status, setStatus] = useState<string>("approved");
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState<boolean>(false);
   const settingsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const storedUser = localStorage.getItem("username");
+    const storedUser = getAuthUser();
+    const token = getAuthToken();
     if (storedUser && storedUser.trim()) {
       setUsername(storedUser);
     }
+    const cachedStatus = localStorage.getItem("user_status");
+    if (cachedStatus) {
+      setStatus(cachedStatus);
+    }
+
+    if (storedUser && token) {
+      vpsApi
+        .getMyProfile(storedUser, token)
+        .then((profile) => {
+          if (profile?.status) {
+            setStatus(profile.status);
+            localStorage.setItem("user_status", profile.status);
+          }
+        })
+        .catch(() => {
+          // Keep cached or default
+        });
+    }
+
+    // Listen to realtime VPS events from layout.tsx
+    const handleRealtimeEvent = (event: Event) => {
+      const customEvent = event as CustomEvent;
+      const data = customEvent.detail;
+      if (!data) return;
+
+      if (data.action === "approved" || data.action === "unbanned") {
+        setStatus("approved");
+        localStorage.setItem("user_status", "approved");
+      } else if (data.action === "banned") {
+        setStatus("banned");
+        localStorage.setItem("user_status", "banned");
+      } else if (data.action === "updated" && data.status) {
+        setStatus(data.status);
+        localStorage.setItem("user_status", data.status);
+      }
+    };
+
+    window.addEventListener("vps_realtime_event", handleRealtimeEvent);
+    return () => {
+      window.removeEventListener("vps_realtime_event", handleRealtimeEvent);
+    };
   }, []);
+
+  const getStatusDisplay = (userStatus: string) => {
+    switch (userStatus?.toLowerCase()) {
+      case "approved":
+      case "active":
+        return {
+          label: "Đã duyệt",
+          textColor: "text-[#4EDEA3]",
+          dotColor: "bg-[#4EDEA3]",
+        };
+      case "pending":
+        return {
+          label: "Chờ duyệt",
+          textColor: "text-[#F59E0B]",
+          dotColor: "bg-[#F59E0B]",
+        };
+      case "banned":
+      default:
+        return {
+          label: "Đã khóa",
+          textColor: "text-[#FFB4AB]",
+          dotColor: "bg-[#FFB4AB]",
+        };
+    }
+  };
+
+  const statusDisplay = getStatusDisplay(status);
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -190,9 +261,9 @@ export default function Sidebar({ className = "" }: SidebarProps) {
                   {username}
                 </div>
                 <div className="flex flex-row items-center gap-[4px] leading-[16px]">
-                  <span className="w-[4.75px] h-[6px] rounded-full bg-[#4EDEA3]"></span>
-                  <span className="text-[12px] font-medium text-[#4EDEA3] tracking-[0.24px] whitespace-nowrap font-inter">
-                    Active License
+                  <span className={`w-[6px] h-[6px] rounded-full shrink-0 ${statusDisplay.dotColor}`}></span>
+                  <span className={`text-[12px] font-medium ${statusDisplay.textColor} tracking-[0.24px] whitespace-nowrap font-inter`}>
+                    {statusDisplay.label}
                   </span>
                 </div>
               </div>
