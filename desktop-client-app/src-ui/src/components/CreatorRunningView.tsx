@@ -38,6 +38,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { useToast } from "@/components/common/Alert";
 import { parseToVietnamDate } from "@/lib/date-utils";
 import { calculateEstimatedTimeRemaining, formatDuration } from "@/lib/etr";
 
@@ -76,6 +77,7 @@ export default function CreatorRunningView({
   onStopAll,
   onRetryFailed,
 }: Props) {
+  const toast = useToast();
   const { logs, connected, clearLogs } = useLocalSSE(true);
   const [isPaused, setIsPaused] = useState(false);
   const [isStopped, setIsStopped] = useState(false);
@@ -89,7 +91,6 @@ export default function CreatorRunningView({
 
   // States for Product-grade optimizations: Timer, Filters, Search, Export, Modals, Audio
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [selectedErrorTask, setSelectedErrorTask] = useState<RunningTaskItem | null>(null);
   const [tableFilter, setTableFilter] = useState<"all" | "running" | "completed" | "failed" | "pending">("all");
   const [tableSearch, setTableSearch] = useState("");
@@ -618,7 +619,7 @@ export default function CreatorRunningView({
         setIsPaused(true);
       }
     } catch (e: any) {
-      alert(e.message || "Lỗi điều khiển tác vụ: Engine offline");
+      toast.error(e.message || "Lỗi điều khiển tác vụ: Engine offline", "ĐIỀU KHIỂN TIẾN TRÌNH");
     } finally {
       setPausing(false);
     }
@@ -640,7 +641,7 @@ export default function CreatorRunningView({
     try {
       await onStopAll();
     } catch (e: any) {
-      alert("Lỗi khi dừng: " + (e.message || "Engine offline"));
+      toast.error("Lỗi khi dừng: " + (e.message || "Engine offline"), "DỪNG TIẾN TRÌNH");
     } finally {
       setStopping(false);
     }
@@ -755,21 +756,13 @@ export default function CreatorRunningView({
     }
   }, []);
 
-  // ── 3. Toast Message Helper ──
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3500);
-  };
-
   const handleToggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
     try {
       localStorage.setItem("pageforge_creator_sound_enabled", String(next));
     } catch {}
-    showToast(next ? "Đã bật âm báo khi hoàn tất" : "Đã tắt âm báo khi hoàn tất");
+    toast.info(next ? "Đã bật âm báo khi hoàn tất" : "Đã tắt âm báo khi hoàn tất", "CÀI ĐẶT ÂM BÁO");
   };
 
   const handleToggleNotify = async () => {
@@ -779,12 +772,12 @@ export default function CreatorRunningView({
           try {
             const perm = await Notification.requestPermission();
             if (perm !== "granted") {
-              showToast("Vui lòng cho phép quyền thông báo trong trình duyệt / máy tính");
+              toast.warning("Vui lòng cho phép quyền thông báo trong trình duyệt / máy tính", "QUYỀN THÔNG BÁO");
               return;
             }
           } catch {}
         } else if (Notification.permission === "denied") {
-          showToast("Quyền thông báo đang bị chặn trong cài đặt máy tính");
+          toast.error("Quyền thông báo đang bị chặn trong cài đặt máy tính", "QUYỀN THÔNG BÁO");
           return;
         }
       }
@@ -792,13 +785,13 @@ export default function CreatorRunningView({
       try {
         localStorage.setItem("pageforge_creator_notify_enabled", "true");
       } catch {}
-      showToast("Đã bật thông báo đẩy khi hoàn tất");
+      toast.info("Đã bật thông báo đẩy khi hoàn tất", "CÀI ĐẶT THÔNG BÁO");
     } else {
       setNotifyEnabled(false);
       try {
         localStorage.setItem("pageforge_creator_notify_enabled", "false");
       } catch {}
-      showToast("Đã tắt thông báo đẩy khi hoàn tất");
+      toast.info("Đã tắt thông báo đẩy khi hoàn tất", "CÀI ĐẶT THÔNG BÁO");
     }
   };
 
@@ -865,7 +858,7 @@ export default function CreatorRunningView({
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    showToast("Đã tải xuống file CSV kết quả!");
+    toast.success("Đã tải xuống file CSV kết quả!", "XUẤT DỮ LIỆU");
   };
 
   // ── 5. Copy All Success URLs ──
@@ -875,15 +868,15 @@ export default function CreatorRunningView({
       .map((t) => (t.page_url?.startsWith("http") ? t.page_url : `https://${t.page_url}`));
 
     if (urls.length === 0) {
-      alert("Chưa có Fanpage nào tạo thành công có URL để sao chép.");
+      toast.warning("Chưa có Fanpage nào tạo thành công có URL để sao chép.", "SAO CHÉP LINK");
       return;
     }
 
     try {
       await navigator.clipboard.writeText(urls.join("\n"));
-      showToast(`Đã sao chép ${urls.length} link Fanpage vào bộ nhớ tạm!`);
+      toast.success(`Đã sao chép ${urls.length} link Fanpage vào bộ nhớ tạm!`, "SAO CHÉP LINK");
     } catch (e) {
-      alert("Lỗi khi sao chép link vào clipboard.");
+      toast.error("Lỗi khi sao chép link vào clipboard.", "SAO CHÉP LINK");
     }
   };
 
@@ -891,7 +884,7 @@ export default function CreatorRunningView({
   const handleRetryFailedPages = async () => {
     const failedTasks = taskList.filter((t) => t.status === "failed");
     if (failedTasks.length === 0) {
-      alert("Không có tác vụ nào bị lỗi để chạy lại.");
+      toast.info("Không có tác vụ nào bị lỗi để chạy lại.", "CHẠY LẠI PAGE LỖI");
       return;
     }
     if (onRetryFailed) {
@@ -1624,14 +1617,6 @@ export default function CreatorRunningView({
           </div>
         </div>
       </div>
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-[#091a13] border border-emerald-500/50 text-emerald-200 text-xs font-semibold shadow-2xl backdrop-blur-md animate-fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Error Detail Modal */}
       {selectedErrorTask && (

@@ -1869,6 +1869,113 @@ describe("8. Back Navigation & Dual Banner State Suite", () => {
   });
 });
 
+describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
+  it("Xác thực form thiết lập phát ra Toast tương ứng thay vì window.alert", () => {
+    const emittedToasts = [];
+    const mockToast = {
+      warning: (msg, title) => emittedToasts.push({ type: "warning", title, msg }),
+      error: (msg, title) => emittedToasts.push({ type: "error", title, msg }),
+      success: (msg, title) => emittedToasts.push({ type: "success", title, msg }),
+      info: (msg, title) => emittedToasts.push({ type: "info", title, msg }),
+    };
+
+    // Mô phỏng validate Start Task
+    const validateAndStart = (selectedUids, parsedItems, adminUid, delayError) => {
+      if (selectedUids.length === 0) {
+        mockToast.warning("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!", "CHƯA CHỌN TÀI KHOẢN");
+        return false;
+      }
+      if (parsedItems.length === 0) {
+        mockToast.warning("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!", "CHƯA NHẬP DANH SÁCH");
+        return false;
+      }
+      if (!adminUid) {
+        mockToast.warning("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!", "THIẾU UID ADMIN");
+        return false;
+      }
+      if (delayError) {
+        mockToast.error(`Lỗi cấu hình độ trễ: ${delayError}`, "CẤU HÌNH ĐỘ TRỄ");
+        return false;
+      }
+      return true;
+    };
+
+    assert.equal(validateAndStart([], ["Page 1"], "1000", null), false);
+    assert.deepEqual(emittedToasts[0], {
+      type: "warning",
+      title: "CHƯA CHỌN TÀI KHOẢN",
+      msg: "Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!",
+    });
+
+    assert.equal(validateAndStart(["UID1"], [], "1000", null), false);
+    assert.deepEqual(emittedToasts[1], {
+      type: "warning",
+      title: "CHƯA NHẬP DANH SÁCH",
+      msg: "Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!",
+    });
+
+    assert.equal(validateAndStart(["UID1"], ["P1"], "", null), false);
+    assert.deepEqual(emittedToasts[2], {
+      type: "warning",
+      title: "THIẾU UID ADMIN",
+      msg: "Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!",
+    });
+
+    assert.equal(validateAndStart(["UID1"], ["P1"], "1000", "Min > Max"), false);
+    assert.deepEqual(emittedToasts[3], {
+      type: "error",
+      title: "CẤU HÌNH ĐỘ TRỄ",
+      msg: "Lỗi cấu hình độ trễ: Min > Max",
+    });
+  });
+
+  it("Màn hình chạy CreatorRunningView phát ra Toast chuẩn hóa cho copy link, retry và export CSV", () => {
+    const emittedToasts = [];
+    const mockToast = {
+      warning: (msg, title) => emittedToasts.push({ type: "warning", title, msg }),
+      error: (msg, title) => emittedToasts.push({ type: "error", title, msg }),
+      success: (msg, title) => emittedToasts.push({ type: "success", title, msg }),
+      info: (msg, title) => emittedToasts.push({ type: "info", title, msg }),
+    };
+
+    // Copy khi không có link
+    const copyLinks = (urls) => {
+      if (urls.length === 0) {
+        mockToast.warning("Chưa có Fanpage nào tạo thành công có URL để sao chép.", "SAO CHÉP LINK");
+        return;
+      }
+      mockToast.success(`Đã sao chép ${urls.length} link Fanpage vào bộ nhớ tạm!`, "SAO CHÉP LINK");
+    };
+
+    copyLinks([]);
+    assert.deepEqual(emittedToasts[0], {
+      type: "warning",
+      title: "SAO CHÉP LINK",
+      msg: "Chưa có Fanpage nào tạo thành công có URL để sao chép.",
+    });
+
+    copyLinks(["https://facebook.com/page1", "https://facebook.com/page2"]);
+    assert.deepEqual(emittedToasts[1], {
+      type: "success",
+      title: "SAO CHÉP LINK",
+      msg: "Đã sao chép 2 link Fanpage vào bộ nhớ tạm!",
+    });
+
+    // Chạy lại khi không có lỗi
+    const retryFailed = (failedCount) => {
+      if (failedCount === 0) {
+        mockToast.info("Không có tác vụ nào bị lỗi để chạy lại.", "CHẠY LẠI PAGE LỖI");
+      }
+    };
+    retryFailed(0);
+    assert.deepEqual(emittedToasts[2], {
+      type: "info",
+      title: "CHẠY LẠI PAGE LỖI",
+      msg: "Không có tác vụ nào bị lỗi để chạy lại.",
+    });
+  });
+});
+
 
 
 

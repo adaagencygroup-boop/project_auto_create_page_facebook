@@ -937,7 +937,7 @@ export default function PageCreatorRunnerPage() {
   const handleTestGeminiKey = async () => {
     const key = geminiApiKey.trim();
     if (!key) {
-      alert("Vui lòng nhập Gemini API Key trước khi kiểm tra!");
+      toast.warning("Vui lòng nhập Gemini API Key trước khi kiểm tra!", "GEMINI API KEY");
       return;
     }
 
@@ -959,19 +959,20 @@ export default function PageCreatorRunnerPage() {
       if (res.ok) {
         setKeyStatus("valid");
         await localApi.saveSetting("gemini_api_key", key);
-        alert("✅ Gemini API Key hợp lệ và đã được lưu vào hệ thống!");
+        toast.success("Gemini API Key hợp lệ và đã được lưu vào hệ thống!", "KẾT NỐI GEMINI");
       } else {
         const errorData = await res.json().catch(() => ({}));
         setKeyStatus("invalid");
-        alert(
-          `❌ Gemini API Key không hợp lệ: ${
+        toast.error(
+          `Gemini API Key không hợp lệ: ${
             errorData?.error?.message || "Kiểm tra lại khóa API của bạn"
-          }`
+          }`,
+          "KẾT NỐI GEMINI"
         );
       }
     } catch (err: any) {
       setKeyStatus("invalid");
-      alert("❌ Lỗi khi kiểm tra kết nối Gemini API: " + (err.message || "Không thể kết nối"));
+      toast.error("Lỗi khi kiểm tra kết nối Gemini API: " + (err.message || "Không thể kết nối"), "LỖI KẾT NỐI GEMINI");
     } finally {
       setCheckingKey(false);
     }
@@ -980,21 +981,21 @@ export default function PageCreatorRunnerPage() {
   // Start automation task
   const handleStartTask = async () => {
     if (selectedUids.length === 0) {
-      alert("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!");
+      toast.warning("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!", "CHƯA CHỌN TÀI KHOẢN");
       return;
     }
     if (parsedItems.length === 0) {
-      alert("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!");
+      toast.warning("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!", "CHƯA NHẬP DANH SÁCH");
       return;
     }
     const adminUid = targetAdminUid.trim();
     if (!adminUid) {
-      alert("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!");
+      toast.warning("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!", "THIẾU UID ADMIN");
       return;
     }
 
     if (delayOverallError) {
-      alert(`Lỗi cấu hình độ trễ:\n${delayOverallError}`);
+      toast.error(`Lỗi cấu hình độ trễ: ${delayOverallError}`, "CẤU HÌNH ĐỘ TRỄ");
       return;
     }
 
@@ -1056,7 +1057,7 @@ export default function PageCreatorRunnerPage() {
         sessionStorage.setItem("pageforge_creator_start_time", String(now));
       } catch (e) {}
     } catch (e: any) {
-      alert("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"));
+      toast.error("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"), "KHỞI CHẠY THẤT BẠI");
       setRunning(false);
       setViewMode("setup");
       try {
@@ -1071,7 +1072,7 @@ export default function PageCreatorRunnerPage() {
     try {
       await localApi.stopPageCreation();
     } catch (e: any) {
-      alert("Lỗi dừng tiến trình: " + (e.message || "Engine offline"));
+      toast.error("Lỗi dừng tiến trình: " + (e.message || "Engine offline"), "LỖI DỪNG TIẾN TRÌNH");
     }
   };
 
