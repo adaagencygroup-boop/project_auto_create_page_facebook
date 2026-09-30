@@ -12,7 +12,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [adminInfo, setAdminInfo] = useState<AdminMe | null>(null);
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // Global Toast event listener
+  useEffect(() => {
+    const handleToast = (e: any) => {
+      if (e.detail?.msg) {
+        setToast({ msg: e.detail.msg, type: e.detail.type || "success" });
+        setTimeout(() => setToast(null), 3500);
+      }
+    };
+    window.addEventListener("app_toast", handleToast);
+    return () => window.removeEventListener("app_toast", handleToast);
+  }, []);
 
   // Click outside to close dropdown
   useEffect(() => {
@@ -132,6 +145,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </header>
 
       <main className="dash-main">{children}</main>
+
+      {/* Floating Global Toast Notification */}
+      {toast && (
+        <div className="fixed top-5 right-5 z-[99999] animate-in fade-in slide-in-from-top-4 duration-200">
+          <div
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border text-sm font-medium ${
+              toast.type === "success"
+                ? "bg-emerald-50 text-emerald-900 border-emerald-200 shadow-emerald-500/10"
+                : "bg-rose-50 text-rose-900 border-rose-200 shadow-rose-500/10"
+            }`}
+          >
+            {toast.type === "success" ? (
+              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                ✓
+              </span>
+            ) : (
+              <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                ✕
+              </span>
+            )}
+            <span>{toast.msg}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
