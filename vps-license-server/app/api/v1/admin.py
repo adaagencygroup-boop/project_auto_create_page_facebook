@@ -142,6 +142,7 @@ async def list_users(
             days_remaining=_days_remaining(u),
             last_login_at=getattr(u, 'last_login_at', None),
             last_login_ip=getattr(u, 'last_login_ip', None),
+            last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
         )
         result.append(r)
     return result
@@ -186,6 +187,7 @@ async def list_admins(
             days_remaining=_days_remaining(u),
             last_login_at=getattr(u, 'last_login_at', None),
             last_login_ip=getattr(u, 'last_login_ip', None),
+            last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
         )
         result.append(r)
     return result
@@ -229,6 +231,7 @@ async def create_user_by_admin(
         expired_at=user.expired_at,
         created_at=user.created_at,
         days_remaining=_days_remaining(user),
+        last_hwid_reset_at=getattr(user, 'last_hwid_reset_at', None),
     )
 
 
@@ -279,6 +282,9 @@ async def edit_user_by_admin(
         expired_at=user.expired_at,
         created_at=user.created_at,
         days_remaining=_days_remaining(user),
+        last_login_at=getattr(user, 'last_login_at', None),
+        last_login_ip=getattr(user, 'last_login_ip', None),
+        last_hwid_reset_at=getattr(user, 'last_hwid_reset_at', None),
     )
 
 
@@ -532,6 +538,8 @@ async def reset_hwid(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.hwid = None
+    now = datetime.utcnow()
+    user.last_hwid_reset_at = now
 
     notif = SystemNotification(
         user_id=user.id,
@@ -540,7 +548,34 @@ async def reset_hwid(
         message="Mã máy HWID của bạn đã được đặt lại thành công bởi Admin."
     )
     db.add(notif)
+
+    # Thêm thông báo cho Admin
+    admin_notif = SystemNotification(
+        user_id=user.id,
+        type="RESET_HWID",
+        target="admin",
+        message=f"Đã Reset HWID cho người dùng: {user.username} (Lý do: {payload.reason or 'Không có'})"
+    )
+    db.add(admin_notif)
     db.commit()
+
+    # Bắn thông báo Realtime SSE cho Web Admin
+    try:
+        notif_data = {
+            "type": "RESET_HWID",
+            "id": admin_notif.id,
+            "user_id": user.id,
+            "username": user.username,
+            "message": admin_notif.message,
+            "created_at": admin_notif.created_at.isoformat() if admin_notif.created_at else now.isoformat()
+        }
+        for q in list(_notification_queues):
+            try:
+                q.put_nowait(notif_data)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
     broadcast_client_event(
         user.username,
@@ -554,7 +589,10 @@ async def reset_hwid(
     )
 
     logger.info(f"HWID reset for user {user.username}, reason: {payload.reason}")
-    return {"message": f"HWID reset for {user.username}"}
+    return {
+        "message": f"HWID reset for {user.username}",
+        "last_hwid_reset_at": user.last_hwid_reset_at.isoformat() if user.last_hwid_reset_at else None,
+    }
 
 
 @router.get("/stats")

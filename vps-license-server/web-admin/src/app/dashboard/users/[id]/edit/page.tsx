@@ -703,7 +703,9 @@ export default function UserEditPage() {
             <div className="pt-2 border-t border-[#F1F5F9] flex items-center justify-between text-xs">
               <span className="text-[#64748B]">Lần reset gần nhất:</span>
               <span className="font-semibold text-[#1E293B]">
-                {user.hwid ? formatUtcDateOnly(new Date().toISOString()) : "10/12/2026"}
+                {user.last_hwid_reset_at
+                  ? formatUtcDateTime(user.last_hwid_reset_at)
+                  : "Chưa reset lần nào"}
               </span>
             </div>
           </div>
