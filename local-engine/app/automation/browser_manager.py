@@ -7,6 +7,7 @@ import os
 import time
 import random
 import logging
+import threading
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -20,6 +21,70 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PROFILES_DIR = os.path.join(BASE_DIR, "browser_profiles")
+
+# ── Quản lý khóa Profile theo UID & Danh sách Driver đang hoạt động ──
+_profile_locks = {}
+_profile_locks_guard = threading.Lock()
+
+def get_profile_lock(uid: str) -> threading.Lock:
+    """Trả về lock đồng bộ theo UID, ngăn ngừa 2 tiến trình/thread truy cập cùng 1 profile Chrome cùng lúc."""
+    with _profile_locks_guard:
+        uid_str = str(uid)
+        if uid_str not in _profile_locks:
+            _profile_locks[uid_str] = threading.Lock()
+        return _profile_locks[uid_str]
+
+_active_drivers_lock = threading.Lock()
+_active_drivers = {}  # driver -> {"uid": str(uid), "scope": scope}
+
+def register_active_driver(driver, uid: str = "", scope: str = "creator"):
+    """Đăng ký driver đang hoạt động kèm thông tin UID và scope để quản lý theo luồng."""
+    with _active_drivers_lock:
+        _active_drivers[driver] = {"uid": str(uid), "scope": scope}
+
+def unregister_active_driver(driver):
+    """Hủy đăng ký driver sau khi đã đóng."""
+    with _active_drivers_lock:
+        _active_drivers.pop(driver, None)
+
+def close_driver_for_uid(uid: str):
+    """Đóng driver đang chạy của UID nếu có để giải phóng profile lock trước khi mở mới."""
+    with _active_drivers_lock:
+        to_close = [
+            d for d, info in _active_drivers.items()
+            if (isinstance(info, dict) and info.get("uid") == str(uid)) or info == str(uid)
+        ]
+        for d in to_close:
+            try:
+                d.quit()
+            except Exception as e:
+                logger.warning(f"Lỗi khi đóng driver cũ cho UID {uid}: {e}")
+            _active_drivers.pop(d, None)
+
+def close_scoped_active_drivers(scope: str = "creator"):
+    """Đóng tất cả driver thuộc scope chỉ định (ví dụ khi dừng khẩn cấp Tạo Page)."""
+    with _active_drivers_lock:
+        to_close = [
+            d for d, info in _active_drivers.items()
+            if isinstance(info, dict) and info.get("scope") == scope
+        ]
+        for d in to_close:
+            try:
+                d.quit()
+            except Exception as e:
+                logger.warning(f"Lỗi khi force quit browser ({scope}): {e}")
+            _active_drivers.pop(d, None)
+
+def close_all_active_drivers():
+    """Đóng tất cả driver đang mở (khi shutdown toàn bộ hệ thống)."""
+    with _active_drivers_lock:
+        drivers = list(_active_drivers.keys())
+        for d in drivers:
+            try:
+                d.quit()
+            except Exception as e:
+                logger.warning(f"Lỗi khi force quit browser: {e}")
+        _active_drivers.clear()
 
 
 def get_profile_path(uid: str) -> str:
@@ -135,7 +200,13 @@ def _setup_proxy_auth_extension(profile_path: str, host: str, port: int, user: s
     return zip_path
 
 
-def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy: str = None) -> webdriver.Chrome:
+def create_driver(
+    uid: str,
+    headless: bool = False,
+    detach: bool = False,
+    proxy: str = None,
+    scope: str = "creator"
+) -> webdriver.Chrome:
     """
     Tạo Chrome WebDriver với persistent profile, cấu hình stealth và hỗ trợ Proxy.
     Args:
@@ -143,6 +214,7 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
         headless: Nếu True, chạy Chrome ẩn (không hiển thị).
         detach: Nếu True, giữ cửa sổ Chrome mở trên màn hình sau khi Python kết thúc.
         proxy: Chuỗi Proxy (ví dụ: 1.2.3.4:8080 hoặc 1.2.3.4:8080:user:pass).
+        scope: Mục đích ("creator" | "live" | "login").
     Returns:
         Selenium WebDriver instance.
     """
@@ -205,6 +277,9 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
         options.add_argument("--headless=new")
         options.add_argument("--window-size=1920,1080")
 
+    # Đóng driver cũ của UID này nếu còn mở để tránh xung đột SingletonLock
+    close_driver_for_uid(uid)
+
     # Dọn dẹp lockfile cũ nếu có để tránh xung đột phiên Chrome
     lock_files = ["lockfile", "parent.lock", "SingletonLock", "SingletonCookie", "SingletonSocket"]
     for lf in lock_files:
@@ -222,6 +297,9 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
         logger.warning(f"[{uid}] ChromeDriverManager failed ({e}), falling back to built-in Selenium Manager...")
         service = Service()
         driver = webdriver.Chrome(service=service, options=options)
+
+    # Đăng ký driver kèm UID và scope
+    register_active_driver(driver, uid=uid, scope=scope)
 
     # Xóa webdriver flag trong navigator object
     driver.execute_cdp_cmd(
@@ -242,7 +320,7 @@ def create_driver(uid: str, headless: bool = False, detach: bool = False, proxy:
     )
 
     driver.implicitly_wait(0)  # Tắt implicit wait, dùng explicit wait
-    logger.info(f"Chrome driver created for UID={uid}, profile={profile_path}")
+    logger.info(f"Chrome driver created for UID={uid}, scope={scope}, profile={profile_path}")
     return driver
 
 
@@ -256,21 +334,8 @@ def human_type(element, text: str, min_delay: float = 0.03, max_delay: float = 0
 
 
 def human_sleep(min_s: float = 2.0, max_s: float = 4.5):
-    """Dừng ngẫu nhiên trong khoảng [min_s, max_s] giây và hỗ trợ tạm dừng / dừng khẩn cấp."""
-    duration = random.uniform(min_s, max_s)
-    slept = 0.0
-    while slept < duration:
-        try:
-            from app.local_api.routes import pause_task_requested, stop_task_requested
-            if stop_task_requested:
-                break
-            while pause_task_requested and not stop_task_requested:
-                time.sleep(0.5)
-        except Exception:
-            pass
-        step = min(0.5, duration - slept)
-        time.sleep(step)
-        slept += step
+    """Dừng ngẫu nhiên trong khoảng [min_s, max_s] giây."""
+    time.sleep(random.uniform(min_s, max_s))
 
 
 def wait_and_find(driver: webdriver.Chrome, locators: list, timeout: int = 15):

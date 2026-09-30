@@ -9,7 +9,7 @@ interface HistoryErrorModalProps {
   item: PageHistoryItem | null;
   onClose: () => void;
   formatStandardFbUid: (uid?: string | null) => string;
-  formatDateTime: (dateStr?: string) => { date: string; time: string };
+  formatDateTime: (dateStr?: string | null) => { date: string; time: string; full?: string };
   getVietnameseErrorMessage: (logDetail?: string | null) => string;
 }
 

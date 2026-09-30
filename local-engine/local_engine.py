@@ -6,6 +6,14 @@ Chạy FastAPI server tại http://127.0.0.1:28129
 import logging
 import os
 import sys
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -71,19 +79,47 @@ app.include_router(router, prefix="")
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Facebook Page Automator Local Engine")
+    parser.add_argument("--reload", action="store_true", help="Bật auto-reload khi phát triển code")
+    parser.add_argument("--port", type=int, default=28129, help="Cổng chạy engine (mặc định 28129)")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Địa chỉ host (mặc định 127.0.0.1)")
+    args, unknown = parser.parse_known_args()
+
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    uvicorn.run(
-        "local_engine:app",
-        host="127.0.0.1",
-        port=28129,
-        reload=True,
-        reload_dirs=[os.path.join(current_dir, "app")],
-        reload_excludes=[
-            "*.log",
-            "*.db*",
-            "*.sqlite*",
-            "*browser_profiles*",
-            "*generated_assets*",
-        ],
-        log_level="info",
-    )
+    reload_enabled = args.reload or os.getenv("ENGINE_RELOAD", "").lower() in ("1", "true", "yes")
+
+    if reload_enabled:
+        logger.info("⚠️ Auto-reload is ENABLED (Development Mode)")
+        uvicorn.run(
+            "local_engine:app",
+            host=args.host,
+            port=args.port,
+            reload=True,
+            reload_dirs=[os.path.join(current_dir, "app")],
+            reload_includes=["*.py"],
+            reload_excludes=[
+                "*.log",
+                "*.db*",
+                "*.sqlite*",
+                "*__pycache__*",
+                "*.pyc",
+                "*.pyo",
+                "*browser_profiles*",
+                "*generated_assets*",
+                "*.tmp",
+                "*.cache",
+            ],
+            log_level="info",
+        )
+    else:
+        logger.info("🚀 Automation Mode (Reload: DISABLED for maximum stability)")
+        uvicorn.run(
+            app,
+            host=args.host,
+            port=args.port,
+            reload=False,
+            log_level="info",
+        )
+

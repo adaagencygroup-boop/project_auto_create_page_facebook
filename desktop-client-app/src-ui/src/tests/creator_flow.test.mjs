@@ -1,0 +1,2189 @@
+/**
+ * creator_flow.test.mjs
+ * Frontend Test Suite cho toàn bộ Business Logic & State Machine của luồng Tạo Page (Page Creator):
+ *  1. Textarea & Delimiter Parsing Logic
+ *  2. Field-Level Validation Rules (Page Name, SĐT, Email)
+ *  3. Round-Robin Mapping (1 UID : 1 Page & 1 UID : N Pages)
+ *  4. Execution Configuration Rules (Luồng, Delay Min/Max, Vòng lặp)
+ *  5. Matching Admin UID Detection (Trùng nick tạo vs Khác nick)
+ *  6. SSE Event Handling & State Machine Transitions (Step, Completed, Failed, Pause, Stop)
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+// ── Pure Logic extracted from creator/page.tsx & CreatorRunningView.tsx ──
+
+function cleanFieldPrefix(val, type) {
+  let cleaned = val.trim();
+  if (type === "phone") {
+    cleaned = cleaned.replace(/^(SĐT|SDT|Phone|Tel|Mobile|Điện thoại)\s*:\s*/i, "").trim();
+  } else if (type === "email") {
+    cleaned = cleaned.replace(/^(Gmail|Email|Mail)\s*:\s*/i, "").trim();
+  } else if (type === "address") {
+    cleaned = cleaned.replace(/^(Địa chỉ|Dia chi|Address|Add)\s*:\s*/i, "").trim();
+  }
+  return cleaned;
+}
+
+function detectDelimiter(rawText) {
+  if (!rawText || !rawText.trim()) return "|";
+  const lines = rawText.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20);
+  if (lines.length === 0) return "|";
+
+  let countPipe = 0;
+  let countTab = 0;
+  let countSemicolon = 0;
+  let countComma = 0;
+
+  for (const line of lines) {
+    countPipe += (line.match(/\|/g) || []).length;
+    countTab += (line.match(/\t/g) || []).length;
+    countSemicolon += (line.match(/;/g) || []).length;
+    countComma += (line.match(/,/g) || []).length;
+  }
+
+  if (countPipe > 0 && countPipe >= countTab && countPipe >= countSemicolon) return "|";
+  if (countTab > 0 && countTab >= countPipe && countTab >= countSemicolon) return "\t";
+  if (countSemicolon > 0 && countSemicolon >= countComma) return ";";
+  if (countComma > 0) return ",";
+
+  return "|";
+}
+
+function parsePageLines(rawText, sep = "|") {
+  const effectiveSep = !sep || sep.trim() === "" ? "|" : sep;
+  const lines = rawText.split("\n").map((l) => l.trim()).filter(Boolean);
+  const items = [];
+
+  for (const line of lines) {
+    let parts = [];
+    if (effectiveSep === "\\t" || effectiveSep === "\t") {
+      parts = line.split("\t");
+    } else {
+      parts = line.split(effectiveSep);
+    }
+    parts = parts.map((p) => p.trim());
+
+    if (parts.length === 0 || !parts[0]) continue;
+
+    const firstColLower = parts[0].toLowerCase();
+    if (
+      firstColLower === "tên page" ||
+      firstColLower === "page name" ||
+      firstColLower === "ten page" ||
+      firstColLower === "name"
+    ) {
+      continue;
+    }
+
+    const page_name = parts[0];
+    const phone = parts[1] ? cleanFieldPrefix(parts[1], "phone") : undefined;
+    const email = parts[2] ? cleanFieldPrefix(parts[2], "email") : undefined;
+    const address = parts[3] ? cleanFieldPrefix(parts[3], "address") : undefined;
+
+    items.push({
+      page_name,
+      ...(phone ? { phone } : {}),
+      ...(email ? { email } : {}),
+      ...(address ? { address } : {}),
+    });
+  }
+
+  return items;
+}
+
+function validatePageItem(item) {
+  const errors = [];
+
+  if (!item.page_name || item.page_name.trim().length === 0) {
+    errors.push("Thiếu tên Fanpage");
+  }
+
+  const rawPhone = (item.phone || "").trim();
+  const isPhoneMissing = rawPhone.length === 0;
+  let isPhoneInvalid = false;
+  if (isPhoneMissing) {
+    errors.push("Thiếu số điện thoại");
+  } else {
+    const cleanDigits = rawPhone.replace(/[\s\-\.\(\)]/g, "");
+    if (!/^\+?[0-9]{8,15}$/.test(cleanDigits)) {
+      isPhoneInvalid = true;
+      errors.push("Số điện thoại không hợp lệ (cần 8 - 15 chữ số)");
+    }
+  }
+
+  const rawEmail = (item.email || "").trim();
+  let isEmailInvalid = false;
+  if (rawEmail.length > 0) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      isEmailInvalid = true;
+      errors.push("Email không đúng cấu trúc (thiếu @ hoặc tên miền)");
+    }
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+    isPhoneMissing,
+    isPhoneInvalid,
+    isEmailInvalid,
+  };
+}
+
+function buildPages(parsedItems, selectedUids, repeatCount = 1) {
+  if (!parsedItems || parsedItems.length === 0 || !selectedUids || selectedUids.length === 0) {
+    return [];
+  }
+  const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, repeatCount));
+  return parsedItems.slice(0, maxPages).map((item, idx) => ({
+    uid: selectedUids[idx % selectedUids.length],
+    page_name: item.page_name,
+    phone: item.phone,
+    email: item.email,
+    address: item.address,
+    loop_round: Math.floor(idx / selectedUids.length) + 1,
+  }));
+}
+
+function validateDelay(delayMin, delayMax) {
+  const minNum = typeof delayMin === "number" ? delayMin : Number(delayMin);
+  const maxNum = typeof delayMax === "number" ? delayMax : Number(delayMax);
+
+  const isMinInvalid = delayMin === "" || isNaN(minNum) || minNum <= 0;
+  const isMaxInvalid = delayMax === "" || isNaN(maxNum) || maxNum <= 0;
+  const isOrderInvalid = !isMinInvalid && !isMaxInvalid && minNum > maxNum;
+
+  let error = null;
+  if (isMinInvalid) {
+    error = "Độ trễ Min phải là số nguyên dương lớn hơn 0.";
+  } else if (isMaxInvalid) {
+    error = "Độ trễ Max phải là số nguyên dương lớn hơn 0.";
+  } else if (isOrderInvalid) {
+    error = "Độ trễ Min không được lớn hơn Max (Min ≤ Max).";
+  }
+
+  const warning = !error && (minNum < 60 || maxNum < 60)
+    ? "Cảnh báo: Độ trễ dưới 60s có thể làm tăng nguy cơ checkpoint Facebook!"
+    : null;
+
+  return { isValid: error === null, error, warning };
+}
+
+function clampThreads(threads, selectedCount) {
+  const HARD_MAX = 10;
+  const maxAllowed = Math.min(HARD_MAX, Math.max(1, selectedCount || 1));
+  return Math.max(1, Math.min(threads, maxAllowed));
+}
+
+function checkMatchingAdmin(targetAdminUid, selectedUids) {
+  const clean = (targetAdminUid || "").trim();
+  if (!clean) return false;
+  return selectedUids.includes(clean);
+}
+
+// State transition reducer simulating CreatorRunningView SSE processing
+function processSSELog(prevTasks, isStopped, logItem) {
+  const msg = logItem.message || "";
+  const extra = logItem.extra || {};
+  let updatedList = [...prevTasks];
+
+  let matchedUid = extra.uid || logItem.uid;
+  if (!matchedUid) {
+    const match = msg.match(/\[(\d{4,25})\]/);
+    if (match) matchedUid = match[1];
+  }
+
+  let matchedPageName = extra.page_name || extra.pageName;
+  if (!matchedPageName) {
+    const pMatch = msg.match(/(?:page|Page)[:\s]+'([^']+)'/i);
+    if (pMatch) matchedPageName = pMatch[1];
+  }
+
+  if (!matchedUid) return updatedList;
+
+  let targetIndex = -1;
+  if (matchedPageName) {
+    targetIndex = updatedList.findIndex(
+      (t) => t.uid === matchedUid && t.page_name === matchedPageName
+    );
+    if (targetIndex === -1) {
+      targetIndex = updatedList.findIndex(
+        (t) => t.page_name === matchedPageName && t.status !== "completed"
+      );
+      if (targetIndex !== -1) {
+        updatedList[targetIndex] = {
+          ...updatedList[targetIndex],
+          uid: matchedUid,
+          loop_round: extra.loop_round || updatedList[targetIndex].loop_round,
+        };
+      }
+    }
+  }
+  if (targetIndex === -1) {
+    targetIndex = updatedList.findIndex(
+      (t) => t.uid === matchedUid && t.status === "running"
+    );
+  }
+  if (targetIndex === -1) {
+    targetIndex = updatedList.findIndex(
+      (t) => t.uid === matchedUid && t.status === "pending"
+    );
+  }
+
+  if (targetIndex === -1) return updatedList;
+
+  const t = updatedList[targetIndex];
+  if (isStopped && t.status === "failed") {
+    return updatedList;
+  }
+
+  let updated = { ...t };
+  if (extra.action === "claim") {
+    if (!isStopped) {
+      updated = {
+        ...updated,
+        uid: matchedUid,
+        loop_round: extra.loop_round || updated.loop_round,
+        status: "running",
+        step: `Đã bốc bởi nick ${matchedUid}, bắt đầu xử lý...`,
+        percent: 5,
+      };
+    }
+  } else if (extra.action === "step") {
+    if (!isStopped) {
+      const cleanUrl =
+        extra.page_url && !extra.page_url.includes("pages/creation")
+          ? extra.page_url
+          : updated.page_url;
+      updated = {
+        ...updated,
+        status: "running",
+        step: extra.step || updated.step,
+        subStage: extra.subStage || updated.subStage,
+        percent: extra.percent !== undefined ? extra.percent : updated.percent,
+        page_url: cleanUrl,
+      };
+    }
+  } else if (extra.action === "completed") {
+    const cleanUrl =
+      extra.page_url && !extra.page_url.includes("pages/creation")
+        ? extra.page_url
+        : updated.page_url && !updated.page_url.includes("pages/creation")
+        ? updated.page_url
+        : undefined;
+    updated = {
+      ...updated,
+      status: "completed",
+      step: "Hoàn tất tạo Page thành công",
+      subStage: "Thành công",
+      percent: 100,
+      page_url: cleanUrl,
+    };
+  } else if (extra.action === "failed") {
+    updated = {
+      ...updated,
+      status: "failed",
+      step: msg,
+      subStage: "Lỗi thực thi",
+      percent: 100,
+      errorMessage: extra.error || extra.reason || msg,
+    };
+  }
+
+  updatedList[targetIndex] = updated;
+  return updatedList;
+}
+
+// ── TEST SUITES ──
+
+describe("1. Textarea & Delimiter Parsing Suite", () => {
+  it("Bóc tách định dạng chuẩn Pipe '|' với đầy đủ SĐT, Mail, Địa chỉ", () => {
+    const input = "Thời Trang Ruby|0987654321|ruby@shop.com|Hoàn Kiếm, Hà Nội";
+    const result = parsePageLines(input, "|");
+    assert.equal(result.length, 1);
+    assert.equal(result[0].page_name, "Thời Trang Ruby");
+    assert.equal(result[0].phone, "0987654321");
+    assert.equal(result[0].email, "ruby@shop.com");
+    assert.equal(result[0].address, "Hoàn Kiếm, Hà Nội");
+  });
+
+  it("Tự động loại bỏ tiền tố nhãn (SĐT:, Email:, Địa chỉ:)", () => {
+    const input = "Gia Dụng Thông Minh|SĐT: 0912345678|Email: giadung@smart.vn|Địa chỉ: Cầu Giấy, HN";
+    const result = parsePageLines(input, "|");
+    assert.equal(result[0].phone, "0912345678");
+    assert.equal(result[0].email, "giadung@smart.vn");
+    assert.equal(result[0].address, "Cầu Giấy, HN");
+  });
+
+  it("Tự động phát hiện phân cách Tab, Phẩy CSV, Chấm phẩy", () => {
+    const tabInput = "Page 1\t0981111111\tmail1@fb.com\nPage 2\t0982222222\tmail2@fb.com";
+    assert.equal(detectDelimiter(tabInput), "\t");
+
+    const commaInput = "Page 1,0981111111,mail1@fb.com\nPage 2,0982222222,mail2@fb.com";
+    assert.equal(detectDelimiter(commaInput), ",");
+
+    const semiInput = "Page 1;0981111111;mail1@fb.com\nPage 2;0982222222;mail2@fb.com";
+    assert.equal(detectDelimiter(semiInput), ";");
+  });
+
+  it("Tự động bỏ qua dòng tiêu đề mẫu (Header Row: Tên Page, Page Name...)", () => {
+    const input =
+      "Tên Page|SĐT|Email|Địa Chỉ\n" +
+      "Cà Phê Mộc|0901234567|moc@coffee.vn|Đà Lạt\n" +
+      "Page Name|Phone|Email|Address\n" +
+      "Trà Sữa Oolong|0909888999|tea@oolong.vn|Q1, HCM";
+    const result = parsePageLines(input, "|");
+    assert.equal(result.length, 2);
+    assert.equal(result[0].page_name, "Cà Phê Mộc");
+    assert.equal(result[1].page_name, "Trà Sữa Oolong");
+  });
+
+  it("Bỏ qua các dòng trống và khoảng trắng thừa", () => {
+    const input = "  \n  Cửa Hàng Hoa Tươi | 0988776655  \n\n\n   \n";
+    const result = parsePageLines(input, "|");
+    assert.equal(result.length, 1);
+    assert.equal(result[0].page_name, "Cửa Hàng Hoa Tươi");
+    assert.equal(result[0].phone, "0988776655");
+  });
+});
+
+describe("2. Field-Level Validation Rules Suite", () => {
+  it("Báo lỗi khi thiếu Tên Fanpage", () => {
+    const val = validatePageItem({ page_name: "", phone: "0987654321" });
+    assert.equal(val.isValid, false);
+    assert.ok(val.errors.includes("Thiếu tên Fanpage"));
+  });
+
+  it("Báo lỗi khi thiếu Số điện thoại", () => {
+    const val = validatePageItem({ page_name: "Shop Xinh", phone: "" });
+    assert.equal(val.isValid, false);
+    assert.equal(val.isPhoneMissing, true);
+    assert.ok(val.errors.includes("Thiếu số điện thoại"));
+  });
+
+  it("Báo lỗi khi Số điện thoại sai định dạng (< 8 chữ số hoặc chứa chữ cái)", () => {
+    const tooShort = validatePageItem({ page_name: "Shop", phone: "12345" });
+    assert.equal(tooShort.isValid, false);
+    assert.equal(tooShort.isPhoneInvalid, true);
+
+    const hasLetters = validatePageItem({ page_name: "Shop", phone: "09876abc12" });
+    assert.equal(hasLetters.isValid, false);
+    assert.equal(hasLetters.isPhoneInvalid, true);
+  });
+
+  it("Chấp nhận Số điện thoại hợp lệ (8 - 15 số, có dấu cách, gạch nối hoặc +84)", () => {
+    const validPhones = ["0987654321", "+84987654321", "098-765-4321", "098 765 4321"];
+    for (const phone of validPhones) {
+      const val = validatePageItem({ page_name: "Shop", phone });
+      assert.equal(val.isPhoneInvalid, false, `Failed on phone: ${phone}`);
+    }
+  });
+
+  it("Báo lỗi khi Email sai định dạng (thiếu @ hoặc tên miền)", () => {
+    const badEmail = validatePageItem({ page_name: "Shop", phone: "0987654321", email: "not-an-email" });
+    assert.equal(badEmail.isValid, false);
+    assert.equal(badEmail.isEmailInvalid, true);
+  });
+
+  it("Email là tùy chọn (nếu bỏ trống thì vẫn hợp lệ)", () => {
+    const val = validatePageItem({ page_name: "Shop Hợp Lệ", phone: "0987654321" });
+    assert.equal(val.isValid, true);
+    assert.equal(val.errors.length, 0);
+  });
+});
+
+describe("3. Round-Robin Mapping Suite (1 UID : 1 Page vs 1 UID : N Pages & Vòng lặp)", () => {
+  it("Khớp chuẩn 1:1 khi số nick bằng số page", () => {
+    const pages = [{ page_name: "P1" }, { page_name: "P2" }, { page_name: "P3" }];
+    const uids = ["101", "102", "103"];
+    const mapped = buildPages(pages, uids, 1);
+    assert.equal(mapped.length, 3);
+    assert.equal(mapped[0].uid, "101");
+    assert.equal(mapped[0].loop_round, 1);
+    assert.equal(mapped[1].uid, "102");
+    assert.equal(mapped[1].loop_round, 1);
+    assert.equal(mapped[2].uid, "103");
+    assert.equal(mapped[2].loop_round, 1);
+  });
+
+  it("Kịch bản 10 page x 5 account với Vòng lặp = 1: Chỉ chạy đúng 5 page đầu tiên cho 5 nick", () => {
+    const pages = Array.from({ length: 10 }, (_, i) => ({ page_name: `Page ${i + 1}` }));
+    const uids = ["Acc1", "Acc2", "Acc3", "Acc4", "Acc5"];
+    const mapped = buildPages(pages, uids, 1);
+
+    // Chỉ lấy đúng 5 page đầu tiên
+    assert.equal(mapped.length, 5);
+    for (let i = 0; i < 5; i++) {
+      assert.equal(mapped[i].uid, uids[i]);
+      assert.equal(mapped[i].page_name, `Page ${i + 1}`);
+      assert.equal(mapped[i].loop_round, 1);
+    }
+  });
+
+  it("Kịch bản 10 page x 5 account với Vòng lặp = 2: Chạy 5 page đầu ở Vòng 1, sau đó 5 page sau ở Vòng 2", () => {
+    const pages = Array.from({ length: 10 }, (_, i) => ({ page_name: `Page ${i + 1}` }));
+    const uids = ["Acc1", "Acc2", "Acc3", "Acc4", "Acc5"];
+    const mapped = buildPages(pages, uids, 2);
+
+    assert.equal(mapped.length, 10);
+    // Vòng 1: Page 1..5 cho Acc1..Acc5
+    for (let i = 0; i < 5; i++) {
+      assert.equal(mapped[i].uid, uids[i]);
+      assert.equal(mapped[i].page_name, `Page ${i + 1}`);
+      assert.equal(mapped[i].loop_round, 1);
+    }
+    // Vòng 2: Page 6..10 cho Acc1..Acc5
+    for (let i = 5; i < 10; i++) {
+      assert.equal(mapped[i].uid, uids[i - 5]);
+      assert.equal(mapped[i].page_name, `Page ${i + 1}`);
+      assert.equal(mapped[i].loop_round, 2);
+    }
+  });
+
+  it("Kịch bản số lẻ: 7 page x 5 account với Vòng lặp = 2: Vòng 1 chạy 5 nick, Vòng 2 chạy 2 nick còn lại", () => {
+    const pages = Array.from({ length: 7 }, (_, i) => ({ page_name: `Page ${i + 1}` }));
+    const uids = ["Acc1", "Acc2", "Acc3", "Acc4", "Acc5"];
+    const mapped = buildPages(pages, uids, 2);
+
+    assert.equal(mapped.length, 7);
+    // Vòng 1: Page 1..5 cho Acc1..Acc5
+    for (let i = 0; i < 5; i++) {
+      assert.equal(mapped[i].uid, uids[i]);
+      assert.equal(mapped[i].loop_round, 1);
+    }
+    // Vòng 2: Page 6 cho Acc1, Page 7 cho Acc2
+    assert.equal(mapped[5].uid, "Acc1");
+    assert.equal(mapped[5].page_name, "Page 6");
+    assert.equal(mapped[5].loop_round, 2);
+    assert.equal(mapped[6].uid, "Acc2");
+    assert.equal(mapped[6].page_name, "Page 7");
+    assert.equal(mapped[6].loop_round, 2);
+  });
+
+  it("Phân phối xoay vòng Round-Robin khi 1 nick gánh nhiều Page (1 UID : N Pages)", () => {
+    const pages = [
+      { page_name: "P1" },
+      { page_name: "P2" },
+      { page_name: "P3" },
+      { page_name: "P4" },
+      { page_name: "P5" },
+    ];
+    const uids = ["101", "102"];
+    const mapped = buildPages(pages, uids, 3);
+    assert.equal(mapped.length, 5);
+    assert.equal(mapped[0].uid, "101");
+    assert.equal(mapped[0].loop_round, 1);
+    assert.equal(mapped[1].uid, "102");
+    assert.equal(mapped[1].loop_round, 1);
+    assert.equal(mapped[2].uid, "101");
+    assert.equal(mapped[2].loop_round, 2);
+    assert.equal(mapped[3].uid, "102");
+    assert.equal(mapped[3].loop_round, 2);
+    assert.equal(mapped[4].uid, "101");
+    assert.equal(mapped[4].loop_round, 3);
+  });
+
+  it("Trả về danh sách rỗng nếu không có nick nào hoặc không có page nào", () => {
+    assert.deepEqual(buildPages([], ["101"]), []);
+    assert.deepEqual(buildPages([{ page_name: "P1" }], []), []);
+  });
+});
+
+describe("4. Execution Configuration Rules Suite", () => {
+  it("Kẹp số luồng tối đa không vượt quá 10 và không vượt quá số nick đã chọn", () => {
+    // Chọn 3 nick -> Tối đa 3 luồng
+    assert.equal(clampThreads(5, 3), 3);
+    // Chọn 20 nick -> Tối đa 10 luồng (HARD_MAX = 10)
+    assert.equal(clampThreads(15, 20), 10);
+    // Số luồng nhỏ hơn 1 -> Tự động đưa về 1
+    assert.equal(clampThreads(0, 5), 1);
+  });
+
+  it("Báo lỗi khi Delay Min > Delay Max", () => {
+    const val = validateDelay(200, 100);
+    assert.equal(val.isValid, false);
+    assert.ok(val.error.includes("Min không được lớn hơn Max"));
+  });
+
+  it("Báo lỗi khi Delay Min hoặc Max <= 0 hoặc không phải số", () => {
+    assert.equal(validateDelay(-5, 100).isValid, false);
+    assert.equal(validateDelay("abc", 100).isValid, false);
+    assert.equal(validateDelay(100, 0).isValid, false);
+  });
+
+  it("Đưa ra Cảnh báo khi cấu hình Delay dưới 60s", () => {
+    const val = validateDelay(30, 45);
+    assert.equal(val.isValid, true);
+    assert.ok(val.warning.includes("Cảnh báo: Độ trễ dưới 60s"));
+  });
+});
+
+describe("5. Matching Admin UID Detection Suite", () => {
+  it("Nhận diện chính xác khi targetAdminUid trùng với một trong các nick tạo", () => {
+    const selectedUids = ["10001", "10002", "10003"];
+    assert.equal(checkMatchingAdmin("10002", selectedUids), true);
+    assert.equal(checkMatchingAdmin("  10003  ", selectedUids), true);
+  });
+
+  it("Nhận diện là phân quyền cho nick khác khi targetAdminUid không thuộc danh sách tạo", () => {
+    const selectedUids = ["10001", "10002"];
+    assert.equal(checkMatchingAdmin("99999", selectedUids), false);
+    assert.equal(checkMatchingAdmin("", selectedUids), false);
+  });
+});
+
+describe("6. Realtime SSE Event & State Machine Transitions Suite", () => {
+  const initialTasks = [
+    { uid: "10001", page_name: "Page A", status: "pending", percent: 0, step: "Chờ..." },
+    { uid: "10002", page_name: "Page B", status: "pending", percent: 0, step: "Chờ..." },
+  ];
+
+  it("Cập nhật trạng thái Step: chuyển sang running và cập nhật tiến độ %", () => {
+    const log = {
+      message: "Đang mở Chrome",
+      uid: "10001",
+      extra: {
+        action: "step",
+        page_name: "Page A",
+        step: "Bước 3/5: Tạo nhận diện AI",
+        subStage: "Media AI",
+        percent: 55,
+      },
+    };
+    const next = processSSELog(initialTasks, false, log);
+    assert.equal(next[0].status, "running");
+    assert.equal(next[0].percent, 55);
+    assert.equal(next[0].subStage, "Media AI");
+    assert.equal(next[1].status, "pending");
+  });
+
+  it("Cập nhật trạng thái Completed: chuyển sang completed 100% và làm sạch URL", () => {
+    const log = {
+      message: "Hoàn tất tạo Page",
+      uid: "10001",
+      extra: {
+        action: "completed",
+        page_name: "Page A",
+        page_url: "https://www.facebook.com/profile.php?id=61599988887777",
+      },
+    };
+    const next = processSSELog(initialTasks, false, log);
+    assert.equal(next[0].status, "completed");
+    assert.equal(next[0].percent, 100);
+    assert.equal(next[0].page_url, "https://www.facebook.com/profile.php?id=61599988887777");
+  });
+
+  it("Loại bỏ URL tạm 'pages/creation' khi nhận sự kiện completed", () => {
+    const log = {
+      message: "Hoàn tất",
+      uid: "10001",
+      extra: {
+        action: "completed",
+        page_name: "Page A",
+        page_url: "https://www.facebook.com/pages/creation/?ref_type=launch_point",
+      },
+    };
+    const next = processSSELog(initialTasks, false, log);
+    assert.equal(next[0].status, "completed");
+    assert.equal(next[0].page_url, undefined);
+  });
+
+  it("Cập nhật trạng thái Failed khi tài khoản gặp lỗi checkpoint hoặc crash", () => {
+    const log = {
+      message: "Lỗi đăng nhập: Checkpoint 282",
+      uid: "10002",
+      extra: {
+        action: "failed",
+        page_name: "Page B",
+      },
+    };
+    const next = processSSELog(initialTasks, false, log);
+    assert.equal(next[1].status, "failed");
+    assert.equal(next[1].percent, 100);
+    assert.equal(next[1].subStage, "Lỗi thực thi");
+  });
+
+  it("Khi cờ Dừng khẩn cấp đang bật: Không ghi đè lại trạng thái các task đã Failed", () => {
+    const failedTask = [
+      { uid: "10001", page_name: "Page A", status: "failed", percent: 100, step: "Lỗi do dừng" },
+    ];
+    const lateStepLog = {
+      message: "Đang đóng Chrome",
+      uid: "10001",
+      extra: { action: "step", page_name: "Page A", percent: 50 },
+    };
+    const next = processSSELog(failedTask, true /* isStopped */, lateStepLog);
+    assert.equal(next[0].status, "failed");
+    assert.equal(next[0].percent, 100);
+  });
+});
+
+// ── Multi-Thread Helpers from CreatorRunningView ──
+function computeActiveThreads(taskList, accountMap) {
+  const running = taskList.filter((t) => t.status === "running");
+  return running.map((t, idx) => {
+    const acc = accountMap.get(t.uid);
+    return {
+      threadNum: idx + 1,
+      uid: t.uid,
+      page_name: t.page_name,
+      proxy: acc?.proxy || "Direct IP",
+      accountName: acc?.profile_name || `Nick ${t.uid.slice(-4)}`,
+      step: t.step || "Đang xử lý...",
+      subStage: t.subStage || "Đang thực thi",
+      percent: t.percent || 20,
+    };
+  });
+}
+
+function computeProcessStats(taskList, activeThreads, isStopped) {
+  const totalCount = taskList.length;
+  const successCount = taskList.filter((t) => t.status === "completed").length;
+  const failedCount = taskList.filter((t) => t.status === "failed").length;
+  const runningThreadsCount = activeThreads.length;
+  const queuedCount = taskList.filter((t) => t.status === "pending").length;
+
+  const hasStarted = taskList.some(
+    (t) => t.status === "running" || t.status === "completed" || t.status === "failed"
+  );
+  const isAllFinished =
+    taskList.length > 0 &&
+    hasStarted &&
+    taskList.every((t) => t.status === "completed" || t.status === "failed");
+  const isProcessEnded = isStopped || isAllFinished;
+
+  return {
+    totalCount,
+    successCount,
+    failedCount,
+    runningThreadsCount,
+    queuedCount,
+    isAllFinished,
+    isProcessEnded,
+  };
+}
+
+describe("7. Multi-Thread Active State Management Suite", () => {
+  const accountMap = new Map([
+    ["10001", { uid: "10001", profile_name: "Profile Alpha", proxy: "1.1.1.1:8080" }],
+    ["10002", { uid: "10002", profile_name: "Profile Beta", proxy: "" }],
+    ["10003", { uid: "10003", profile_name: "Profile Gamma", proxy: "2.2.2.2:9090" }],
+  ]);
+
+  it("Tính toán và hiển thị chính xác 3 luồng chạy đồng thời trên giao diện", () => {
+    const taskList = [
+      { uid: "10001", page_name: "Page 1", status: "running", percent: 35, step: "Đang gọi Gemini AI" },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 75, step: "Đang điền Form" },
+      { uid: "10003", page_name: "Page 3", status: "running", percent: 15, step: "Khởi tạo môi trường" },
+      { uid: "10001", page_name: "Page 4", status: "pending", percent: 0, step: "Hàng đợi" },
+    ];
+
+    const active = computeActiveThreads(taskList, accountMap);
+    assert.equal(active.length, 3);
+
+    // Thread 1
+    assert.equal(active[0].threadNum, 1);
+    assert.equal(active[0].uid, "10001");
+    assert.equal(active[0].proxy, "1.1.1.1:8080");
+    assert.equal(active[0].accountName, "Profile Alpha");
+    assert.equal(active[0].percent, 35);
+
+    // Thread 2 - không proxy -> Direct IP
+    assert.equal(active[1].threadNum, 2);
+    assert.equal(active[1].uid, "10002");
+    assert.equal(active[1].proxy, "Direct IP");
+    assert.equal(active[1].accountName, "Profile Beta");
+
+    // Thread 3
+    assert.equal(active[2].threadNum, 3);
+    assert.equal(active[2].uid, "10003");
+    assert.equal(active[2].proxy, "2.2.2.2:9090");
+  });
+
+  it("Khi 1 luồng kết thúc, danh sách activeThreads tự động giảm và giải phóng slot", () => {
+    const taskList = [
+      { uid: "10001", page_name: "Page 1", status: "completed", percent: 100 },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 75 },
+      { uid: "10003", page_name: "Page 3", status: "running", percent: 50 },
+    ];
+
+    const active = computeActiveThreads(taskList, accountMap);
+    assert.equal(active.length, 2);
+    assert.equal(active[0].uid, "10002");
+    assert.equal(active[1].uid, "10003");
+  });
+
+  it("Khi task mới từ hàng đợi chuyển sang running, activeThreads được nạp tiếp", () => {
+    const taskList = [
+      { uid: "10001", page_name: "Page 1", status: "completed", percent: 100 },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 90 },
+      { uid: "10003", page_name: "Page 3", status: "running", percent: 50 },
+      { uid: "10001", page_name: "Page 4", status: "running", percent: 15 },
+    ];
+
+    const active = computeActiveThreads(taskList, accountMap);
+    assert.equal(active.length, 3);
+    assert.equal(active[2].uid, "10001");
+    assert.equal(active[2].page_name, "Page 4");
+  });
+});
+
+describe("8. Concurrent SSE Log De-confliction Suite", () => {
+  it("2 tài khoản chạy song song: SSE log của nick nào chỉ cập nhật nick đó", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Shop Alpha", status: "running", percent: 30 },
+      { uid: "10002", page_name: "Shop Beta", status: "running", percent: 30 },
+    ];
+
+    const logBeta = {
+      message: "Shop Beta hoàn tất",
+      uid: "10002",
+      extra: { action: "step", page_name: "Shop Beta", percent: 75, step: "Đang mở Chrome" },
+    };
+
+    const updated = processSSELog(tasks, false, logBeta);
+    // Task 1 của 10001 không bị ảnh hưởng
+    assert.equal(updated[0].percent, 30);
+    // Task 2 của 10002 được cập nhật đúng
+    assert.equal(updated[1].percent, 75);
+    assert.equal(updated[1].step, "Đang mở Chrome");
+  });
+
+  it("1 tài khoản gánh nhiều Page: log gửi về không làm hỏng Page đã hoàn tất", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Page 1A", status: "completed", percent: 100, page_url: "https://fb.com/page1a" },
+      { uid: "10001", page_name: "Page 1B", status: "running", percent: 35 },
+    ];
+
+    // Log không mang page_name cụ thể trong extra, nhưng có UID 10001
+    const genericLog = {
+      uid: "10001",
+      message: "[10001] Đang điền form tạo trang",
+      extra: { action: "step", percent: 70, step: "Điền form" },
+    };
+
+    const updated = processSSELog(tasks, false, genericLog);
+    // Page 1A đã hoàn tất giữ nguyên
+    assert.equal(updated[0].status, "completed");
+    assert.equal(updated[0].percent, 100);
+    assert.equal(updated[0].page_url, "https://fb.com/page1a");
+
+    // Page 1B đang chạy nhận được cập nhật
+    assert.equal(updated[1].status, "running");
+    assert.equal(updated[1].percent, 70);
+  });
+
+  it("Khớp chính xác cả UID và Tên Page khi log mang rõ page_name trong chuỗi thông điệp", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Thời Trang", status: "running", percent: 20 },
+      { uid: "10001", page_name: "Mỹ Phẩm", status: "pending", percent: 0 },
+    ];
+
+    const logMsg = {
+      uid: "10001",
+      message: "[10001] Bắt đầu xử lý page: 'Mỹ Phẩm'",
+      extra: { action: "step", page_name: "Mỹ Phẩm", percent: 15 },
+    };
+
+    const updated = processSSELog(tasks, false, logMsg);
+    assert.equal(updated[1].status, "running");
+    assert.equal(updated[1].percent, 15);
+  });
+
+  it("Hàng đợi động: Khi Nick 3 bốc Page 6 (trước đó tạm gán Nick 1), dòng Page 6 tự động cập nhật UID sang Nick 3", () => {
+    const tasks = [
+      { uid: "Acc3", page_name: "Page 3", status: "completed", percent: 100 },
+      { uid: "Acc1", page_name: "Page 6", status: "pending", percent: 0, loop_round: 2 },
+    ];
+
+    const claimLog = {
+      uid: "Acc3",
+      message: "🎬 [Acc3] Bốc page 'Page 6' (Vòng 2)...",
+      extra: { action: "claim", page_name: "Page 6", uid: "Acc3", loop_round: 2 },
+    };
+
+    const updated = processSSELog(tasks, false, claimLog);
+    // Page 6 trước đây tạm gán cho Acc1, nay tự động chuyển sang Acc3!
+    assert.equal(updated[1].uid, "Acc3");
+    assert.equal(updated[1].page_name, "Page 6");
+    assert.equal(updated[1].status, "running");
+    assert.equal(updated[1].loop_round, 2);
+  });
+});
+
+describe("9. Batch Lifecycle & Stats Calculation Suite", () => {
+  it("Tính toán đúng tỷ lệ tiến độ và số lượng hàng đợi khi chạy đa luồng", () => {
+    const taskList = [
+      { uid: "10001", page_name: "P1", status: "completed" },
+      { uid: "10002", page_name: "P2", status: "completed" },
+      { uid: "10003", page_name: "P3", status: "running" },
+      { uid: "10004", page_name: "P4", status: "pending" },
+      { uid: "10005", page_name: "P5", status: "pending" },
+    ];
+    const active = [{ uid: "10003" }];
+
+    const stats = computeProcessStats(taskList, active, false);
+    assert.equal(stats.totalCount, 5);
+    assert.equal(stats.successCount, 2);
+    assert.equal(stats.runningThreadsCount, 1);
+    assert.equal(stats.queuedCount, 2);
+    assert.equal(stats.isAllFinished, false);
+    assert.equal(stats.isProcessEnded, false);
+  });
+
+  it("Xác nhận tiến trình hoàn tất khi tất cả các task đã xong hoặc lỗi", () => {
+    const taskList = [
+      { uid: "10001", page_name: "P1", status: "completed" },
+      { uid: "10002", page_name: "P2", status: "completed" },
+      { uid: "10003", page_name: "P3", status: "failed" },
+    ];
+
+    const stats = computeProcessStats(taskList, [], false);
+    assert.equal(stats.isAllFinished, true);
+    assert.equal(stats.isProcessEnded, true);
+    assert.equal(stats.successCount, 2);
+    assert.equal(stats.failedCount, 1);
+  });
+
+  it("Xác nhận kết thúc tiến trình ngay lập tức khi người dùng bấm Dừng khẩn cấp", () => {
+    const taskList = [
+      { uid: "10001", page_name: "P1", status: "completed" },
+      { uid: "10002", page_name: "P2", status: "running" },
+      { uid: "10003", page_name: "P3", status: "pending" },
+    ];
+
+    const stats = computeProcessStats(taskList, [{ uid: "10002" }], true /* isStopped */);
+    assert.equal(stats.isAllFinished, false);
+    assert.equal(stats.isProcessEnded, true);
+  });
+});
+
+// ── 10. Product Optimization: CSV Export & Copy URLs Suite ──
+function generateCSV(taskList, accountMap = new Map()) {
+  const headers = [
+    "STT",
+    "Tên Fanpage",
+    "Trạng Thái",
+    "Link Fanpage",
+    "UID Nick Tạo",
+    "Tên Nick Facebook",
+    "Proxy",
+    "Vòng Lặp",
+    "Số Điện Thoại",
+    "Email",
+    "Địa Chỉ",
+    "Chi Tiết / Lỗi",
+  ];
+
+  const escapeCSV = (val) => {
+    if (val === undefined || val === null) return '""';
+    const str = String(val).replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  const rows = taskList.map((item, idx) => {
+    const acc = accountMap.get(item.uid);
+    const statusText =
+      item.status === "completed"
+        ? "Thành công"
+        : item.status === "failed"
+        ? "Thất bại"
+        : item.status === "running"
+        ? "Đang chạy"
+        : "Chờ chạy";
+
+    return [
+      idx + 1,
+      escapeCSV(item.page_name),
+      escapeCSV(statusText),
+      escapeCSV(item.page_url || ""),
+      escapeCSV(item.uid),
+      escapeCSV(acc?.profile_name || `Nick ${item.uid.slice(-4)}`),
+      escapeCSV(acc?.proxy || "Direct IP"),
+      escapeCSV(`Vòng ${item.loop_round || 1}`),
+      escapeCSV(item.phone || ""),
+      escapeCSV(item.email || ""),
+      escapeCSV(item.address || ""),
+      escapeCSV(item.errorMessage || item.step || ""),
+    ].join(",");
+  });
+
+  return "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
+}
+
+function extractCopyUrls(taskList) {
+  return taskList
+    .filter((t) => t.status === "completed" && t.page_url && !t.page_url.includes("pages/creation"))
+    .map((t) => (t.page_url.startsWith("http") ? t.page_url : `https://${t.page_url}`));
+}
+
+describe("10. Product Optimization: CSV Export & Copy URLs Suite", () => {
+  it("Xuất file CSV chứa đúng BOM UTF-8 và escape ký tự đặc biệt (dấu phẩy, ngoặc kép)", () => {
+    const tasks = [
+      {
+        uid: "10001",
+        page_name: 'Shop "Thời Trang & Mỹ Phẩm", Cao Cấp',
+        status: "completed",
+        page_url: "https://facebook.com/shopthoitrang",
+        phone: "0987654321",
+        email: "shop@gmail.com",
+        address: "Hà Nội, Việt Nam",
+      },
+    ];
+    const accMap = new Map([["10001", { profile_name: "Nguyễn Văn A", proxy: "127.0.0.1:8080" }]]);
+
+    const csv = generateCSV(tasks, accMap);
+    // Kiểm tra BOM UTF-8 (\uFEFF)
+    assert.ok(csv.startsWith("\uFEFF"));
+    // Kiểm tra header
+    assert.ok(csv.includes("STT,Tên Fanpage,Trạng Thái,Link Fanpage"));
+    // Kiểm tra escape dấu ngoặc kép kép ("")
+    assert.ok(csv.includes('""Thời Trang & Mỹ Phẩm""'));
+    assert.ok(csv.includes("Nguyễn Văn A"));
+    assert.ok(csv.includes("127.0.0.1:8080"));
+    assert.ok(csv.includes("Thành công"));
+  });
+
+  it("Trích xuất chính xác danh sách Link Fanpage tạo thành công để sao chép", () => {
+    const tasks = [
+      { uid: "1001", page_name: "P1", status: "completed", page_url: "https://facebook.com/p1" },
+      { uid: "1002", page_name: "P2", status: "failed", page_url: undefined },
+      { uid: "1003", page_name: "P3", status: "completed", page_url: "facebook.com/p3" },
+      { uid: "1004", page_name: "P4", status: "completed", page_url: "https://facebook.com/pages/creation" }, // url tạm bị loại
+    ];
+
+    const urls = extractCopyUrls(tasks);
+    assert.equal(urls.length, 2);
+    assert.equal(urls[0], "https://facebook.com/p1");
+    assert.equal(urls[1], "https://facebook.com/p3"); // tự động thêm https://
+  });
+});
+
+// ── 11. Product Optimization: 1-Click Retry Failed Tasks Suite ──
+function buildRetryLines(failedTasks) {
+  return failedTasks.map((t) => {
+    const parts = [t.page_name];
+    if (t.phone) parts.push(t.phone);
+    else if (t.email || t.address) parts.push("");
+    if (t.email) parts.push(t.email);
+    else if (t.address) parts.push("");
+    if (t.address) parts.push(t.address);
+    return parts.join(" | ");
+  });
+}
+
+function filterHealthyAccounts(accounts, failedTasks = []) {
+  const failedCheckpointUids = new Set();
+  failedTasks.forEach((t) => {
+    const err = (t.errorMessage || t.step || "").toLowerCase();
+    if (
+      err.includes("checkpoint") ||
+      err.includes("die") ||
+      err.includes("dead") ||
+      err.includes("khóa") ||
+      err.includes("bị dừng") ||
+      err.includes("profile unavailable") ||
+      err.includes("login failed") ||
+      err.includes("đăng nhập lỗi")
+    ) {
+      failedCheckpointUids.add(t.uid);
+    }
+  });
+
+  const healthy = accounts.filter((a) => {
+    const s = String(a.status || "live").toLowerCase();
+    const isMarkedDie = s === "die" || s === "dead" || s === "checkpoint";
+    return !isMarkedDie && !failedCheckpointUids.has(a.uid);
+  });
+
+  // Trả về danh sách UID Live thực sự. Nếu không còn nick nào, trả về mảng rỗng [] để BỎ TÍCH hoàn toàn
+  return healthy.map((a) => a.uid);
+}
+
+describe("11. Product Optimization: 1-Click Retry Failed Tasks Suite", () => {
+  it("Tái tạo đúng nội dung textarea dạng Pipe '|' từ danh sách page lỗi", () => {
+    const failedTasks = [
+      { page_name: "Quán Ăn Ngon", phone: "0901234567", email: "quan@gmail.com", address: "123 Cầu Giấy" },
+      { page_name: "Shop Hoa Tươi", phone: "0912345678" }, // không email, không địa chỉ
+    ];
+
+    const lines = buildRetryLines(failedTasks);
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], "Quán Ăn Ngon | 0901234567 | quan@gmail.com | 123 Cầu Giấy");
+    assert.equal(lines[1], "Shop Hoa Tươi | 0912345678");
+  });
+
+  it("Tự động loại bỏ các tài khoản Die hoặc Checkpoint khi chuẩn bị chạy lại", () => {
+    const accounts = [
+      { uid: "1001", status: "live" },
+      { uid: "1002", status: "checkpoint" },
+      { uid: "1003", status: "die" },
+      { uid: "1004", status: "live" },
+    ];
+
+    const healthyUids = filterHealthyAccounts(accounts);
+    assert.deepEqual(healthyUids, ["1001", "1004"]);
+  });
+
+  it("Chỉ có ĐÚNG 1 TÀI KHOẢN và nick đó bị die: Bỏ tích hoàn toàn (selectedUids = []), không được giữ lại dấu tích", () => {
+    const accounts = [
+      { uid: "1001", status: "checkpoint" },
+    ];
+
+    const healthyUids = filterHealthyAccounts(accounts);
+    assert.deepEqual(healthyUids, [], "Nick die duy nhất phải bị bỏ tích hoàn toàn, không được fallback tự tích lại");
+  });
+
+  it("Tài khoản chưa cập nhật trạng thái trong DB nhưng gặp lỗi Checkpoint/Die trong failedTasks: Tự động phát hiện và bỏ tích", () => {
+    // Trạng thái DB vẫn ghi là 'live'
+    const accounts = [
+      { uid: "1001", status: "live" },
+      { uid: "1002", status: "live" },
+    ];
+    // Nhưng task chạy thực tế báo lỗi checkpoint
+    const failedTasks = [
+      { uid: "1001", page_name: "Page Lỗi", errorMessage: "❌ Đăng nhập lỗi (checkpoint): 1001" },
+    ];
+
+    const healthyUids = filterHealthyAccounts(accounts, failedTasks);
+    assert.deepEqual(healthyUids, ["1002"], "Nick 1001 bị checkpoint phải bị loại bỏ dù DB chưa kịp đổi status");
+  });
+
+  it("Thông báo ngắn gọn và đơn giản khi tất cả tài khoản bị bỏ tích", () => {
+    const getShortAlertMessage = (healthyUidsCount) => {
+      if (healthyUidsCount === 0) {
+        return "⚠️ Đã bỏ chọn nick bị lỗi. Vui lòng chọn nick khác để tiếp tục.";
+      }
+      return null;
+    };
+
+    assert.equal(getShortAlertMessage(0), "⚠️ Đã bỏ chọn nick bị lỗi. Vui lòng chọn nick khác để tiếp tục.");
+    assert.equal(getShortAlertMessage(2), null);
+  });
+});
+
+// ── 12. Product Optimization: Live Timer & ETR Computation Suite ──
+function formatDuration(totalSec) {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function computeETR({
+  elapsedSec,
+  successCount,
+  failedCount,
+  totalCount,
+  activeThreadsCount,
+  maxThreads,
+  maxRunningPercent = 0,
+  isProcessEnded = false,
+}) {
+  if (isProcessEnded || totalCount <= 0) return null;
+  const doneCount = successCount + failedCount;
+  const remainingTasks = totalCount - doneCount;
+  if (remainingTasks <= 0) return "Sắp hoàn tất";
+
+  const effectiveThreads = Math.max(1, activeThreadsCount || maxThreads || 1);
+
+  // Phase 1: Khi chưa có task nào hoàn tất (doneCount === 0)
+  if (doneCount === 0) {
+    if (elapsedSec < 3) return "Đang tính...";
+
+    let singleTaskDuration = 85;
+    if (maxRunningPercent >= 15 && elapsedSec >= 8) {
+      const observedPace = elapsedSec / (maxRunningPercent / 100);
+      singleTaskDuration = Math.min(180, Math.max(45, observedPace));
+    }
+
+    const batches = Math.ceil(totalCount / effectiveThreads);
+    const estimatedTotalSec = batches * singleTaskDuration;
+    const remainingSec = Math.max(10, Math.round(estimatedTotalSec - elapsedSec));
+    return `~${formatDuration(remainingSec)}`;
+  }
+
+  // Phase 2: Đã có ít nhất 1 task hoàn tất (doneCount >= 1)
+  const divisor = Math.max(doneCount, effectiveThreads);
+  const remainingSec = Math.max(10, Math.round((remainingTasks * elapsedSec) / divisor));
+  return `~${formatDuration(remainingSec)}`;
+}
+
+describe("12. Product Optimization: Live Timer & 2-Phase Adaptive ETR Suite", () => {
+  it("Định dạng chuẩn mm:ss khi thời gian dưới 1 giờ và hh:mm:ss khi trên 1 giờ", () => {
+    assert.equal(formatDuration(45), "00:45");
+    assert.equal(formatDuration(125), "02:05");
+    assert.equal(formatDuration(3665), "01:01:05");
+  });
+
+  it("Pha 1 (0s - 2s đầu): Trả về 'Đang tính...' khi các luồng vừa mới khởi động", () => {
+    const etr = computeETR({
+      elapsedSec: 1,
+      successCount: 0,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+    });
+    assert.equal(etr, "Đang tính...");
+  });
+
+  it("Pha 1 (Từ giây thứ 3 trở đi): Ước lượng sớm thông minh bằng Benchmark 85s/page theo số đợt luồng", () => {
+    // 10 page, 3 luồng -> ceil(10/3) = 4 đợt * 85s = 340s. Chạy được 5s -> còn 335s (~05:35)
+    const etr = computeETR({
+      elapsedSec: 5,
+      successCount: 0,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+    });
+    assert.equal(etr, "~05:35");
+  });
+
+  it("Pha 1 (Có tiến độ % luồng): Tự thích ứng theo tốc độ mạng & máy thực tế (không chờ task xong)", () => {
+    // Chạy được 30s, luồng cao nhất đang đạt 40% (0.4) -> Tốc độ thực tế: 30 / 0.4 = 75s/page
+    // 4 đợt * 75s = 300s. Đã chạy 30s -> còn 270s (~04:30)
+    const etr = computeETR({
+      elapsedSec: 30,
+      successCount: 0,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+      maxRunningPercent: 40,
+    });
+    assert.equal(etr, "~04:30");
+  });
+
+  it("Pha 2 (Đã có 1 task xong): Mượt mà chuyển tiếp, không bị nhảy giọt phóng đại thời gian", () => {
+    // 10 page, 3 luồng, 1 task xong ở giây 75, còn lại 9 task
+    // divisor = max(1, 3) = 3 -> (9 * 75) / 3 = 225s (~03:45)
+    const etr = computeETR({
+      elapsedSec: 75,
+      successCount: 1,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 3,
+      maxThreads: 3,
+    });
+    assert.equal(etr, "~03:45");
+  });
+
+  it("Pha 2 (Đa luồng chuẩn Little's Law): Khắc phục triệt để lỗi chia 2 lần số luồng", () => {
+    // 10 page, 2 luồng, đã xong 4 page trong 120s, còn lại 6 page
+    // Code cũ: (6 * (120/4)) / 2 = 90s (~01:30) -> BỊ SAI GẤP ĐÔI! (Thực tế 2 luồng làm 6 page mất 3 batch * 60s = 180s)
+    // Code mới: divisor = max(4, 2) = 4 -> (6 * 120) / 4 = 180s (~03:00) -> CHÍNH XÁC 100%!
+    const etr = computeETR({
+      elapsedSec: 120,
+      successCount: 3,
+      failedCount: 1,
+      totalCount: 10,
+      activeThreadsCount: 2,
+      maxThreads: 2,
+    });
+    assert.equal(etr, "~03:00");
+  });
+
+  it("Pha 2 (Đơn luồng 1 thread): Tính toán chính xác theo tốc độ thực tế của 1 luồng", () => {
+    // 5 page, 1 luồng, 1 page xong ở giây 80, còn 4 page
+    // divisor = max(1, 1) = 1 -> (4 * 80) / 1 = 320s (~05:20)
+    const etr = computeETR({
+      elapsedSec: 80,
+      successCount: 1,
+      failedCount: 0,
+      totalCount: 5,
+      activeThreadsCount: 1,
+      maxThreads: 1,
+    });
+    assert.equal(etr, "~05:20");
+  });
+
+  it("Báo 'Sắp hoàn tất' khi tất cả các task đã hoàn thành (remainingTasks <= 0)", () => {
+    const etr = computeETR({
+      elapsedSec: 150,
+      successCount: 10,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 0,
+      maxThreads: 2,
+    });
+    assert.equal(etr, "Sắp hoàn tất");
+  });
+
+  it("Trả về null khi tiến trình đã kết thúc (isProcessEnded = true)", () => {
+    const etr = computeETR({
+      elapsedSec: 150,
+      successCount: 10,
+      failedCount: 0,
+      totalCount: 10,
+      activeThreadsCount: 0,
+      maxThreads: 2,
+      isProcessEnded: true,
+    });
+    assert.equal(etr, null);
+  });
+});
+
+// ── 13. Product Optimization: Table Filters & Search Suite ──
+function filterTasks(taskList, filter, search) {
+  return taskList.filter((item) => {
+    if (filter !== "all" && item.status !== filter) return false;
+    if (search && search.trim()) {
+      const q = search.toLowerCase().trim();
+      const matchName = item.page_name.toLowerCase().includes(q);
+      const matchUid = item.uid.toLowerCase().includes(q);
+      const matchUrl = (item.page_url || "").toLowerCase().includes(q);
+      return matchName || matchUid || matchUrl;
+    }
+    return true;
+  });
+}
+
+describe("13. Product Optimization: Table Filters & Search Suite", () => {
+  const sampleTasks = [
+    { uid: "1001", page_name: "Áo Thun Nam", status: "completed", page_url: "fb.com/aothun" },
+    { uid: "1002", page_name: "Váy Nữ Đẹp", status: "running" },
+    { uid: "1003", page_name: "Giày Thể Thao", status: "failed", errorMessage: "Checkpoint 282" },
+    { uid: "1001", page_name: "Túi Xách Da", status: "pending" },
+  ];
+
+  it("Lọc chính xác theo Tab trạng thái: completed, failed, running, pending", () => {
+    assert.equal(filterTasks(sampleTasks, "completed", "").length, 1);
+    assert.equal(filterTasks(sampleTasks, "failed", "")[0].page_name, "Giày Thể Thao");
+    assert.equal(filterTasks(sampleTasks, "running", "").length, 1);
+    assert.equal(filterTasks(sampleTasks, "pending", "").length, 1);
+    assert.equal(filterTasks(sampleTasks, "all", "").length, 4);
+  });
+
+  it("Tìm kiếm nhanh theo Tên Page", () => {
+    const results = filterTasks(sampleTasks, "all", "Váy");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].page_name, "Váy Nữ Đẹp");
+  });
+
+  it("Tìm kiếm nhanh theo UID tài khoản", () => {
+    const results = filterTasks(sampleTasks, "all", "1001");
+    assert.equal(results.length, 2);
+  });
+});
+
+// ── 14. Product Optimization: Error Message Capture & Diagnostics Suite ──
+describe("14. Product Optimization: Error Message Capture & Diagnostics Suite", () => {
+  it("Bắt và lưu trữ chính xác thông điệp lỗi từ sự kiện SSE action='failed'", () => {
+    const tasks = [
+      { uid: "10001", page_name: "Shop A", status: "running", percent: 60 },
+    ];
+
+    const errorLog = {
+      uid: "10001",
+      message: "[10001] Tài khoản bị Checkpoint 282 khi đăng nhập Facebook",
+      extra: {
+        action: "failed",
+        page_name: "Shop A",
+        error: "Checkpoint 282",
+        reason: "Tài khoản bị khóa tạm thời",
+      },
+    };
+
+    const updated = processSSELog(tasks, false, errorLog);
+    assert.equal(updated[0].status, "failed");
+    assert.equal(updated[0].errorMessage, "Checkpoint 282");
+  });
+});
+
+// ── 15. Vietnam Timezone Standardization Suite ──
+const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh";
+
+function parseToVietnamDate(dateStr) {
+  if (!dateStr || typeof dateStr !== "string") return null;
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+  const hasTimezone = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(trimmed);
+  const normalized = hasTimezone ? trimmed : `${trimmed.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+function formatVietnamDateTime(dateStr) {
+  const defaultRes = { time: "--:--", timeWithSeconds: "--:--:--", date: "--/--/----", full: "--" };
+  const d = parseToVietnamDate(dateStr);
+  if (!d) return defaultRes;
+  try {
+    const dateFormatted = d.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    const time = d.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    const timeWithSeconds = d.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    return { time, timeWithSeconds, date: dateFormatted, full: `${timeWithSeconds} - ${dateFormatted}` };
+  } catch {
+    return defaultRes;
+  }
+}
+
+function isSameDayVietnam(dateStr, compareDate = new Date()) {
+  const d = parseToVietnamDate(dateStr);
+  if (!d) return false;
+  try {
+    const itemDay = d.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    const compareDay = compareDate.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    return itemDay === compareDay;
+  } catch {
+    return false;
+  }
+}
+
+function isWithinDaysVietnam(dateStr, days = 7, compareDate = new Date()) {
+  const d = parseToVietnamDate(dateStr);
+  if (!d) return false;
+  const thresholdMs = compareDate.getTime() - days * 24 * 3600 * 1000;
+  return d.getTime() >= thresholdMs;
+}
+
+describe("15. Vietnam Timezone Standardization Suite", () => {
+  it("Parse chuỗi ISO có múi giờ +07:00 chuẩn xác", () => {
+    const date = parseToVietnamDate("2026-09-29T22:38:00+07:00");
+    assert.ok(date);
+    assert.equal(isNaN(date.getTime()), false);
+  });
+
+  it("Parse chuỗi ISO UTC có hậu tố Z chuẩn xác", () => {
+    const date = parseToVietnamDate("2026-09-29T15:38:00Z");
+    assert.ok(date);
+    const formatted = formatVietnamDateTime("2026-09-29T15:38:00Z");
+    assert.equal(formatted.time, "22:38");
+  });
+
+  it("Tự động chuẩn hóa chuỗi naive từ DB cũ (chưa có múi giờ) để không bị lùi 7 tiếng", () => {
+    // Backend lưu UTC 15:38:00 -> tại VN phải hiển thị đúng 22:38:00
+    const formatted = formatVietnamDateTime("2026-09-29T15:38:00");
+    assert.equal(formatted.time, "22:38");
+    assert.equal(formatted.date, "29/09/2026");
+    assert.ok(!formatted.time.includes("AM") && !formatted.time.includes("PM"));
+  });
+
+  it("Bảo đảm định dạng giờ 24h không bị lẫn ký tự AM/PM kiểu Mỹ", () => {
+    const formatted = formatVietnamDateTime("2026-09-29T08:05:00+07:00");
+    assert.equal(formatted.time, "08:05");
+    assert.equal(formatted.date, "29/09/2026");
+    assert.equal(formatted.full, "08:05:00 - 29/09/2026");
+  });
+
+  it("Bộ lọc TODAY nhận diện chính xác Page tạo lúc 01:00 AM VN (18:00 UTC hôm trước)", () => {
+    const pageCreatedAtUtc = "2026-09-28T18:00:00Z"; // 01:00 sáng ngày 29/09 tại VN
+    const clientNowVn = new Date("2026-09-29T15:00:00+07:00"); // 15:00 chiều ngày 29/09 tại VN
+    assert.equal(isSameDayVietnam(pageCreatedAtUtc, clientNowVn), true);
+  });
+
+  it("Bộ lọc TODAY loại bỏ chính xác Page tạo lúc 23:30 tối hôm qua giờ VN", () => {
+    const pageCreatedAtUtc = "2026-09-28T16:30:00Z"; // 23:30 tối ngày 28/09 tại VN
+    const clientNowVn = new Date("2026-09-29T10:00:00+07:00"); // 10:00 sáng ngày 29/09 tại VN
+    assert.equal(isSameDayVietnam(pageCreatedAtUtc, clientNowVn), false);
+  });
+
+  it("Running View: Khắc phục triệt để lỗi điều kiện sync lịch sử không bị trễ 7 tiếng", () => {
+    const mountTime = Date.now();
+    // Một page vừa được tạo cách đây 3 giây
+    const recentPageIso = new Date(mountTime - 3000).toISOString();
+    const parsed = parseToVietnamDate(recentPageIso);
+    const createdAtMs = parsed ? parsed.getTime() : 0;
+
+    assert.ok(createdAtMs >= mountTime - 5000, "Page vừa tạo trong 3s phải được đồng bộ thành công");
+
+    // Một page cũ từ 1 tiếng trước
+    const oldPageIso = new Date(mountTime - 3600 * 1000).toISOString();
+    const oldParsed = parseToVietnamDate(oldPageIso);
+    const oldCreatedAtMs = oldParsed ? oldParsed.getTime() : 0;
+    assert.ok(!(oldCreatedAtMs >= mountTime - 5000), "Page cũ không được lẫn vào phiên chạy hiện tại");
+  });
+
+  it("isWithinDaysVietnam tính toán chính xác số ngày", () => {
+    const baseDate = new Date("2026-09-29T12:00:00+07:00");
+    const fourDaysAgo = new Date(baseDate.getTime() - 4 * 24 * 3600 * 1000).toISOString();
+    const tenDaysAgo = new Date(baseDate.getTime() - 10 * 24 * 3600 * 1000).toISOString();
+
+    assert.equal(isWithinDaysVietnam(fourDaysAgo, 7, baseDate), true);
+    assert.equal(isWithinDaysVietnam(tenDaysAgo, 7, baseDate), false);
+  });
+});
+
+// ── 16. Batch Session Persistence & UI Action Optimization Suite ──
+function buildCSVRows(taskList, accountMap = new Map()) {
+  const escapeCSV = (val) => {
+    if (val === undefined || val === null) return '""';
+    const str = String(val).replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  return taskList.map((item, idx) => {
+    const acc = accountMap.get(item.uid);
+    const statusText =
+      item.status === "completed"
+        ? "Thành công (SUCCESS)"
+        : item.status === "failed"
+        ? "Thất bại (FAILED)"
+        : item.status === "running"
+        ? `Đang xử lý (${item.percent || 0}%)`
+        : "Đang chờ xử lý";
+
+    return [
+      idx + 1,
+      escapeCSV(item.page_name),
+      escapeCSV(statusText),
+      escapeCSV(item.page_url || ""),
+      escapeCSV(item.uid),
+      escapeCSV(acc?.profile_name || `Nick ${(item.uid || "").slice(-4)}`),
+      escapeCSV(acc?.proxy || "Direct IP"),
+      escapeCSV(`Vòng ${item.loop_round || 1}`),
+      escapeCSV(item.phone || ""),
+      escapeCSV(item.email || ""),
+      escapeCSV(item.address || ""),
+      escapeCSV(item.errorMessage || item.step || ""),
+    ].join(",");
+  });
+}
+
+function resolveRowColumns(item) {
+  // 1. Cột Trạng thái
+  let statusBadge = "";
+  if (item.status === "running") statusBadge = "Đang chạy";
+  else if (item.status === "completed") statusBadge = "✓ Đã chạy";
+  else if (item.status === "failed") statusBadge = "! Chạy lỗi";
+  else if (item.status === "pending") statusBadge = "Chờ chạy";
+
+  // 2. Cột Hành động
+  let actionContent = "-";
+  const validUrl =
+    item.page_url && !item.page_url.includes("pages/creation")
+      ? item.page_url.startsWith("http")
+        ? item.page_url
+        : `https://${item.page_url}`
+      : null;
+
+  if (item.status === "failed") {
+    actionContent = "Chi tiết"; // Nút Chi tiết lỗi
+  } else if (validUrl) {
+    actionContent = "↗ Mở";
+  }
+
+  return { statusBadge, actionContent };
+}
+
+describe("16. Batch Session Persistence & UI Action Optimization Suite", () => {
+  it("Cột TRẠNG THÁI chỉ hiển thị badge ! Chạy lỗi, nút 'Chi tiết' được chuyển hoàn toàn sang cột HÀNH ĐỘNG", () => {
+    const failedTask = {
+      uid: "61594904154052",
+      page_name: "Ronaldo FC",
+      status: "failed",
+      errorMessage: "Tài khoản bị checkpoint khi tạo page",
+      step: "Lỗi checkpoint",
+    };
+
+    const { statusBadge, actionContent } = resolveRowColumns(failedTask);
+    assert.equal(statusBadge, "! Chạy lỗi");
+    assert.equal(actionContent, "Chi tiết");
+  });
+
+  it("Page thành công có link: Cột TRẠNG THÁI là '✓ Đã chạy', HÀNH ĐỘNG là '↗ Mở'", () => {
+    const successTask = {
+      uid: "61594904154052",
+      page_name: "Thời Trang Nam",
+      status: "completed",
+      page_url: "https://facebook.com/thoitrangnam",
+    };
+
+    const { statusBadge, actionContent } = resolveRowColumns(successTask);
+    assert.equal(statusBadge, "✓ Đã chạy");
+    assert.equal(actionContent, "↗ Mở");
+  });
+
+  it("Page đang chờ: Cột TRẠNG THÁI là 'Chờ chạy', HÀNH ĐỘNG là '-'", () => {
+    const pendingTask = {
+      uid: "61594904154052",
+      page_name: "Gia Dụng Thông Minh",
+      status: "pending",
+    };
+
+    const { statusBadge, actionContent } = resolveRowColumns(pendingTask);
+    assert.equal(statusBadge, "Chờ chạy");
+    assert.equal(actionContent, "-");
+  });
+
+  it("Xuất CSV trong lúc đang chạy phản ánh đúng trạng thái thực tế từng task", () => {
+    const liveTasks = [
+      { uid: "10001", page_name: "Page 1", status: "completed", page_url: "https://fb.com/p1" },
+      { uid: "10002", page_name: "Page 2", status: "running", percent: 45 },
+      { uid: "10003", page_name: "Page 3", status: "failed", errorMessage: "Checkpoint 282" },
+      { uid: "10004", page_name: "Page 4", status: "pending" },
+    ];
+
+    const rows = buildCSVRows(liveTasks);
+    assert.equal(rows.length, 4);
+    assert.ok(rows[0].includes('"Thành công (SUCCESS)"'));
+    assert.ok(rows[1].includes('"Đang xử lý (45%)"'));
+    assert.ok(rows[2].includes('"Thất bại (FAILED)"'));
+    assert.ok(rows[3].includes('"Đang chờ xử lý"'));
+  });
+
+  it("Cấu trúc Header tinh giản: Loại bỏ nút mũi tên, nút Xuất CSV và Chạy lại ở Top Header", () => {
+    // Top header khi hoàn tất chỉ còn nút Copy Link (nếu có page thành công) và Quay lại Setup
+    const getTopHeaderButtons = ({ isProcessEnded, successCount }) => {
+      const buttons = [];
+      if (successCount > 0) buttons.push("Copy Link");
+      if (isProcessEnded) {
+        buttons.push("Quay lại Setup");
+      } else {
+        buttons.push("Tạm dừng");
+        buttons.push("Dừng khẩn cấp");
+      }
+      return buttons;
+    };
+
+    const endedButtonsWithSuccess = getTopHeaderButtons({ isProcessEnded: true, successCount: 5 });
+    assert.deepEqual(endedButtonsWithSuccess, ["Copy Link", "Quay lại Setup"]);
+    assert.ok(!endedButtonsWithSuccess.includes("Xuất CSV"));
+    assert.ok(!endedButtonsWithSuccess.includes("Chạy lại page lỗi"));
+
+    const runningButtons = getTopHeaderButtons({ isProcessEnded: false, successCount: 0 });
+    assert.deepEqual(runningButtons, ["Tạm dừng", "Dừng khẩn cấp"]);
+    assert.ok(!runningButtons.includes("Xuất CSV"));
+  });
+
+  it("Nút Tải file CSV và Chạy lại page lỗi được bảo lưu tập trung trong Banner kết quả", () => {
+    const getBannerButtons = ({ isProcessEnded, failedCount }) => {
+      if (!isProcessEnded) return [];
+      const buttons = ["Tải file CSV"];
+      if (failedCount > 0) buttons.push("Chạy lại page lỗi");
+      return buttons;
+    };
+
+    const bannerWithFailures = getBannerButtons({ isProcessEnded: true, failedCount: 2 });
+    assert.deepEqual(bannerWithFailures, ["Tải file CSV", "Chạy lại page lỗi"]);
+
+    const bannerAllSuccess = getBannerButtons({ isProcessEnded: true, failedCount: 0 });
+    assert.deepEqual(bannerAllSuccess, ["Tải file CSV"]);
+  });
+
+  it("Bảo toàn phiên chạy: Khi backend chạy xong (running=false), viewMode vẫn giữ 'running' cho đến khi User bấm quay lại", () => {
+    let mockLocalStorage = { pageforge_creator_view_mode: "running" };
+    const taskStatus = { running: false, pages: [{ uid: "1001", page_name: "P1" }] };
+
+    // Mô phỏng logic mới: không xóa pageforge_creator_view_mode khi running = false
+    let viewMode = "setup";
+    if (mockLocalStorage.pageforge_creator_view_mode === "running") {
+      viewMode = "running";
+    }
+
+    assert.equal(viewMode, "running", "viewMode phải được giữ nguyên là running khi engine vừa xong");
+    assert.equal(mockLocalStorage.pageforge_creator_view_mode, "running", "Không bị xóa khỏi localStorage");
+  });
+
+  it("Smart Banner: Hiển thị đúng số page và thời gian khi user đã bấm quay lại setup", () => {
+    const lastBatch = {
+      pagesCount: 8,
+      timestamp: Date.now() - 5 * 60 * 1000, // 5 phút trước
+    };
+
+    const isVisible = Boolean(lastBatch && Date.now() - lastBatch.timestamp < 24 * 3600 * 1000);
+    assert.equal(isVisible, true);
+    assert.equal(lastBatch.pagesCount, 8);
+  });
+});
+
+describe("7. Notification Idempotency & Desktop Lifecycle Deduplication", () => {
+  // Pure logic simulation of CreatorRunningView notification decision engine
+  function evaluateNotificationTrigger({
+    isProcessEnded,
+    hasStarted,
+    wasActivelyRunning,
+    hasPlayedRef,
+    currentBatchId,
+    notifiedBatchId,
+    soundEnabled = true,
+    notifyEnabled = true,
+  }) {
+    const isAlreadyNotified = Boolean(notifiedBatchId && notifiedBatchId === currentBatchId);
+
+    const shouldTrigger =
+      isProcessEnded &&
+      hasStarted &&
+      wasActivelyRunning &&
+      !hasPlayedRef &&
+      !isAlreadyNotified;
+
+    if (!shouldTrigger) {
+      return {
+        triggered: false,
+        soundPlayed: false,
+        notificationSent: false,
+        newNotifiedBatchId: notifiedBatchId,
+      };
+    }
+
+    return {
+      triggered: true,
+      soundPlayed: soundEnabled,
+      notificationSent: notifyEnabled,
+      newNotifiedBatchId: currentBatchId,
+    };
+  }
+
+  it("Mẻ chạy mới vừa hoàn tất: Bắn thông báo và phát chuông ĐÚNG 1 LẦN duy nhất, lưu batchId vào storage", () => {
+    const batchId = "batch_1743329000000";
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true, // vừa chạy xong trong phiên này
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: null,
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, true, "Phải kích hoạt thông báo");
+    assert.equal(result.soundPlayed, true, "Phải phát âm báo");
+    assert.equal(result.notificationSent, true, "Phải gửi push notification");
+    assert.equal(result.newNotifiedBatchId, batchId, "Phải ghi nhận batchId vào storage");
+  });
+
+  it("Tải lại trang (F5 / App Restart) khi mẻ chạy đã xong từ trước: KHÔNG ĐƯỢC bắn thông báo hay reo chuông", () => {
+    const batchId = "batch_1743329000000";
+    // Giả lập trạng thái sau khi F5:
+    // 1. wasActivelyRunning khởi tạo = false (vì taskList load từ cache đã hoàn tất 100%)
+    // 2. notifiedBatchId trong storage đã có batchId
+    // 3. hasPlayedRef khởi tạo = false
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: false, // khôi phục từ cache, không có task nào đang chạy
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: batchId, // đã lưu từ lần trước
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, false, "Tuyệt đối không được kích hoạt thông báo khi tải lại trang");
+    assert.equal(result.soundPlayed, false, "Chuông không được kêu");
+    assert.equal(result.notificationSent, false, "Không bắn push notification");
+  });
+
+  it("Chuyển tab Sidebar rồi quay lại màn hình chạy: KHÔNG ĐƯỢC reo chuông hay bắn thông báo lặp lại", () => {
+    const batchId = "batch_1743329000000";
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: false,
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: batchId,
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, false, "Không bị lặp thông báo khi chuyển tab menu");
+  });
+
+  it("Bắt đầu mẻ chạy tiếp theo (Batch ID mới): Sẵn sàng thông báo khi mẻ mới hoàn tất", () => {
+    const previousBatchId = "batch_1743329000000";
+    const newBatchId = "batch_1743335000000"; // Mẻ chạy mới sau 6000s
+
+    const result = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true,
+      hasPlayedRef: false,
+      currentBatchId: newBatchId,
+      notifiedBatchId: previousBatchId, // Storage đang lưu mẻ cũ, mẻ mới chưa có
+      soundEnabled: true,
+      notifyEnabled: true,
+    });
+
+    assert.equal(result.triggered, true, "Mẻ mới phải được kích hoạt thông báo bình thường");
+    assert.equal(result.newNotifiedBatchId, newBatchId, "Đã cập nhật batchId mới");
+  });
+
+  it("Tôn trọng cấu hình người dùng: Tắt âm báo hoặc tắt thông báo đẩy", () => {
+    const batchId = "batch_1743340000000";
+
+    // Trường hợp 1: Người dùng tắt âm báo, bật thông báo
+    const r1 = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true,
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: null,
+      soundEnabled: false,
+      notifyEnabled: true,
+    });
+    assert.equal(r1.triggered, true);
+    assert.equal(r1.soundPlayed, false, "Âm báo phải tắt");
+    assert.equal(r1.notificationSent, true, "Thông báo đẩy vẫn bật");
+
+    // Trường hợp 2: Người dùng tắt thông báo đẩy, bật âm báo
+    const r2 = evaluateNotificationTrigger({
+      isProcessEnded: true,
+      hasStarted: true,
+      wasActivelyRunning: true,
+      hasPlayedRef: false,
+      currentBatchId: batchId,
+      notifiedBatchId: null,
+      soundEnabled: true,
+      notifyEnabled: false,
+    });
+    assert.equal(r2.triggered, true);
+    assert.equal(r2.soundPlayed, true, "Âm báo vẫn bật");
+    assert.equal(r2.notificationSent, false, "Thông báo đẩy phải tắt");
+  });
+
+  it("Chặn phím tắt F5 và Ctrl+R trong môi trường Desktop App", () => {
+    const isReloadEvent = (e) =>
+      Boolean(e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R")));
+
+    assert.equal(isReloadEvent({ key: "F5" }), true);
+    assert.equal(isReloadEvent({ ctrlKey: true, key: "r" }), true);
+    assert.equal(isReloadEvent({ ctrlKey: true, key: "R" }), true);
+    assert.equal(isReloadEvent({ metaKey: true, key: "r" }), true);
+    assert.equal(isReloadEvent({ key: "a" }), false);
+    assert.equal(isReloadEvent({ ctrlKey: true, key: "c" }), false);
+  });
+});
+
+describe("8. Back Navigation & Dual Banner State Suite", () => {
+  // Pure logic simulation of onBackToSetup & Smart Banner State Resolver
+  function handleBackToSetup(isEnded, launchedPages, currentStorage = {}) {
+    const storage = { ...currentStorage, pageforge_creator_view_mode: "setup" };
+    let running = true;
+    let recentCompletedRun = null;
+
+    if (isEnded) {
+      running = false;
+      recentCompletedRun = {
+        pagesCount: launchedPages.length,
+        timestamp: Date.now(),
+      };
+      storage.pageforge_creator_last_completed_batch = JSON.stringify(recentCompletedRun);
+    }
+
+    return {
+      viewMode: "setup",
+      running,
+      recentCompletedRun,
+      storage,
+    };
+  }
+
+  function resolveBannerType(running, recentCompletedRun) {
+    if (running) return "ACTIVE_BACKGROUND_RUN";
+    if (recentCompletedRun) return "COMPLETED_BATCH";
+    return "NONE";
+  }
+
+  it("Bấm mũi tên quay về khi đang chạy (isEnded = false): KHÔNG tạo batch hoàn tất, giữ running = true, hiện Banner Đang chạy ngầm", () => {
+    const pages = [{ page_name: "Page 1" }, { page_name: "Page 2" }];
+    const state = handleBackToSetup(false, pages);
+
+    assert.equal(state.viewMode, "setup");
+    assert.equal(state.running, true, "Tiến trình vẫn phải giữ trạng thái running = true");
+    assert.equal(state.recentCompletedRun, null, "Không được ghi nhận batch đã hoàn tất");
+    assert.equal(state.storage.pageforge_creator_last_completed_batch, undefined, "Không lưu vào storage");
+
+    const bannerType = resolveBannerType(state.running, state.recentCompletedRun);
+    assert.equal(bannerType, "ACTIVE_BACKGROUND_RUN", "Banner phải là Đang chạy ngầm, không được nói 'đã hoàn tất'");
+  });
+
+  it("Bấm quay lại khi tiến trình đã kết thúc (isEnded = true): Ghi nhận batch hoàn tất và hiện Banner Đã hoàn tất", () => {
+    const pages = [{ page_name: "Page 1" }, { page_name: "Page 2" }];
+    const state = handleBackToSetup(true, pages);
+
+    assert.equal(state.viewMode, "setup");
+    assert.equal(state.running, false, "Tiến trình kết thúc: running = false");
+    assert.notEqual(state.recentCompletedRun, null, "Phải có thông tin batch hoàn tất");
+    assert.equal(state.recentCompletedRun.pagesCount, 2);
+    assert.ok(state.storage.pageforge_creator_last_completed_batch, "Đã lưu vào storage");
+
+    const bannerType = resolveBannerType(state.running, state.recentCompletedRun);
+    assert.equal(bannerType, "COMPLETED_BATCH", "Banner phải là Mẻ Chạy Đã Hoàn Tất");
+  });
+
+  it("Polling tiến trình ngầm từ trang Setup: Tự động chuyển Banner từ Đang chạy ngầm sang Hoàn tất khi engine xong", () => {
+    // 1. Ban đầu đang ở Setup với tiến trình đang chạy ngầm
+    let running = true;
+    let recentCompletedRun = null;
+    let banner = resolveBannerType(running, recentCompletedRun);
+    assert.equal(banner, "ACTIVE_BACKGROUND_RUN");
+
+    // 2. Engine gửi tín hiệu taskStatus.running = false
+    const taskStatus = { running: false };
+    if (!taskStatus.running) {
+      running = false;
+      recentCompletedRun = { pagesCount: 5, timestamp: Date.now() };
+    }
+
+    // 3. Banner chuyển trạng thái mượt mà sang Hoàn tất
+    banner = resolveBannerType(running, recentCompletedRun);
+    assert.equal(banner, "COMPLETED_BATCH");
+    assert.equal(recentCompletedRun.pagesCount, 5);
+  });
+
+  it("Logic điều hướng: Không có nút quay lại khi đang chạy, chỉ xuất hiện nút 'Quay lại Setup' khi tiến trình đã kết thúc", () => {
+    const getNavigationControl = (isProcessEnded) => {
+      if (isProcessEnded) {
+        return { hasBackButton: true, buttonText: "Quay lại Setup" };
+      }
+      return { hasBackButton: false, buttonText: null };
+    };
+
+    assert.deepEqual(getNavigationControl(false), { hasBackButton: false, buttonText: null });
+    assert.deepEqual(getNavigationControl(true), { hasBackButton: true, buttonText: "Quay lại Setup" });
+  });
+});
+
+describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
+  it("Xác thực form thiết lập phát ra Toast tương ứng thay vì window.alert", () => {
+    const emittedToasts = [];
+    const mockToast = {
+      warning: (msg, title) => emittedToasts.push({ type: "warning", title, msg }),
+      error: (msg, title) => emittedToasts.push({ type: "error", title, msg }),
+      success: (msg, title) => emittedToasts.push({ type: "success", title, msg }),
+      info: (msg, title) => emittedToasts.push({ type: "info", title, msg }),
+    };
+
+    // Mô phỏng validate Start Task
+    const validateAndStart = (selectedUids, parsedItems, adminUid, delayError) => {
+      if (selectedUids.length === 0) {
+        mockToast.warning("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!", "CHƯA CHỌN TÀI KHOẢN");
+        return false;
+      }
+      if (parsedItems.length === 0) {
+        mockToast.warning("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!", "CHƯA NHẬP DANH SÁCH");
+        return false;
+      }
+      if (!adminUid) {
+        mockToast.warning("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!", "THIẾU UID ADMIN");
+        return false;
+      }
+      if (delayError) {
+        mockToast.error(`Lỗi cấu hình độ trễ: ${delayError}`, "CẤU HÌNH ĐỘ TRỄ");
+        return false;
+      }
+      return true;
+    };
+
+    assert.equal(validateAndStart([], ["Page 1"], "1000", null), false);
+    assert.deepEqual(emittedToasts[0], {
+      type: "warning",
+      title: "CHƯA CHỌN TÀI KHOẢN",
+      msg: "Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!",
+    });
+
+    assert.equal(validateAndStart(["UID1"], [], "1000", null), false);
+    assert.deepEqual(emittedToasts[1], {
+      type: "warning",
+      title: "CHƯA NHẬP DANH SÁCH",
+      msg: "Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!",
+    });
+
+    assert.equal(validateAndStart(["UID1"], ["P1"], "", null), false);
+    assert.deepEqual(emittedToasts[2], {
+      type: "warning",
+      title: "THIẾU UID ADMIN",
+      msg: "Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!",
+    });
+
+    assert.equal(validateAndStart(["UID1"], ["P1"], "1000", "Min > Max"), false);
+    assert.deepEqual(emittedToasts[3], {
+      type: "error",
+      title: "CẤU HÌNH ĐỘ TRỄ",
+      msg: "Lỗi cấu hình độ trễ: Min > Max",
+    });
+  });
+
+  it("Màn hình chạy CreatorRunningView phát ra Toast chuẩn hóa cho copy link, retry và export CSV", () => {
+    const emittedToasts = [];
+    const mockToast = {
+      warning: (msg, title) => emittedToasts.push({ type: "warning", title, msg }),
+      error: (msg, title) => emittedToasts.push({ type: "error", title, msg }),
+      success: (msg, title) => emittedToasts.push({ type: "success", title, msg }),
+      info: (msg, title) => emittedToasts.push({ type: "info", title, msg }),
+    };
+
+    // Copy khi không có link
+    const copyLinks = (urls) => {
+      if (urls.length === 0) {
+        mockToast.warning("Chưa có Fanpage nào tạo thành công có URL để sao chép.", "SAO CHÉP LINK");
+        return;
+      }
+      mockToast.success(`Đã sao chép ${urls.length} link Fanpage vào bộ nhớ tạm!`, "SAO CHÉP LINK");
+    };
+
+    copyLinks([]);
+    assert.deepEqual(emittedToasts[0], {
+      type: "warning",
+      title: "SAO CHÉP LINK",
+      msg: "Chưa có Fanpage nào tạo thành công có URL để sao chép.",
+    });
+
+    copyLinks(["https://facebook.com/page1", "https://facebook.com/page2"]);
+    assert.deepEqual(emittedToasts[1], {
+      type: "success",
+      title: "SAO CHÉP LINK",
+      msg: "Đã sao chép 2 link Fanpage vào bộ nhớ tạm!",
+    });
+
+    // Chạy lại khi không có lỗi
+    const retryFailed = (failedCount) => {
+      if (failedCount === 0) {
+        mockToast.info("Không có tác vụ nào bị lỗi để chạy lại.", "CHẠY LẠI PAGE LỖI");
+      }
+    };
+    retryFailed(0);
+    assert.deepEqual(emittedToasts[2], {
+      type: "info",
+      title: "CHẠY LẠI PAGE LỖI",
+      msg: "Không có tác vụ nào bị lỗi để chạy lại.",
+    });
+  });
+
+  describe("Tối ưu Tổng thời gian chạy, Icon xoay và Trích xuất Page URL", () => {
+    it("Tổng thời gian không bị reset về 00:00 khi tiến trình hoàn tất và lưu vào localStorage", () => {
+      const mockStorage = {};
+      const getItem = (key) => mockStorage[key] || null;
+      const setItem = (key, val) => { mockStorage[key] = String(val); };
+      const removeItem = (key) => { delete mockStorage[key]; };
+
+      // Giả lập tiến trình chạy trong 125 giây
+      let currentElapsed = 125;
+      const isProcessEnded = true;
+
+      // Khi kết thúc tiến trình, lưu giữ thời gian cuối cùng vào localStorage
+      if (isProcessEnded) {
+        setItem("pageforge_creator_elapsed_seconds", currentElapsed);
+      }
+
+      // Giả lập component re-mount/render khi tiến trình đã kết thúc
+      let restoredElapsed = 0;
+      const saved = getItem("pageforge_creator_elapsed_seconds");
+      if (saved) {
+        restoredElapsed = parseInt(saved, 10);
+      }
+
+      assert.equal(restoredElapsed, 125);
+      const minutes = Math.floor(restoredElapsed / 60).toString().padStart(2, "0");
+      const seconds = (restoredElapsed % 60).toString().padStart(2, "0");
+      assert.equal(`${minutes}:${seconds}`, "02:05");
+
+      // Khi người dùng bấm Bắt đầu tạo mới (handleStartTask)
+      removeItem("pageforge_creator_elapsed_seconds");
+      assert.equal(getItem("pageforge_creator_elapsed_seconds"), null);
+    });
+
+    it("Icon xoay ở Card 'Đang chạy' dừng ngay khi số luồng = 0 hoặc tiến trình kết thúc", () => {
+      const getSpinClass = (runningThreadsCount, isProcessEnded) => {
+        return runningThreadsCount > 0 && !isProcessEnded ? "animate-spin" : "";
+      };
+
+      // Đang chạy 2 luồng, chưa kết thúc -> Xoay
+      assert.equal(getSpinClass(2, false), "animate-spin");
+
+      // Chạy xong hết, 0 luồng, chưa set isProcessEnded -> Dừng xoay
+      assert.equal(getSpinClass(0, false), "");
+
+      // Tiến trình đã kết thúc (isProcessEnded = true) -> Dừng xoay
+      assert.equal(getSpinClass(0, true), "");
+      assert.equal(getSpinClass(2, true), "");
+    });
+
+    it("clean_facebook_page_url loại bỏ link hệ thống (me, settings, pages/creation) và giữ đúng link Fanpage", () => {
+      const cleanUrl = (rawUrl) => {
+        if (!rawUrl) return "";
+        let clean = rawUrl.trim().replace("web.facebook.com", "www.facebook.com");
+        if (clean.includes("pages/creation")) return "";
+        try {
+          const u = new URL(clean);
+          if (!u.hostname.includes("facebook.com")) return "";
+          const path = u.pathname.replace(/^\/+|\/+$/g, "");
+          if (!path) return "";
+          const rawFirstSegment = path.split("/")[0];
+          const firstSegment = rawFirstSegment.toLowerCase();
+          const systemPaths = new Set([
+            "login", "checkpoint", "two_step", "recover", "help", "watch", "marketplace",
+            "groups", "gaming", "bookmarks", "settings", "messages", "notifications",
+            "friends", "events", "saved", "memories", "stories", "reels", "ads", "fundraisers",
+            "me", "allactivity", "privacy", "policies", "terms", "support", "biz_web"
+          ]);
+          if (systemPaths.has(firstSegment)) return "";
+          if (path.includes("profile.php")) {
+            const id = u.searchParams.get("id");
+            return id ? `https://www.facebook.com/profile.php?id=${id}` : "";
+          }
+          if (firstSegment === "pages") {
+            return `https://www.facebook.com/${path}`;
+          }
+          return `https://www.facebook.com/${rawFirstSegment}`;
+        } catch {
+          return "";
+        }
+      };
+
+      // Thử các URL hệ thống -> trả về rỗng
+      assert.equal(cleanUrl("https://web.facebook.com/pages/creation/?ref_type=site_footer"), "");
+      assert.equal(cleanUrl("https://web.facebook.com/settings/?tab=profile_access"), "");
+      assert.equal(cleanUrl("https://web.facebook.com/me"), "");
+      assert.equal(cleanUrl("https://www.facebook.com/messages/t/123"), "");
+
+      // Thử các URL Fanpage hợp lệ -> chuẩn hóa sạch
+      assert.equal(cleanUrl("https://web.facebook.com/profile.php?id=61578129381298&mibextid=ZbWKwL"), "https://www.facebook.com/profile.php?id=61578129381298");
+      assert.equal(cleanUrl("https://www.facebook.com/ShopThoiTrangVietNam/about"), "https://www.facebook.com/ShopThoiTrangVietNam");
+      assert.equal(cleanUrl("https://www.facebook.com/pages/Gia-Dung-Thong-Minh/10928301923"), "https://www.facebook.com/pages/Gia-Dung-Thong-Minh/10928301923");
+    });
+  });
+
+  describe("Tự động tính số vòng lặp theo số page (Auto Repeat Count)", () => {
+    const calcAutoRounds = (pageCount, accountCount) => {
+      if (pageCount === 0 || accountCount === 0) return 1;
+      return Math.min(100, Math.max(1, Math.ceil(pageCount / accountCount)));
+    };
+
+    it("Tính chuẩn số vòng lặp khi số page chia hết cho số nick", () => {
+      // 10 page, 5 nick -> 2 vòng
+      assert.equal(calcAutoRounds(10, 5), 2);
+      // 20 page, 4 nick -> 5 vòng
+      assert.equal(calcAutoRounds(20, 4), 5);
+      // 6 page, 2 nick -> 3 vòng
+      assert.equal(calcAutoRounds(6, 2), 3);
+    });
+
+    it("Tính chuẩn số vòng lặp khi số page KHÔNG chia hết cho số nick (làm tròn lên ceil)", () => {
+      // 7 page, 3 nick -> 3 vòng (2 vòng đầu mỗi nick 1 page = 6, vòng 3 thêm 1 page = 7)
+      assert.equal(calcAutoRounds(7, 3), 3);
+      // 15 page, 4 nick -> 4 vòng
+      assert.equal(calcAutoRounds(15, 4), 4);
+      // 11 page, 10 nick -> 2 vòng
+      assert.equal(calcAutoRounds(11, 10), 2);
+    });
+
+    it("Số page ít hơn hoặc bằng số nick: trả về đúng 1 vòng lặp", () => {
+      // 2 page, 5 nick -> 1 vòng
+      assert.equal(calcAutoRounds(2, 5), 1);
+      // 5 page, 5 nick -> 1 vòng
+      assert.equal(calcAutoRounds(5, 5), 1);
+    });
+
+    it("Giới hạn an toàn cận biên: 0 page hoặc 0 nick fallback về 1 vòng, tối đa 100 vòng", () => {
+      assert.equal(calcAutoRounds(0, 5), 1);
+      assert.equal(calcAutoRounds(10, 0), 1);
+      assert.equal(calcAutoRounds(0, 0), 1);
+      // Vượt 100 vòng (500 page, 2 nick -> 250 bị chặn ở 100)
+      assert.equal(calcAutoRounds(500, 2), 100);
+    });
+
+    it("effectiveRepeatCount chuyển đổi chính xác theo repeatMode", () => {
+      const pageCount = 15;
+      const accountCount = 4;
+      const autoRounds = calcAutoRounds(pageCount, accountCount); // 4
+      const manualRepeatCount = 2;
+
+      // Khi ở chế độ Auto
+      let repeatMode = "auto";
+      let effective = repeatMode === "auto" ? autoRounds : manualRepeatCount;
+      assert.equal(effective, 4);
+
+      // Khi ở chế độ Preset (thủ công)
+      repeatMode = "preset";
+      effective = repeatMode === "auto" ? autoRounds : manualRepeatCount;
+      assert.equal(effective, 2);
+
+      // Khi ở chế độ Custom
+      repeatMode = "custom";
+      effective = repeatMode === "auto" ? autoRounds : manualRepeatCount;
+      assert.equal(effective, 2);
+    });
+
+    it("buildPages phân bổ 100% số page vào các vòng lặp theo round-robin chính xác", () => {
+      const uids = ["UID_A", "UID_B", "UID_C"];
+      const pages = [
+        { page_name: "Page 1" },
+        { page_name: "Page 2" },
+        { page_name: "Page 3" },
+        { page_name: "Page 4" },
+        { page_name: "Page 5" },
+        { page_name: "Page 6" },
+        { page_name: "Page 7" },
+      ];
+
+      // Auto tính: 7 page / 3 nick = 3 vòng
+      const autoRounds = calcAutoRounds(pages.length, uids.length);
+      assert.equal(autoRounds, 3);
+
+      const buildPages = (items, selected, repeat) => {
+        const maxPages = Math.min(items.length, selected.length * Math.max(1, repeat));
+        return items.slice(0, maxPages).map((item, idx) => ({
+          uid: selected[idx % selected.length],
+          page_name: item.page_name,
+          loop_round: Math.floor(idx / selected.length) + 1,
+        }));
+      };
+
+      const scheduled = buildPages(pages, uids, autoRounds);
+
+      // 100% 7 page đều được xếp lịch
+      assert.equal(scheduled.length, 7);
+
+      // Vòng 1: 3 page
+      assert.equal(scheduled[0].uid, "UID_A");
+      assert.equal(scheduled[0].loop_round, 1);
+      assert.equal(scheduled[1].uid, "UID_B");
+      assert.equal(scheduled[1].loop_round, 1);
+      assert.equal(scheduled[2].uid, "UID_C");
+      assert.equal(scheduled[2].loop_round, 1);
+
+      // Vòng 2: 3 page
+      assert.equal(scheduled[3].uid, "UID_A");
+      assert.equal(scheduled[3].loop_round, 2);
+      assert.equal(scheduled[4].uid, "UID_B");
+      assert.equal(scheduled[4].loop_round, 2);
+      assert.equal(scheduled[5].uid, "UID_C");
+      assert.equal(scheduled[5].loop_round, 2);
+
+      // Vòng 3: 1 page còn lại cho nick UID_A
+      assert.equal(scheduled[6].uid, "UID_A");
+      assert.equal(scheduled[6].loop_round, 3);
+      assert.equal(scheduled[6].page_name, "Page 7");
+    });
+  });
+});
+
+
+
+

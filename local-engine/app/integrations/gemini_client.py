@@ -88,11 +88,14 @@ class GeminiClient:
         tag = page_name.replace(" ", "").replace("-", "")
         prompt = USER_PROMPT_TEMPLATE.format(page_name=page_name, tag=tag)
 
-        # Danh sách các model mới nhất chính thức hỗ trợ (dòng 3.x và 2.5)
+        # Danh sách các model mới nhất chính thức hỗ trợ (dòng 3.x, 2.x và 1.5)
         official_defaults = [
             "gemini-3.8-flash",
             "gemini-3.5-flash",
             "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-1.5-flash",
+            "gemini-1.5-pro",
             "gemini-2.5-pro",
         ]
 

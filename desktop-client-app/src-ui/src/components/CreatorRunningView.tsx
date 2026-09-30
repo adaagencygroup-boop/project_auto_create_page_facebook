@@ -21,7 +21,26 @@ import {
   XCircle,
   Info,
   Sparkles,
+  Download,
+  Copy,
+  Check,
+  Search,
+  Filter,
+  Volume2,
+  VolumeX,
+  Bell,
+  BellOff,
+  FileSpreadsheet,
+  AlertCircle,
+  HelpCircle,
+  Eye,
+  X,
+  ChevronRight,
 } from "lucide-react";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { useToast } from "@/components/common/Alert";
+import { parseToVietnamDate } from "@/lib/date-utils";
+import { calculateEstimatedTimeRemaining, formatDuration } from "@/lib/etr";
 
 export interface RunningTaskItem {
   uid: string;
@@ -29,12 +48,14 @@ export interface RunningTaskItem {
   phone?: string;
   email?: string;
   address?: string;
+  loop_round?: number;
   status: "pending" | "running" | "completed" | "failed";
   page_url?: string;
   step?: string;
   subStage?: string;
   percent?: number;
   threadIdx?: number;
+  errorMessage?: string;
 }
 
 interface Props {
@@ -42,8 +63,9 @@ interface Props {
   accounts: Account[];
   maxThreads: number;
   startTime?: number;
-  onBackToSetup: () => void;
+  onBackToSetup: (isEnded?: boolean) => void;
   onStopAll: () => Promise<void>;
+  onRetryFailed?: (failedTasks: RunningTaskItem[]) => void | Promise<void>;
 }
 
 export default function CreatorRunningView({
@@ -53,14 +75,62 @@ export default function CreatorRunningView({
   startTime,
   onBackToSetup,
   onStopAll,
+  onRetryFailed,
 }: Props) {
+  const toast = useToast();
   const { logs, connected, clearLogs } = useLocalSSE(true);
   const [isPaused, setIsPaused] = useState(false);
   const [isStopped, setIsStopped] = useState(false);
+  const isStoppedRef = useRef(false); // Ref để tránh stale closure trong SSE effect
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
+  const [showStopConfirm, setShowStopConfirm] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
+  const lastProcessedLogIndexRef = useRef(0);
   const [autoScroll, setAutoScroll] = useState(true);
+
+  // States for Product-grade optimizations: Timer, Filters, Search, Export, Modals, Audio
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_elapsed_seconds");
+        if (saved !== null && !isNaN(Number(saved)) && Number(saved) > 0) return Number(saved);
+        const savedStart =
+          Number(localStorage.getItem("pageforge_creator_start_time")) ||
+          Number(sessionStorage.getItem("pageforge_creator_start_time"));
+        if (savedStart && savedStart > 0) {
+          return Math.max(0, Math.floor((Date.now() - savedStart) / 1000));
+        }
+      } catch {}
+    }
+    if (startTime && startTime > 0) {
+      return Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+    }
+    return 0;
+  });
+  const [selectedErrorTask, setSelectedErrorTask] = useState<RunningTaskItem | null>(null);
+  const [tableFilter, setTableFilter] = useState<"all" | "running" | "completed" | "failed" | "pending">("all");
+  const [tableSearch, setTableSearch] = useState("");
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_sound_enabled");
+        if (saved !== null) return saved === "true";
+      } catch {}
+    }
+    return true;
+  });
+  const [notifyEnabled, setNotifyEnabled] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_notify_enabled");
+        if (saved !== null) return saved === "true";
+      } catch {}
+    }
+    return true;
+  });
+  const hasPlayedFinishedSoundRef = useRef(false);
+  const wasActivelyRunningRef = useRef(false);
 
   // Map UID to account details for quick lookup
   const accountMap = useMemo(() => {
@@ -69,11 +139,13 @@ export default function CreatorRunningView({
     return map;
   }, [accounts]);
 
-  // Initial task items state from pages or cached sessionStorage
+  // Initial task items state from pages or cached storage
   const [taskList, setTaskList] = useState<RunningTaskItem[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const cached = sessionStorage.getItem("pageforge_creator_task_list");
+        const cached =
+          localStorage.getItem("pageforge_creator_task_list") ||
+          sessionStorage.getItem("pageforge_creator_task_list");
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length === pages.length) {
@@ -112,9 +184,49 @@ export default function CreatorRunningView({
   const mountTimeRef = useRef(
     startTime ||
       (typeof window !== "undefined"
-        ? Number(sessionStorage.getItem("pageforge_creator_start_time")) || Date.now()
+        ? Number(localStorage.getItem("pageforge_creator_start_time")) ||
+          Number(sessionStorage.getItem("pageforge_creator_start_time")) ||
+          Date.now()
         : Date.now())
   );
+
+  const currentBatchId = useMemo(() => {
+    return `batch_${mountTimeRef.current}`;
+  }, []);
+
+  const isBatchAlreadyNotified = (batchId: string): boolean => {
+    if (typeof window === "undefined") return true;
+    try {
+      const notifiedId = localStorage.getItem("pageforge_notified_batch_id");
+      return notifiedId === batchId;
+    } catch {
+      return false;
+    }
+  };
+
+  const markBatchAsNotified = (batchId: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem("pageforge_notified_batch_id", batchId);
+    } catch {}
+  };
+
+  // Check on mount if any task is actively running or queued to run
+  useEffect(() => {
+    const hasActiveTasks = taskList.some(
+      (t) => t.status === "running" || t.status === "pending"
+    );
+    if (hasActiveTasks) {
+      wasActivelyRunningRef.current = true;
+    }
+  }, []);
+
+  // Update wasActivelyRunningRef whenever tasks change state to running
+  useEffect(() => {
+    if (taskList.some((t) => t.status === "running")) {
+      wasActivelyRunningRef.current = true;
+    }
+  }, [taskList]);
 
   // Sync initial paused/stopped status from backend
   useEffect(() => {
@@ -123,8 +235,18 @@ export default function CreatorRunningView({
       .then((status) => {
         if (status) {
           if (status.paused !== undefined) setIsPaused(Boolean(status.paused));
-          if (status.stopped !== undefined) setIsStopped(Boolean(status.stopped));
-          else if (status.running === false) setIsStopped(true);
+          if (status.running) {
+            setIsStopped(false);
+            isStoppedRef.current = false;
+          } else if (status.stopped) {
+            // Chỉ coi là dừng nếu không phải một đợt vừa mới bấm chạy trong vài giây gần đây
+            const isRecentLaunch =
+              mountTimeRef.current && Date.now() - mountTimeRef.current < 15000;
+            if (!isRecentLaunch) {
+              setIsStopped(true);
+              isStoppedRef.current = true;
+            }
+          }
           if (status.start_time && (!mountTimeRef.current || mountTimeRef.current === 0)) {
             mountTimeRef.current = status.start_time;
           }
@@ -133,11 +255,18 @@ export default function CreatorRunningView({
       .catch(() => {});
   }, []);
 
-  // Save taskList to sessionStorage whenever it changes
+  // Giữ isStoppedRef đồng bộ với state isStopped để SSE effect không bị stale closure
+  useEffect(() => {
+    isStoppedRef.current = isStopped;
+  }, [isStopped]);
+
+  // Save taskList to storage whenever it changes
   useEffect(() => {
     if (typeof window !== "undefined") {
       try {
-        sessionStorage.setItem("pageforge_creator_task_list", JSON.stringify(taskList));
+        const serialized = JSON.stringify(taskList);
+        sessionStorage.setItem("pageforge_creator_task_list", serialized);
+        localStorage.setItem("pageforge_creator_task_list", serialized);
       } catch (e) {}
     }
   }, [taskList]);
@@ -151,153 +280,254 @@ export default function CreatorRunningView({
 
   // Parse logs in realtime to update task statuses and active threads
   useEffect(() => {
-    if (logs.length === 0) return;
-    const latestLog = logs[logs.length - 1];
-    const msg = latestLog.message;
-    const extra = latestLog.extra || {};
-
-    // Check pause/resume broadcast messages
-    if (msg.includes("ĐÃ TẠM DỪNG TIẾN TRÌNH")) {
-      setIsPaused(true);
-    } else if (msg.includes("ĐÃ TIẾP TỤC CHẠY TIẾN TRÌNH")) {
-      setIsPaused(false);
+    if (logs.length === 0) {
+      lastProcessedLogIndexRef.current = 0;
+      return;
     }
 
-    // Check stop broadcast messages
-    if (
-      msg.includes("TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN") ||
-      msg.includes("Tiến trình đã dừng hoàn toàn") ||
-      msg.includes("ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP") ||
-      msg.includes("Hoàn tất tất cả tác vụ tạo Page")
-    ) {
-      setIsStopped(true);
+    // Reset index nếu mảng logs bị xóa/làm sạch
+    if (logs.length < lastProcessedLogIndexRef.current) {
+      lastProcessedLogIndexRef.current = 0;
     }
 
-    // Detect UID in log: from extra, uid field, or text regex [100084729182]
-    let matchedUid = extra.uid || latestLog.uid;
-    if (!matchedUid) {
-      const match = msg.match(/\[(\d{10,25})\]/);
-      if (match) matchedUid = match[1];
+    const unhandledLogs = logs.slice(lastProcessedLogIndexRef.current);
+    if (unhandledLogs.length === 0) return;
+    lastProcessedLogIndexRef.current = logs.length;
+
+    // Quét toàn bộ log mới để phát hiện trạng thái pause/stop
+    for (const logItem of unhandledLogs) {
+      const msg = logItem.message;
+      if (msg.includes("ĐÃ TẠM DỪNG TIẾN TRÌNH")) {
+        setIsPaused(true);
+      } else if (msg.includes("ĐÃ TIẾP TỤC CHẠY TIẾN TRÌNH")) {
+        setIsPaused(false);
+      }
+
+      if (
+        msg.includes("TẤT CẢ TÁC VỤ ĐÃ ĐƯỢC DỪNG HOÀN TOÀN") ||
+        msg.includes("Tiến trình đã dừng hoàn toàn") ||
+        msg.includes("ĐÃ NHẬN LỆNH DỪNG KHẨN CẤP")
+      ) {
+        setIsStopped(true);
+        isStoppedRef.current = true;
+      } else if (msg.includes("Hoàn tất tất cả tác vụ tạo Page")) {
+        // Hoàn tất tự nhiên thành công, đảm bảo cờ dừng là false
+        setIsStopped(false);
+        isStoppedRef.current = false;
+      }
     }
 
-    if (matchedUid) {
-      setTaskList((prev) => {
-        let changed = false;
-        const next = prev.map((t) => {
-          if (t.uid !== matchedUid) return t;
+    // Cập nhật trạng thái từng task theo từng log một cách tuần tự (không bỏ sót log)
+    setTaskList((prev) => {
+      let currentList = [...prev];
+      let anyChanged = false;
 
-          // Priority 1: Structured extra actions from local engine
-          if (extra.action === "step") {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: extra.step || t.step,
-              subStage: extra.subStage || t.subStage,
-              percent: extra.percent !== undefined ? extra.percent : t.percent,
-            };
-          }
-          if (extra.action === "completed") {
-            changed = true;
-            return {
-              ...t,
-              status: "completed" as const,
-              step: "Hoàn tất tạo Page thành công",
-              subStage: "Thành công",
-              percent: 100,
-              page_url: extra.page_url || t.page_url,
-            };
-          }
-          if (extra.action === "failed") {
-            changed = true;
-            return {
-              ...t,
-              status: "failed" as const,
-              step: msg,
-              subStage: "Lỗi thực thi",
-              percent: 100,
-            };
-          }
+      for (const logItem of unhandledLogs) {
+        const msg = logItem.message;
+        const extra = logItem.extra || {};
 
-          // Priority 2: Fallback text message parsing
-          if (msg.includes("Bắt đầu xử lý page:")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 1/5: Khởi tạo dữ liệu & kết nối tài khoản",
-              subStage: "Khởi tạo môi trường",
-              percent: 15,
-            };
-          }
-          if (msg.includes("Đang gọi Gemini AI") || msg.includes("Gemini AI")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt",
-              subStage: "Sinh nội dung AI",
-              percent: 35,
-            };
-          }
-          if (msg.includes("bộ nhận diện thương hiệu AI") || msg.includes("Avatar Emblem")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI",
-              subStage: "Media Branding AI",
-              percent: 55,
-            };
-          }
-          if (msg.includes("Tạo Page") || msg.includes("Mở Chrome") || msg.includes("trình duyệt")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 4/5: Mở Chromium & Điền Form Page",
-              subStage: "Đang ghi đè Bio",
-              percent: 75,
-            };
-          }
-          if (msg.includes("cấp quyền Admin") || msg.includes("Phân quyền Admin")) {
-            changed = true;
-            return {
-              ...t,
-              status: "running" as const,
-              step: "Bước 5/5: Phân quyền Quản trị viên Full Control",
-              subStage: "Final Handshake",
-              percent: 90,
-            };
-          }
-          if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
-            changed = true;
-            const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s]+)/);
-            return {
-              ...t,
-              status: "completed" as const,
-              step: "Hoàn tất tạo Page thành công",
-              subStage: "Thành công",
-              percent: 100,
-              page_url: urlMatch ? urlMatch[1] : t.page_url,
-            };
-          }
-          if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || latestLog.type === "error") {
-            changed = true;
-            return {
-              ...t,
-              status: "failed" as const,
-              step: msg,
-              subStage: "Lỗi thực thi",
-              percent: 100,
-            };
+        // Trích xuất UID
+        let matchedUid = extra.uid || logItem.uid;
+        if (!matchedUid) {
+          const match = msg.match(/\[(\d{10,25})\]/);
+          if (match) matchedUid = match[1];
+        }
+
+        // Trích xuất Page Name để tránh UID collision khi 1 nick tạo nhiều page
+        let matchedPageName = extra.page_name || extra.pageName;
+        if (!matchedPageName) {
+          const pMatch = msg.match(/(?:page|Page)[:\s]+'([^']+)'/);
+          if (pMatch) matchedPageName = pMatch[1];
+        }
+
+        if (matchedUid) {
+          // Tìm index của task cần cập nhật:
+          let targetIndex = -1;
+
+          // 1. Ưu tiên khớp chính xác cả UID và Tên Page
+          if (matchedPageName) {
+            targetIndex = currentList.findIndex(
+              (t) => t.uid === matchedUid && t.page_name === matchedPageName
+            );
+            // 1b. Hàng đợi động: Nếu page này được bốc bởi nick khác (chưa cập nhật UID thực tế), tìm theo Tên Page
+            if (targetIndex === -1) {
+              targetIndex = currentList.findIndex(
+                (t) => t.page_name === matchedPageName && t.status !== "completed"
+              );
+              if (targetIndex !== -1) {
+                currentList[targetIndex] = {
+                  ...currentList[targetIndex],
+                  uid: matchedUid,
+                  loop_round: extra.loop_round || currentList[targetIndex].loop_round,
+                };
+                anyChanged = true;
+              }
+            }
           }
 
-          return t;
-        });
-        return changed ? next : prev;
-      });
-    }
+          // 2. Nếu log không mang tên page: tìm page đang "running" của nick này
+          if (targetIndex === -1) {
+            targetIndex = currentList.findIndex(
+              (t) => t.uid === matchedUid && t.status === "running"
+            );
+          }
+
+          // 3. Nếu chưa có page nào running: tìm page "pending" đầu tiên của nick này
+          if (targetIndex === -1) {
+            targetIndex = currentList.findIndex(
+              (t) => t.uid === matchedUid && t.status === "pending"
+            );
+          }
+
+          if (targetIndex !== -1) {
+            const t = currentList[targetIndex];
+
+            // ⛔ Nếu tiến trình đã bị dừng khẩn cấp và task đã failed → không ghi đè lại
+            if (isStoppedRef.current && t.status === "failed") {
+              continue;
+            }
+
+            let updatedTask = { ...t };
+            let taskChanged = false;
+
+            // Priority 1: Structured extra actions from local engine
+            if (extra.action === "claim") {
+              if (!isStoppedRef.current) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  uid: matchedUid,
+                  loop_round: extra.loop_round || updatedTask.loop_round,
+                  status: "running" as const,
+                  step: `Đã bốc bởi nick ${matchedUid}, bắt đầu xử lý...`,
+                  subStage: "Khởi tạo môi trường",
+                  percent: 5,
+                };
+              }
+            } else if (extra.action === "step") {
+              if (!isStoppedRef.current) {
+                taskChanged = true;
+                const cleanPageUrl =
+                  extra.page_url && !extra.page_url.includes("pages/creation")
+                    ? extra.page_url
+                    : updatedTask.page_url;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: extra.step || updatedTask.step,
+                  subStage: extra.subStage || updatedTask.subStage,
+                  percent: extra.percent !== undefined ? extra.percent : updatedTask.percent,
+                  page_url: cleanPageUrl,
+                };
+              }
+            } else if (extra.action === "completed") {
+              taskChanged = true;
+              const cleanPageUrl =
+                extra.page_url && !extra.page_url.includes("pages/creation")
+                  ? extra.page_url
+                  : updatedTask.page_url && !updatedTask.page_url.includes("pages/creation")
+                  ? updatedTask.page_url
+                  : undefined;
+              updatedTask = {
+                ...updatedTask,
+                status: "completed" as const,
+                step: "Hoàn tất tạo Page thành công",
+                subStage: "Thành công",
+                percent: 100,
+                page_url: cleanPageUrl,
+              };
+            } else if (extra.action === "failed") {
+              taskChanged = true;
+              updatedTask = {
+                ...updatedTask,
+                status: "failed" as const,
+                step: msg,
+                subStage: "Lỗi thực thi",
+                percent: 100,
+                errorMessage: extra.error || extra.reason || msg,
+              };
+            } else if (!isStoppedRef.current) {
+              // Priority 2: Fallback text message parsing
+              if (msg.includes("Bắt đầu xử lý page:")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 1/5: Khởi tạo dữ liệu & kết nối tài khoản",
+                  subStage: "Khởi tạo môi trường",
+                  percent: 15,
+                };
+              } else if (msg.includes("Đang gọi Gemini AI") || msg.includes("Gemini AI")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 2/5: Gemini AI đang sinh nội dung Bio & Prompt",
+                  subStage: "Sinh nội dung AI",
+                  percent: 35,
+                };
+              } else if (msg.includes("bộ nhận diện thương hiệu AI") || msg.includes("Avatar Emblem")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 3/5: Tải & Tối ưu Avatar, Cover Banner Spintax AI",
+                  subStage: "Media Branding AI",
+                  percent: 55,
+                };
+              } else if (msg.includes("Tạo Page") || msg.includes("Mở Chrome") || msg.includes("trình duyệt")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 4/5: Mở Chromium & Điền Form Page",
+                  subStage: "Đang ghi đè Bio",
+                  percent: 75,
+                };
+              } else if (msg.includes("cấp quyền Admin") || msg.includes("Phân quyền Admin")) {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "running" as const,
+                  step: "Bước 5/5: Phân quyền Quản trị viên Full Control",
+                  subStage: "Final Handshake",
+                  percent: 90,
+                };
+              } else if (msg.includes("Hoàn tất!") || msg.includes("Status: SUCCESS") || msg.includes("Status: PARTIAL")) {
+                taskChanged = true;
+                const urlMatch = msg.match(/(https:\/\/(?:www\.)?facebook\.com\/[^\s\)]+)/);
+                const extractedUrl = urlMatch && !urlMatch[1].includes("pages/creation") ? urlMatch[1] : undefined;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "completed" as const,
+                  step: "Hoàn tất tạo Page thành công",
+                  subStage: "Thành công",
+                  percent: 100,
+                  page_url: extractedUrl || (updatedTask.page_url && !updatedTask.page_url.includes("pages/creation") ? updatedTask.page_url : undefined),
+                };
+              } else if (msg.includes("Tạo page thất bại") || msg.includes("Lỗi nghiêm trọng") || logItem.type === "error") {
+                taskChanged = true;
+                updatedTask = {
+                  ...updatedTask,
+                  status: "failed" as const,
+                  step: msg,
+                  subStage: "Lỗi thực thi",
+                  percent: 100,
+                  errorMessage: msg,
+                };
+              }
+            }
+
+            if (taskChanged) {
+              currentList[targetIndex] = updatedTask;
+              anyChanged = true;
+            }
+          }
+        }
+      }
+
+      return anyChanged ? currentList : prev;
+    });
   }, [logs]);
 
   // Sync with DB History: ONLY accept records created in THIS current session (after mountTime)
@@ -309,8 +539,9 @@ export default function CreatorRunningView({
           // Filter ONLY records created after this run started
           const currentRunHistory = history.filter((h: any) => {
             if (!h.created_at) return false;
-            const createdAtMs = new Date(h.created_at).getTime();
-            return !isNaN(createdAtMs) && createdAtMs >= mountTimeRef.current - 5000;
+            const parsed = parseToVietnamDate(h.created_at);
+            const createdAtMs = parsed ? parsed.getTime() : 0;
+            return createdAtMs >= mountTimeRef.current - 5000;
           });
 
           if (currentRunHistory.length === 0) return;
@@ -332,7 +563,12 @@ export default function CreatorRunningView({
                 return {
                   ...t,
                   status: isSuccess ? ("completed" as const) : ("failed" as const),
-                  page_url: record.page_url || t.page_url,
+                  page_url:
+                    record.page_url && !record.page_url.includes("pages/creation")
+                      ? record.page_url
+                      : t.page_url && !t.page_url.includes("pages/creation")
+                      ? t.page_url
+                      : undefined,
                   percent: 100,
                   subStage: isSuccess ? "Thành công" : "Lỗi",
                 };
@@ -400,35 +636,311 @@ export default function CreatorRunningView({
         setIsPaused(true);
       }
     } catch (e: any) {
-      alert(e.message || "Lỗi điều khiển tác vụ: Engine offline");
+      toast.error(e.message || "Lỗi điều khiển tác vụ: Engine offline", "ĐIỀU KHIỂN TIẾN TRÌNH");
     } finally {
       setPausing(false);
     }
   };
 
-  // Emergency Stop
+  // Emergency Stop - Bấm dừng là dừng ngay lập tức không hỏi lại
   const handleEmergencyStop = async () => {
     if (isProcessEnded) return;
-    if (!confirm("Bạn có chắc chắn muốn DỪNG KHẨN CẤP toàn bộ các luồng tạo Page đang chạy?")) {
-      return;
-    }
+    setIsStopped(true);
+    isStoppedRef.current = true;
+    setTaskList((prev) =>
+      prev.map((t) =>
+        t.status === "running" || t.status === "pending"
+          ? { ...t, status: "failed", step: "Đã dừng bởi lệnh Dừng khẩn cấp", subStage: "Đã dừng" }
+          : t
+      )
+    );
     setStopping(true);
     try {
       await onStopAll();
-      setIsStopped(true);
-      setTaskList((prev) =>
-        prev.map((t) =>
-          t.status === "running" || t.status === "pending"
-            ? { ...t, status: "failed", step: "Đã dừng bởi lệnh Dừng khẩn cấp", subStage: "Đã dừng" }
-            : t
-        )
-      );
     } catch (e: any) {
-      alert("Lỗi khi dừng: " + (e.message || "Engine offline"));
+      toast.error("Lỗi khi dừng: " + (e.message || "Engine offline"), "DỪNG TIẾN TRÌNH");
     } finally {
       setStopping(false);
     }
   };
+
+  // ── 1. Live Timer & Estimated Time Remaining (ETR) ──
+  useEffect(() => {
+    if (isProcessEnded) {
+      if (mountTimeRef.current) {
+        setElapsedSeconds((prev) => {
+          const computed = prev > 0 ? prev : Math.max(0, Math.floor((Date.now() - mountTimeRef.current) / 1000));
+          try {
+            localStorage.setItem("pageforge_creator_elapsed_seconds", String(computed));
+          } catch (e) {}
+          return computed;
+        });
+      }
+      return;
+    }
+
+    const timer = setInterval(() => {
+      if (mountTimeRef.current) {
+        const sec = Math.max(0, Math.floor((Date.now() - mountTimeRef.current) / 1000));
+        setElapsedSeconds(sec);
+        try {
+          localStorage.setItem("pageforge_creator_elapsed_seconds", String(sec));
+        } catch (e) {}
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isProcessEnded]);
+
+  const maxRunningPercent = useMemo(() => {
+    return activeThreads.length > 0 ? Math.max(...activeThreads.map((t) => t.percent || 0)) : 0;
+  }, [activeThreads]);
+
+  const etrDisplay = useMemo(() => {
+    return calculateEstimatedTimeRemaining({
+      successCount,
+      failedCount,
+      totalCount,
+      elapsedSeconds,
+      isProcessEnded,
+      activeThreadsCount: activeThreads.length,
+      maxThreads,
+      maxRunningPercent,
+    });
+  }, [
+    successCount,
+    failedCount,
+    totalCount,
+    elapsedSeconds,
+    isProcessEnded,
+    activeThreads.length,
+    maxThreads,
+    maxRunningPercent,
+  ]);
+
+  // ── 2. Sound Chime & Desktop Web Notification ──
+  const playSuccessChime = () => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6 arpeggio
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+        gain.gain.setValueAtTime(0.12, now + idx * 0.1);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.1);
+        osc.stop(now + idx * 0.1 + 0.4);
+      });
+    } catch (e) {}
+  };
+
+  const triggerFinishedNotification = (success: number, total: number, failed: number) => {
+    if (!notifyEnabled || typeof window === "undefined" || !("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+      new Notification("PageForge - Hoàn tất tạo Fanpage!", {
+        body: `Đã hoàn tất ${total} Fanpage (${success} thành công, ${failed} lỗi).`,
+        icon: "/favicon.ico",
+      });
+    }
+  };
+
+  // Idempotent finished notification: Only fires when batch transitions to ended during an active run
+  useEffect(() => {
+    if (
+      isProcessEnded &&
+      hasStarted &&
+      wasActivelyRunningRef.current &&
+      !hasPlayedFinishedSoundRef.current &&
+      !isBatchAlreadyNotified(currentBatchId)
+    ) {
+      hasPlayedFinishedSoundRef.current = true;
+      markBatchAsNotified(currentBatchId);
+      if (soundEnabled) {
+        playSuccessChime();
+      }
+      if (notifyEnabled) {
+        triggerFinishedNotification(successCount, totalCount, failedCount);
+      }
+    }
+  }, [
+    isProcessEnded,
+    hasStarted,
+    currentBatchId,
+    soundEnabled,
+    notifyEnabled,
+    successCount,
+    totalCount,
+    failedCount,
+  ]);
+
+  // Request notification permission on first mount if available
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+  }, []);
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    try {
+      localStorage.setItem("pageforge_creator_sound_enabled", String(next));
+    } catch {}
+    toast.info(next ? "Đã bật âm báo khi hoàn tất" : "Đã tắt âm báo khi hoàn tất", "CÀI ĐẶT ÂM BÁO");
+  };
+
+  const handleToggleNotify = async () => {
+    if (!notifyEnabled) {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        if (Notification.permission === "default") {
+          try {
+            const perm = await Notification.requestPermission();
+            if (perm !== "granted") {
+              toast.warning("Vui lòng cho phép quyền thông báo trong trình duyệt / máy tính", "QUYỀN THÔNG BÁO");
+              return;
+            }
+          } catch {}
+        } else if (Notification.permission === "denied") {
+          toast.error("Quyền thông báo đang bị chặn trong cài đặt máy tính", "QUYỀN THÔNG BÁO");
+          return;
+        }
+      }
+      setNotifyEnabled(true);
+      try {
+        localStorage.setItem("pageforge_creator_notify_enabled", "true");
+      } catch {}
+      toast.info("Đã bật thông báo đẩy khi hoàn tất", "CÀI ĐẶT THÔNG BÁO");
+    } else {
+      setNotifyEnabled(false);
+      try {
+        localStorage.setItem("pageforge_creator_notify_enabled", "false");
+      } catch {}
+      toast.info("Đã tắt thông báo đẩy khi hoàn tất", "CÀI ĐẶT THÔNG BÁO");
+    }
+  };
+
+  // ── 4. Export CSV (UTF-8 BOM for Excel) ──
+  const handleExportCSV = () => {
+    const headers = [
+      "STT",
+      "Tên Fanpage",
+      "Trạng Thái",
+      "Link Fanpage",
+      "UID Nick Tạo",
+      "Tên Nick Facebook",
+      "Proxy",
+      "Vòng Lặp",
+      "Số Điện Thoại",
+      "Email",
+      "Địa Chỉ",
+      "Chi Tiết / Lỗi",
+    ];
+
+    const escapeCSV = (val?: string | number) => {
+      if (val === undefined || val === null) return '""';
+      const str = String(val).replace(/"/g, '""');
+      return `"${str}"`;
+    };
+
+    const rows = taskList.map((item, idx) => {
+      const acc = accountMap.get(item.uid);
+      const statusText =
+        item.status === "completed"
+          ? "Thành công (SUCCESS)"
+          : item.status === "failed"
+          ? "Thất bại (FAILED)"
+          : item.status === "running"
+          ? `Đang xử lý (${item.percent || 0}%)`
+          : "Đang chờ xử lý";
+
+      return [
+        idx + 1,
+        escapeCSV(item.page_name),
+        escapeCSV(statusText),
+        escapeCSV(item.page_url || ""),
+        escapeCSV(item.uid),
+        escapeCSV(acc?.profile_name || `Nick ${item.uid.slice(-4)}`),
+        escapeCSV(acc?.proxy || "Direct IP"),
+        escapeCSV(`Vòng ${item.loop_round || 1}`),
+        escapeCSV(item.phone || ""),
+        escapeCSV(item.email || ""),
+        escapeCSV(item.address || ""),
+        escapeCSV(item.errorMessage || item.step || ""),
+      ].join(",");
+    });
+
+    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const now = new Date();
+    const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+    link.href = url;
+    link.setAttribute("download", `Ket_qua_tao_page_${timestamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast.success("Đã tải xuống file CSV kết quả!", "XUẤT DỮ LIỆU");
+  };
+
+  // ── 5. Copy All Success URLs ──
+  const handleCopySuccessUrls = async () => {
+    const urls = taskList
+      .filter((t) => t.status === "completed" && t.page_url && !t.page_url.includes("pages/creation"))
+      .map((t) => (t.page_url?.startsWith("http") ? t.page_url : `https://${t.page_url}`));
+
+    if (urls.length === 0) {
+      toast.warning("Chưa có Fanpage nào tạo thành công có URL để sao chép.", "SAO CHÉP LINK");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(urls.join("\n"));
+      toast.success(`Đã sao chép ${urls.length} link Fanpage vào bộ nhớ tạm!`, "SAO CHÉP LINK");
+    } catch (e) {
+      toast.error("Lỗi khi sao chép link vào clipboard.", "SAO CHÉP LINK");
+    }
+  };
+
+  // ── 6. 1-Click Retry Failed Tasks ──
+  const handleRetryFailedPages = async () => {
+    const failedTasks = taskList.filter((t) => t.status === "failed");
+    if (failedTasks.length === 0) {
+      toast.info("Không có tác vụ nào bị lỗi để chạy lại.", "CHẠY LẠI PAGE LỖI");
+      return;
+    }
+    if (onRetryFailed) {
+      await onRetryFailed(failedTasks);
+    } else {
+      onBackToSetup();
+    }
+  };
+
+  // ── 7. Filter & Search Tasks Table ──
+  const filteredTaskList = useMemo(() => {
+    return taskList.filter((item) => {
+      if (tableFilter !== "all" && item.status !== tableFilter) return false;
+      if (tableSearch.trim()) {
+        const q = tableSearch.toLowerCase().trim();
+        const matchName = item.page_name.toLowerCase().includes(q);
+        const matchUid = item.uid.toLowerCase().includes(q);
+        const matchUrl = (item.page_url || "").toLowerCase().includes(q);
+        return matchName || matchUid || matchUrl;
+      }
+      return true;
+    });
+  }, [taskList, tableFilter, tableSearch]);
 
   // Format terminal log message with syntax highlighting
   const renderLogMessage = (log: LogMessage) => {
@@ -475,67 +987,180 @@ export default function CreatorRunningView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-extrabold text-white tracking-tight">
+              {isProcessEnded ? "Tiến trình đã kết thúc" : "Đang tạo Fanpage"}
+            </h1>
+            {!isProcessEnded && (
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-400 bg-sky-400/10 border border-sky-400/20 px-2 py-0.5 rounded-full animate-pulse">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 animate-pulse" />
+                Đang chạy
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-gray-400 mt-1">
+            {isProcessEnded
+              ? isStopped
+                ? "Tiến trình đã được dừng thủ công. Bấm Quay lại để cấu hình và chạy mới."
+                : "Tất cả tác vụ đã hoàn tất. Bấm Quay lại để bắt đầu một batch mới."
+              : "Quá trình tạo Fanpage đang diễn ra, vui lòng không đóng cửa sổ để tránh ngắt quãng luồng xử lý."}
+          </p>
+
+          {/* Live Timer, ETR, and Audio Alert Toggle */}
+          <div className="flex items-center gap-2 mt-2.5 flex-wrap text-xs">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
+              <Clock className="w-3.5 h-3.5 text-sky-400" />
+              <span>{isProcessEnded ? "Tổng thời gian:" : "Thời gian chạy:"}</span>
+              <span className="font-bold text-white">{formatDuration(elapsedSeconds)}</span>
+            </div>
+
+            {!isProcessEnded && etrDisplay && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>Dự kiến còn:</span>
+                <span className="font-bold text-amber-300">{etrDisplay}</span>
+              </div>
+            )}
+
+            {/* Nút Âm báo */}
             <button
               type="button"
-              onClick={onBackToSetup}
-              className="p-1.5 rounded-lg bg-[#111927] hover:bg-[#1a2638] text-gray-400 hover:text-white border border-[#1f2d42] transition"
-              title="Quay lại bảng cấu hình"
+              onClick={handleToggleSound}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                soundEnabled
+                  ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
+                  : "bg-[#111620] border-[#1b2333] text-gray-500 hover:bg-[#18202d]"
+              }`}
+              title={soundEnabled ? "Tắt chuông báo khi hoàn tất" : "Bật chuông báo khi hoàn tất"}
             >
-              <ArrowLeft className="w-4 h-4" />
+              {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-sky-400" /> : <VolumeX className="w-3.5 h-3.5 text-gray-500" />}
+              <span>{soundEnabled ? "Âm báo: BẬT" : "Âm báo: TẮT"}</span>
             </button>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">
-              Đang tạo Fanpage
-            </h1>
+
+            {/* Nút Thông báo đẩy Windows */}
+            <button
+              type="button"
+              onClick={handleToggleNotify}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                notifyEnabled
+                  ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
+                  : "bg-[#111620] border-[#1b2333] text-gray-500 hover:bg-[#18202d]"
+              }`}
+              title={notifyEnabled ? "Tắt thông báo đẩy Windows khi hoàn tất" : "Bật thông báo đẩy Windows khi hoàn tất"}
+            >
+              {notifyEnabled ? <Bell className="w-3.5 h-3.5 text-sky-400" /> : <BellOff className="w-3.5 h-3.5 text-gray-500" />}
+              <span>{notifyEnabled ? "Thông báo: BẬT" : "Thông báo: TẮT"}</span>
+            </button>
           </div>
-          <p className="text-xs text-gray-400 mt-1 pl-9">
-            Quá trình tạo Fanpage đang diễn ra, vui lòng không đóng cửa sổ để tránh ngắt quãng luồng xử lý.
-          </p>
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-3">
-          {/* Pause / Resume Button */}
-          <button
-            type="button"
-            disabled={isProcessEnded || pausing}
-            onClick={handleTogglePause}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
-              isProcessEnded
-                ? "bg-[#0F1B2F]/40 border border-white/5 text-gray-500 opacity-40 cursor-not-allowed pointer-events-none"
-                : isPaused
-                ? "bg-[#2D2108] border border-[#785412] hover:bg-[#3D2C0B] text-amber-300 animate-pulse"
-                : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF]"
-            }`}
-          >
-            {isPaused ? (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Tiếp tục chạy</span>
-              </>
-            ) : (
-              <>
-                <Pause className="w-3.5 h-3.5 fill-current" />
-                <span>Tạm dừng</span>
-              </>
-            )}
-          </button>
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {/* Nút Sao chép Link */}
+          {successCount > 0 && (
+            <button
+              type="button"
+              onClick={handleCopySuccessUrls}
+              className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF] shadow-sm cursor-pointer"
+              title="Sao chép toàn bộ link Fanpage tạo thành công vào Clipboard"
+            >
+              <Copy className="w-3.5 h-3.5 text-sky-400" />
+              <span>Copy Link ({successCount})</span>
+            </button>
+          )}
 
-          {/* Emergency Stop Button - Dimmed when all stopped */}
-          <button
-            type="button"
-            disabled={isProcessEnded || stopping}
-            onClick={handleEmergencyStop}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-              isProcessEnded
-                ? "bg-[#3A1416]/50 text-gray-500 opacity-35 cursor-not-allowed border border-white/5 shadow-none pointer-events-none"
-                : "bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95"
-            }`}
-          >
-            <Power className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>{stopping ? "Đang dừng..." : isProcessEnded ? "Đã dừng hoàn toàn" : "Dừng khẩn cấp"}</span>
-          </button>
+          {isProcessEnded ? (
+            /* Nút Quay lại Setup */
+            <button
+              type="button"
+              onClick={() => onBackToSetup(true)}
+              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] text-white shadow-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Quay lại Setup</span>
+            </button>
+          ) : (
+            <>
+              {/* Pause / Resume Button */}
+              <button
+                type="button"
+                disabled={pausing}
+                onClick={handleTogglePause}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer ${
+                  isPaused
+                    ? "bg-[#2D2108] border border-[#785412] hover:bg-[#3D2C0B] text-amber-300 animate-pulse"
+                    : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF]"
+                }`}
+              >
+                {isPaused ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Tiếp tục</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3.5 h-3.5 fill-current" />
+                    <span>Tạm dừng</span>
+                  </>
+                )}
+              </button>
+
+              {/* Emergency Stop Button */}
+              <button
+                type="button"
+                disabled={stopping}
+                onClick={() => setShowStopConfirm(true)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95 cursor-pointer"
+              >
+                <Power className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{stopping ? "Đang dừng..." : "Dừng khẩn cấp"}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* ── Banner kết thúc ── */}
+      {isProcessEnded && (
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl px-4 py-3 border text-sm font-medium ${
+          isStopped
+            ? "bg-rose-950/30 border-rose-700/40 text-rose-300"
+            : "bg-emerald-950/30 border-emerald-700/40 text-emerald-300"
+        }`}>
+          <div className="flex items-center gap-3">
+            {isStopped ? (
+              <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            )}
+            <span>
+              {isStopped
+                ? `Đã dừng khẩn cấp — ${successCount}/${totalCount} Page hoàn tất, ${failedCount} lỗi.`
+                : `Hoàn tất tất cả ${totalCount} Page — ${successCount} thành công, ${failedCount} thất bại.`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#112a1f] border border-[#1b5e3d] hover:bg-[#183d2c] text-emerald-300 transition flex items-center gap-1"
+            >
+              <FileSpreadsheet className="w-3 h-3" />
+              <span>Tải file CSV</span>
+            </button>
+            {failedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleRetryFailedPages}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#361519] border border-[#78262E] hover:bg-[#481c22] text-rose-300 transition flex items-center gap-1"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>Chạy lại {failedCount} page lỗi</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Main Two-Column Layout ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -584,7 +1209,11 @@ export default function CreatorRunningView({
                   Đang chạy
                 </span>
                 <div className="w-6 h-6 rounded-full bg-sky-500/10 flex items-center justify-center">
-                  <RotateCw className="w-3.5 h-3.5 text-sky-400 animate-spin" />
+                  <RotateCw
+                    className={`w-3.5 h-3.5 text-sky-400 ${
+                      runningThreadsCount > 0 && !isProcessEnded ? "animate-spin" : ""
+                    }`}
+                  />
                 </div>
               </div>
               <div className="mt-2.5 flex items-baseline gap-1">
@@ -613,17 +1242,96 @@ export default function CreatorRunningView({
           </div>
           {/* Panel 1: Danh sách luồng khởi tạo */}
           <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl overflow-hidden shadow-xl">
-            {/* Header */}
-            <div className="p-4 border-b border-[#1b273a] flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="text-base">🪟</span>
-                <h2 className="text-sm font-bold text-white tracking-wide">
-                  Danh sách luồng khởi tạo
-                </h2>
+            {/* Header with Title and Search/Filters */}
+            <div className="p-4 border-b border-[#1b273a] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-base">🪟</span>
+                  <h2 className="text-sm font-bold text-white tracking-wide">
+                    Danh sách luồng khởi tạo
+                  </h2>
+                </div>
+
+                {/* Quick Search */}
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={tableSearch}
+                    onChange={(e) => setTableSearch(e.target.value)}
+                    placeholder="Tìm tên Page hoặc UID..."
+                    className="w-full bg-[#080d14] border border-[#1b273a] focus:border-sky-500 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-gray-500 outline-none transition"
+                  />
+                  {tableSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setTableSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <span className="bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF] text-xs font-medium px-3 py-0.5 rounded-full">
-                Tổng: {totalCount} tài khoản
-              </span>
+
+              {/* Status Filter Tabs */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("all")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "all"
+                      ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Tất cả ({totalCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("running")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "running"
+                      ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Đang chạy ({runningThreadsCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("completed")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "completed"
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Đã chạy ({successCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("failed")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "failed"
+                      ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Chạy lỗi ({failedCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableFilter("pending")}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                    tableFilter === "pending"
+                      ? "bg-slate-700/40 text-slate-200 border border-slate-600"
+                      : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  Chờ chạy ({queuedCount})
+                </button>
+              </div>
             </div>
 
             {/* Table */}
@@ -632,90 +1340,134 @@ export default function CreatorRunningView({
                 <thead className="bg-[#0b111a] text-gray-400 text-[11px] uppercase sticky top-0 border-b border-[#1b273a] z-10">
                   <tr>
                     <th className="py-2.5 px-4 font-semibold">TÀI KHOẢN</th>
+                    <th className="py-2.5 px-3 font-semibold text-center w-20">VÒNG</th>
                     <th className="py-2.5 px-4 font-semibold">FANPAGE</th>
                     <th className="py-2.5 px-4 font-semibold">TRẠNG THÁI</th>
                     <th className="py-2.5 px-4 font-semibold text-center">HÀNH ĐỘNG</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#162030]">
-                  {taskList.map((item, idx) => {
-                    const acc = accountMap.get(item.uid);
-                    const name = acc?.profile_name || `Nick FB (${item.uid.slice(-4)})`;
-                    const initial = name.charAt(0).toUpperCase() || "F";
+                  {filteredTaskList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-gray-500 text-xs">
+                        {tableSearch
+                          ? `Không tìm thấy Fanpage nào khớp với từ khóa "${tableSearch}"`
+                          : "Không có tác vụ nào trong danh mục này."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredTaskList.map((item, idx) => {
+                      const acc = accountMap.get(item.uid);
+                      const name = acc?.profile_name || `Nick FB (${item.uid.slice(-4)})`;
+                      const initial = name.charAt(0).toUpperCase() || "F";
 
-                    return (
-                      <tr key={idx} className="hover:bg-[#121c2e]/60 transition-colors">
-                        {/* Account Cell */}
-                        <td className="py-2.5 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow">
-                              {initial}
+                      return (
+                        <tr key={idx} className="hover:bg-[#121c2e]/60 transition-colors">
+                          {/* Account Cell */}
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow">
+                                {initial}
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-semibold text-white truncate max-w-[130px]">
+                                  {name}
+                                </span>
+                                <span className="text-[10px] text-gray-500 font-mono">
+                                  UID: {item.uid}
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-semibold text-white truncate max-w-[130px]">
-                                {name}
-                              </span>
-                              <span className="text-[10px] text-gray-500 font-mono">
-                                UID: {item.uid}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* Page Name Cell */}
-                        <td className="py-2.5 px-4">
-                          <span
-                            className="font-medium text-gray-200 truncate block max-w-[160px]"
-                            title={item.page_name}
-                          >
-                            {item.page_name}
-                          </span>
-                        </td>
+                          {/* Loop Round Cell */}
+                          <td className="py-2.5 px-3 text-center">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
+                              Vòng {item.loop_round || 1}
+                            </span>
+                          </td>
 
-                        {/* Status Badge */}
-                        <td className="py-2.5 px-4">
-                          {item.status === "running" && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 border border-sky-500/30 text-sky-400">
-                              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
-                              Đang chạy
-                            </span>
-                          )}
-                          {item.status === "completed" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                              ✓ Đã chạy
-                            </span>
-                          )}
-                          {item.status === "failed" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
-                              ! Chạy lỗi
-                            </span>
-                          )}
-                          {item.status === "pending" && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400">
-                              <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
-                              Chờ chạy
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Action Cell */}
-                        <td className="py-2.5 px-4 text-center">
-                          {item.page_url ? (
-                            <a
-                              href={item.page_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
+                          {/* Page Name Cell */}
+                          <td className="py-2.5 px-4">
+                            <span
+                              className="font-medium text-gray-200 truncate block max-w-[160px]"
+                              title={item.page_name}
                             >
-                              <span>↗ Mở</span>
-                            </a>
-                          ) : (
-                            <span className="text-gray-600 text-xs">-</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                              {item.page_name}
+                            </span>
+                          </td>
+
+                          {/* Status Badge */}
+                          <td className="py-2.5 px-4">
+                            {item.status === "running" && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 border border-sky-500/30 text-sky-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
+                                Đang chạy
+                              </span>
+                            )}
+                            {item.status === "completed" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                                ✓ Đã chạy
+                              </span>
+                            )}
+                            {item.status === "failed" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
+                                ! Chạy lỗi
+                              </span>
+                            )}
+                            {item.status === "pending" && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+                                Chờ chạy
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Action Cell */}
+                          <td className="py-2.5 px-4 text-center">
+                            {(() => {
+                              const validUrl =
+                                item.page_url && !item.page_url.includes("pages/creation")
+                                  ? item.page_url.startsWith("http")
+                                    ? item.page_url
+                                    : `https://${item.page_url}`
+                                  : null;
+
+                              if (item.status === "failed") {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedErrorTask(item)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold text-rose-300 hover:text-white bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 transition-colors cursor-pointer"
+                                    title="Xem chi tiết nguyên nhân lỗi"
+                                  >
+                                    <HelpCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                                    <span>Chi tiết</span>
+                                  </button>
+                                );
+                              }
+
+                              if (validUrl) {
+                                return (
+                                  <a
+                                    href={validUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
+                                    title={`Mở Fanpage: ${validUrl}`}
+                                  >
+                                    <span>↗ Mở</span>
+                                  </a>
+                                );
+                              }
+
+                              return <span className="text-gray-600 text-xs">-</span>;
+                            })()}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -902,6 +1654,79 @@ export default function CreatorRunningView({
           </div>
         </div>
       </div>
+
+      {/* Error Detail Modal */}
+      {selectedErrorTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+          <div className="bg-[#101826] border border-[#203047] rounded-2xl max-w-lg w-full flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[#203047] flex items-center justify-between">
+              <div className="flex items-center gap-2 text-rose-400 font-bold text-sm">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Chi tiết lỗi tạo Fanpage</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedErrorTask(null)}
+                className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#1a2638] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs text-gray-300">
+              <div className="grid grid-cols-2 gap-3 bg-[#0a101b] p-3 rounded-xl border border-[#1b273a]">
+                <div>
+                  <span className="text-gray-500 block text-[10px]">TÊN FANPAGE</span>
+                  <span className="font-bold text-white text-sm">{selectedErrorTask.page_name}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block text-[10px]">NICK PHỤ TRÁCH</span>
+                  <span className="font-mono text-sky-400 font-semibold">UID: {selectedErrorTask.uid}</span>
+                </div>
+              </div>
+
+              <div>
+                <span className="text-gray-400 block text-[11px] mb-1 font-semibold">NGUYÊN NHÂN LỖI / NHẬT KÝ THỰC THI:</span>
+                <div className="p-3 bg-rose-950/30 border border-rose-800/40 rounded-xl text-rose-300 font-mono text-[11px] leading-relaxed break-words max-h-48 overflow-y-auto">
+                  {selectedErrorTask.errorMessage || selectedErrorTask.step || "Không có thông tin chi tiết về lỗi từ Engine."}
+                </div>
+              </div>
+
+              <div className="p-3 bg-amber-950/20 border border-amber-800/30 rounded-xl text-amber-300 text-[11px] flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                <span>
+                  <strong>Gợi ý khắc phục:</strong> Kiểm tra lại proxy của nick, trạng thái live của tài khoản hoặc giới hạn tạo Page của Facebook trước khi chạy lại.
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-[#203047] flex justify-end gap-2 bg-[#0d1420]">
+              <button
+                type="button"
+                onClick={() => setSelectedErrorTask(null)}
+                className="px-4 py-2 rounded-xl bg-[#1c293d] hover:bg-[#253752] text-xs font-bold text-white transition"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Emergency Stop Dialog */}
+      <ConfirmDialog
+        isOpen={showStopConfirm}
+        onClose={() => setShowStopConfirm(false)}
+        onConfirm={async () => {
+          setShowStopConfirm(false);
+          await handleEmergencyStop();
+        }}
+        title="Dừng khẩn cấp tiến trình"
+        description="Bạn có chắc chắn muốn DỪNG KHẨN CẤP toàn bộ các luồng tạo Fanpage đang chạy không? Các tác vụ chưa hoàn thành sẽ bị hủy bỏ và đóng toàn bộ trình duyệt."
+        confirmText="Dừng ngay"
+        cancelText="Tiếp tục chạy"
+        variant="danger"
+      />
     </div>
   );
 }

@@ -6,10 +6,12 @@ Desktop UI lắng nghe stream này tại: GET http://127.0.0.1:28129/stream
 import asyncio
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import AsyncGenerator
 
 logger = logging.getLogger(__name__)
+
+VN_TZ = timezone(timedelta(hours=7))
 
 # Queue toàn cục chia sẻ giữa các module
 _event_queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
@@ -26,7 +28,7 @@ def broadcast(level: str, message: str, uid: str = None, extra: dict = None):
         extra: Dữ liệu bổ sung tùy ý.
     """
     event = {
-        "time": datetime.now().strftime("%H:%M:%S"),
+        "time": datetime.now(VN_TZ).strftime("%H:%M:%S"),
         "level": level,
         "message": message,
         "uid": uid,

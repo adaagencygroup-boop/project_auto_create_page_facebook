@@ -120,10 +120,24 @@ export default function DesktopDashboardLayout({
       }
     };
 
+    // 5. Desktop App Hardening: Intercept accidental F5 and Ctrl+R / Cmd+R in desktop window
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isReloadKey =
+        e.key === "F5" ||
+        ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
+      if (isReloadKey) {
+        if (typeof window !== "undefined" && ((window as any).__TAURI__ || process.env.NODE_ENV === "production")) {
+          e.preventDefault();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       isMounted = false;
       window.removeEventListener("pageshow", handlePageShow);
       window.removeEventListener("popstate", handlePopState);
+      window.removeEventListener("keydown", handleKeyDown);
       es.close();
     };
   }, [router, toast]);

@@ -5,7 +5,7 @@ lịch sử Page đã tạo và cài đặt ứng dụng.
 """
 import os
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from sqlalchemy import (
     create_engine, Column, Integer, String, Text,
@@ -22,15 +22,21 @@ DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False},
+    connect_args={
+        "check_same_thread": False,
+        "timeout": 30,  # Chờ 30 giây khi SQLite bị bận/khóa thay vì ném lỗi OperationalError
+    },
+    pool_pre_ping=True,  # Tự kiểm tra và hồi sinh kết nối trước mỗi query
     echo=False
 )
 
-# Bật WAL mode cho performance tốt hơn với concurrent reads
+# Bật WAL mode & cấu hình busy_timeout cho performance và độ bền kết nối
 @event.listens_for(engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=30000")  # 30,000 ms = 30s
+    cursor.execute("PRAGMA synchronous=NORMAL")  # Tối ưu I/O và an toàn trong WAL mode
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
 
@@ -63,6 +69,23 @@ class FbAccount(Base):
     last_login_at = Column(DateTime, nullable=True)
 
 
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def utc_now() -> datetime:
+    """Trả về datetime UTC naive để lưu vào SQLite tương thích ngược."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def to_vn_iso(dt: Optional[datetime]) -> Optional[str]:
+    """Chuyển đổi datetime (được lưu dạng naive UTC trong DB) sang chuỗi ISO 8601 múi giờ Việt Nam (+07:00)."""
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(VN_TZ).isoformat()
+
+
 class CreatedPage(Base):
     __tablename__ = "created_pages"
 
@@ -74,7 +97,7 @@ class CreatedPage(Base):
     page_url = Column(Text, nullable=True)
     status = Column(String(30), nullable=False)           # SUCCESS | FAILED | PARTIAL
     log_detail = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class LocalSetting(Base):

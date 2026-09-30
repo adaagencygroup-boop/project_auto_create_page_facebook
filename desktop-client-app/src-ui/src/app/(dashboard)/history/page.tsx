@@ -7,6 +7,7 @@ import { useToast } from "@/components/common/Alert";
 import HistoryHeader from "./_components/HistoryHeader";
 import HistoryStatCards from "./_components/HistoryStatCards";
 import HistoryTable, { formatStandardFbUid, getVietnameseErrorMessage } from "./_components/HistoryTable";
+import { isSameDayVietnam, isWithinDaysVietnam, formatVietnamDateTime } from "@/lib/date-utils";
 
 export default function HistoryPage() {
   const toast = useToast();
@@ -94,19 +95,14 @@ export default function HistoryPage() {
         if (item.page_category !== categoryFilter) return false;
       }
 
-      // 4. Date Filter (Relative checking)
+      // 4. Date Filter (Theo lịch và múi giờ Việt Nam)
       if (dateFilter !== "ALL" && item.created_at) {
-        const itemTime = new Date(item.created_at).getTime();
-        const now = new Date();
         if (dateFilter === "TODAY") {
-          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-          if (itemTime < startOfToday) return false;
+          if (!isSameDayVietnam(item.created_at)) return false;
         } else if (dateFilter === "7_DAYS") {
-          const sevenDaysAgo = now.getTime() - 7 * 24 * 3600 * 1000;
-          if (itemTime < sevenDaysAgo) return false;
+          if (!isWithinDaysVietnam(item.created_at, 7)) return false;
         } else if (dateFilter === "30_DAYS") {
-          const thirtyDaysAgo = now.getTime() - 30 * 24 * 3600 * 1000;
-          if (itemTime < thirtyDaysAgo) return false;
+          if (!isWithinDaysVietnam(item.created_at, 30)) return false;
         }
       }
 
@@ -213,7 +209,7 @@ export default function HistoryPage() {
         `"${h.status === "SUCCESS" ? "Thành công (SUCCESS)" : h.status === "PARTIAL" ? "Bán phần (PARTIAL)" : "Thất bại (FAILED)"}"`,
         `"${(h.page_url || "").replace(/"/g, '""')}"`,
         `"${(h.status === "FAILED" || h.status === "PARTIAL" ? getVietnameseErrorMessage(h.log_detail) : (h.log_detail || "Hoàn tất tạo trang")).replace(/"/g, '""')}"`,
-        `"${h.created_at ? new Date(h.created_at).toLocaleString("vi-VN") : ""}"`,
+        `"${h.created_at ? formatVietnamDateTime(h.created_at).full : ""}"`,
       ]);
 
       const csvContent =

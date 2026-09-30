@@ -19,6 +19,7 @@ import Pagination from "@/components/common/Pagination";
 import CustomSelect from "@/components/common/CustomSelect";
 import HistoryFilterBar from "./HistoryFilterBar";
 import HistoryErrorModal from "./HistoryErrorModal";
+import { formatVietnamDateTime } from "@/lib/date-utils";
 
 export function formatStandardFbUid(rawUid?: string | null): string {
   if (!rawUid) return "--";
@@ -197,28 +198,6 @@ export default function HistoryTable({
     return <Flag className="w-[16px] h-[16px] text-[#7BD0FF]" />;
   };
 
-  // Format Date and Time
-  const formatDateTime = (dateStr?: string) => {
-    if (!dateStr) return { date: "--/--/----", time: "--:--" };
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return { date: dateStr, time: "" };
-      const dateFormatted = d.toLocaleDateString("vi-VN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      });
-      const timeFormatted = d.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      });
-      return { date: dateFormatted, time: timeFormatted };
-    } catch {
-      return { date: dateStr, time: "" };
-    }
-  };
-
   return (
     <div className="w-full flex flex-col gap-[20px] p-[24px] rounded-[16px] bg-[#161C27]/90 border border-white/5 backdrop-blur-[12px] shadow-[0px_20px_25px_-5px_rgba(0,0,0,0.1),0px_8px_10px_-6px_rgba(0,0,0,0.1)] select-none">
       {/* 1. Filter & Search Command Bar */}
@@ -293,7 +272,7 @@ export default function HistoryTable({
                 currentItems.map((item) => {
                   const isSuccess = item.status === "SUCCESS";
                   const isPartial = item.status === "PARTIAL";
-                  const { date, time } = formatDateTime(item.created_at);
+                  const { date, time, full } = formatVietnamDateTime(item.created_at);
 
                   return (
                     <tr
@@ -312,8 +291,9 @@ export default function HistoryTable({
                             </span>
                             {isSuccess ? (
                               <span className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] truncate max-w-[220px]">
-                                {item.page_url ||
-                                  `fb.com/${item.page_name.toLowerCase().replace(/\s+/g, ".")}`}
+                                {item.page_url && !item.page_url.includes("pages/creation")
+                                  ? item.page_url
+                                  : `fb.com/${item.page_name.toLowerCase().replace(/\s+/g, ".")}`}
                               </span>
                             ) : isPartial ? (
                               <span
@@ -427,12 +407,12 @@ export default function HistoryTable({
 
                       {/* 6. Thời gian */}
                       <td className="px-[16px] py-[12px]">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-[12px] text-[#DDE2F3]">
-                            {date}
-                          </span>
-                          <span className="font-medium text-[11px] text-[#8B90A0]">
+                        <div className="flex flex-col" title={`Thời gian hoàn tất: ${full}`}>
+                          <span className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] font-mono tracking-tight">
                             {time}
+                          </span>
+                          <span className="font-medium text-[11px] leading-[15px] text-[#8B90A0]">
+                            {date}
                           </span>
                         </div>
                       </td>
@@ -440,60 +420,67 @@ export default function HistoryTable({
                       {/* 7. Thao tác */}
                       <td className="px-[16px] py-[12px] text-right">
                         <div className="flex flex-row items-center justify-end gap-[6px]">
-                          {isSuccess ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const url = item.page_url?.startsWith("http")
+                          {(() => {
+                            const validUrl =
+                              item.page_url && !item.page_url.includes("pages/creation")
+                                ? item.page_url.startsWith("http")
                                   ? item.page_url
-                                  : `https://${item.page_url || "facebook.com"}`;
-                                window.open(url, "_blank");
-                              }}
-                              className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
-                              title="Mở Fanpage trên Facebook"
-                            >
-                              <ExternalLink className="w-[12px] h-[12px]" />
-                              <span>Xem</span>
-                            </button>
-                          ) : isPartial ? (
-                            <div className="flex flex-row items-center gap-1.5">
-                              {item.page_url && (
+                                  : `https://${item.page_url}`
+                                : null;
+
+                            if (isSuccess && validUrl) {
+                              return (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const url = item.page_url?.startsWith("http")
-                                      ? item.page_url
-                                      : `https://${item.page_url || "facebook.com"}`;
-                                    window.open(url, "_blank");
-                                  }}
-                                  className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
-                                  title="Mở Fanpage trên Facebook"
+                                  onClick={() => window.open(validUrl, "_blank")}
+                                  className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
+                                  title={`Mở Fanpage trên Facebook: ${validUrl}`}
                                 >
                                   <ExternalLink className="w-[12px] h-[12px]" />
                                   <span>Xem</span>
                                 </button>
-                              )}
+                              );
+                            }
+
+                            if (isPartial) {
+                              return (
+                                <div className="flex flex-row items-center gap-1.5">
+                                  {validUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() => window.open(validUrl, "_blank")}
+                                      className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
+                                      title={`Mở Fanpage trên Facebook: ${validUrl}`}
+                                    >
+                                      <ExternalLink className="w-[12px] h-[12px]" />
+                                      <span>Xem</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedErrorItem(item)}
+                                    className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 text-[#F59E0B] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
+                                    title="Xem chi tiết cảnh báo bán phần (PARTIAL)"
+                                  >
+                                    <AlertTriangle className="w-[12px] h-[12px]" />
+                                    <span>Chi tiết</span>
+                                  </button>
+                                </div>
+                              );
+                            }
+
+                            return (
                               <button
                                 type="button"
                                 onClick={() => setSelectedErrorItem(item)}
-                                className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 text-[#F59E0B] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
-                                title="Xem chi tiết cảnh báo bán phần (PARTIAL)"
+                                className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#FFB4AB]/15 hover:bg-[#FFB4AB]/25 text-[#FFB4AB] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
+                                title="Xem chi tiết nguyên nhân lỗi"
                               >
                                 <AlertTriangle className="w-[12px] h-[12px]" />
                                 <span>Chi tiết</span>
                               </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedErrorItem(item)}
-                              className="flex flex-row items-center px-[10px] py-[4px] gap-[4px] rounded-[8px] bg-[#FFB4AB]/15 hover:bg-[#FFB4AB]/25 text-[#FFB4AB] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
-                              title="Xem chi tiết nguyên nhân lỗi"
-                            >
-                              <AlertTriangle className="w-[12px] h-[12px]" />
-                              <span>Chi tiết</span>
-                            </button>
-                          )}
+                            );
+                          })()}
                         </div>
                       </td>
                     </tr>
@@ -566,7 +553,7 @@ export default function HistoryTable({
         item={selectedErrorItem}
         onClose={() => setSelectedErrorItem(null)}
         formatStandardFbUid={formatStandardFbUid}
-        formatDateTime={formatDateTime}
+        formatDateTime={formatVietnamDateTime}
         getVietnameseErrorMessage={getVietnameseErrorMessage}
       />
     </div>

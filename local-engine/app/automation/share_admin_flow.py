@@ -26,6 +26,10 @@ def _post_welcome_content(driver: webdriver.Chrome, post_content: str, image_pat
     try:
         logger.info("Starting welcome post creation on Fanpage...")
 
+        # Điều hướng về trang chủ/feed để tìm khung đăng bài
+        driver.get("https://web.facebook.com")
+        human_sleep(3.0, 5.0)
+
         # ── B1: Click nút mở khung tạo bài viết "Bạn đang nghĩ gì?" ──
         post_box = wait_and_find(driver, PAGE_CREATION["post_box"], timeout=15)
         try:
@@ -47,18 +51,6 @@ def _post_welcome_content(driver: webdriver.Chrome, post_content: str, image_pat
         if image_path and os.path.exists(image_path):
             try:
                 logger.info(f"Attaching image to post: {image_path}")
-                # # 1. Click nút "Ảnh/video" trong popup tạo bài viết để React render ô upload
-                # try:
-                #     img_btn = wait_and_find(driver, PAGE_CREATION["post_image_button"], timeout=8)
-                #     try:
-                #         img_btn.click()
-                #     except Exception:
-                #         driver.execute_script("arguments[0].click();", img_btn)
-                #     human_sleep(1.5, 2.5)
-                # except Exception as btn_err:
-                #     logger.info(f"Image button click skipped or directly ready: {btn_err}")
-
-                # 2. Tìm file input và tải file ảnh lên
                 file_inputs = driver.find_elements(By.XPATH, '//div[@role="dialog"]//input[@type="file"]')
                 if not file_inputs:
                     file_inputs = driver.find_elements(By.XPATH, '//input[@type="file"]')
@@ -85,7 +77,7 @@ def _post_welcome_content(driver: webdriver.Chrome, post_content: str, image_pat
         except Exception:
             logger.info("No intermediate 'Next' button found, continuing to 'Post' button...")
 
-        # ── B5: Click nút "Đăng" (Post) ──
+        # ── B5: Click element duy nhất Post/Đăng bài viết ──
         submit_btn = wait_and_find(driver, PAGE_CREATION["post_submit_button"], timeout=15)
         try:
             submit_btn.click()
@@ -106,20 +98,42 @@ def run_share_admin(
     creator_password: str,
     post_content: str = "",
     image_path: str = None,
+    creator_uid: str = "",
 ) -> dict:
     """
-    Thực thi toàn bộ luồng phân quyền Admin (UC-06).
+    Thực thi toàn bộ luồng phân quyền Admin (UC-06) và đăng bài chào mừng.
     Args:
         driver: WebDriver đã mở tại Page vừa tạo.
         target_admin_uid: UID tài khoản sẽ được cấp quyền Admin.
         creator_password: Mật khẩu plaintext của nick đang chạy.
         post_content: Nội dung bài viết chào mừng (từ Gemini).
+        image_path: Đường dẫn ảnh bài viết.
+        creator_uid: UID của nick đang thực thi tạo Page.
     Returns:
-        dict: success (bool), error (str)
+        dict: success (bool), error (str), page_url (str)
     """
-    result = {"success": False, "error": ""}
+    result = {"success": False, "error": "", "page_url": ""}
 
     try:
+        clean_target = (target_admin_uid or "").strip()
+        clean_creator = (creator_uid or "").strip()
+
+        # ── Trường hợp đặc biệt: UID nhận Admin trùng chính nick tạo trang ──
+        if clean_target and clean_creator and clean_target == clean_creator:
+            logger.info(f"Target admin UID ({clean_target}) matches creator UID. Account is already Page Owner/Full Control. Skipping admin delegation.")
+
+            # Vẫn thực hiện đăng bài viết chào mừng (nếu có nội dung)
+            if post_content:
+                logger.info("Publishing welcome content on Fanpage...")
+                _post_welcome_content(driver, post_content, image_path)
+                human_sleep(3.0, 5.0)
+
+            from app.automation.page_flow import clean_facebook_page_url
+            cur_url = clean_facebook_page_url(driver.current_url or "")
+            result["success"] = True
+            result["page_url"] = cur_url
+            return result
+
         # ── Bước 1: Điều hướng tới trang quản lý quyền truy cập ──
         logger.info("Navigating to profile access settings...")
         driver.get(PROFILE_ACCESS_URL)
@@ -231,17 +245,23 @@ def run_share_admin(
         logger.info(f"Admin access granted to UID: {target_admin_uid}. Waiting 15s for FB processing...")
         human_sleep(15.0, 20.0)
 
-        # ── Bước 9: Chuyển trạng thái về nick Facebook cá nhân ban đầu (me) ──
+        # ── Bước 9: Đăng bài viết chào mừng trên Fanpage (nếu có nội dung) ──
+        if post_content:
+            logger.info("Publishing welcome content on Fanpage...")
+            _post_welcome_content(driver, post_content, image_path)
+            human_sleep(3.0, 5.0)
+
+        # ── Bước 10: Chuyển trạng thái về nick Facebook cá nhân ban đầu (me) ──
         try:
             logger.info("Switching profile back to personal account (me)...")
             driver.get("https://web.facebook.com/me")
             human_sleep(3.0, 5.0)
+            from app.automation.page_flow import clean_facebook_page_url
+            cur_url = clean_facebook_page_url(driver.current_url or "")
+            if cur_url:
+                result["page_url"] = cur_url
         except Exception as e:
             logger.warning(f"Failed to return to personal profile: {e}")
-
-        # ── Bước 10: Đăng bài viết chào mừng (nếu có) ──
-        if post_content:
-            _post_welcome_content(driver, post_content, image_path)
 
         result["success"] = True
 

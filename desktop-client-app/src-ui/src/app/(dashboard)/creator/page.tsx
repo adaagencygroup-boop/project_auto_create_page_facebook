@@ -16,6 +16,7 @@ import {
   Eye,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   RotateCw,
   Square,
   Key,
@@ -30,7 +31,10 @@ import {
 import UploadDropzoneSvg from "@/components/UploadDropzoneSvg";
 import CreatorRunningView from "@/components/CreatorRunningView";
 import CustomSelect, { SelectOption } from "@/components/common/CustomSelect";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
+import { formatVietnamTime } from "@/lib/date-utils";
 
 const COUNTRY_LIST = [
   {
@@ -345,9 +349,13 @@ export default function PageCreatorRunnerPage() {
   const [delimiter, setDelimiter] = useState<string>("auto");
   const [customDelimiter, setCustomDelimiter] = useState<string>("");
   const [targetAdminUid, setTargetAdminUid] = useState<string>("");
+  const [showAdminDropdown, setShowAdminDropdown] = useState<boolean>(false);
+  const [adminSearchTerm, setAdminSearchTerm] = useState<string>("");
+  const adminDropdownRef = useRef<HTMLDivElement>(null);
+  const toast = useToast();
   const [maxThreads, setMaxThreads] = useState<number>(3);
-  const [delayMin, setDelayMin] = useState<number>(120);
-  const [delayMax, setDelayMax] = useState<number>(240);
+  const [delayMin, setDelayMin] = useState<number | string>(120);
+  const [delayMax, setDelayMax] = useState<number | string>(240);
   const [repeatCount, setRepeatCount] = useState<number>(1);
   const [countryCode, setCountryCode] = useState<string>("+84");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
@@ -355,14 +363,65 @@ export default function PageCreatorRunnerPage() {
   const [checkingKey, setCheckingKey] = useState<boolean>(false);
   const [keyStatus, setKeyStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [running, setRunning] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<"setup" | "running">("setup");
-  const [launchedPages, setLaunchedPages] = useState<CreatePageItem[]>([]);
+  const [viewMode, setViewMode] = useState<"setup" | "running">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_view_mode");
+        if (saved === "running") return "running";
+      } catch (e) {}
+    }
+    return "setup";
+  });
+  const [launchedPages, setLaunchedPages] = useState<CreatePageItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_launched_pages");
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [recentCompletedRun, setRecentCompletedRun] = useState<{
+    pagesCount: number;
+    timestamp: number;
+  } | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Date.now() - parsed.timestamp < 24 * 3600 * 1000) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+    }
+    return null;
+  });
   const [taskStartTime, setTaskStartTime] = useState<number>(0);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
+  const [showStopConfirm, setShowStopConfirm] = useState<boolean>(false);
   const [refreshingProxy, setRefreshingProxy] = useState<boolean>(false);
   const [isCustomThreads, setIsCustomThreads] = useState<boolean>(false);
-  const [isCustomRepeat, setIsCustomRepeat] = useState<boolean>(false);
+  const [repeatMode, setRepeatMode] = useState<"preset" | "auto" | "custom">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_repeat_mode");
+        if (saved === "auto" || saved === "custom" || saved === "preset") return saved;
+      } catch (e) {}
+    }
+    return "preset";
+  });
+  const [isCustomRepeat, setIsCustomRepeat] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_repeat_mode");
+        return saved === "custom";
+      } catch (e) {}
+    }
+    return false;
+  });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [uploadedFile, setUploadedFile] = useState<{
     name: string;
@@ -393,7 +452,9 @@ export default function PageCreatorRunnerPage() {
         if (Array.isArray(parsed) && parsed.length > 0) setLaunchedPages(parsed);
       }
 
-      const savedStartTime = sessionStorage.getItem("pageforge_creator_start_time");
+      const savedStartTime =
+        localStorage.getItem("pageforge_creator_start_time") ||
+        sessionStorage.getItem("pageforge_creator_start_time");
       if (savedStartTime) setTaskStartTime(Number(savedStartTime));
     } catch (e) {
       console.error("Error restoring creator state from storage:", e);
@@ -419,16 +480,64 @@ export default function PageCreatorRunnerPage() {
     localApi.saveSetting("repeat_count", String(safe)).catch(() => {});
   };
 
-  const handleUpdateDelayMin = (val: number) => {
-    const safe = Math.max(1, val);
-    setDelayMin(safe);
-    localApi.saveSetting("delay_min", String(safe)).catch(() => {});
+  const delayMinNum = typeof delayMin === "number" ? delayMin : Number(delayMin);
+  const delayMaxNum = typeof delayMax === "number" ? delayMax : Number(delayMax);
+
+  const isDelayMinInvalid = delayMin === "" || isNaN(delayMinNum) || delayMinNum <= 0;
+  const isDelayMaxInvalid = delayMax === "" || isNaN(delayMaxNum) || delayMaxNum <= 0;
+  const isDelayOrderInvalid = !isDelayMinInvalid && !isDelayMaxInvalid && delayMinNum > delayMaxNum;
+
+  const delayOverallError = useMemo(() => {
+    if (isDelayMinInvalid) {
+      return "Độ trễ Min phải là số nguyên dương lớn hơn 0.";
+    }
+    if (isDelayMaxInvalid) {
+      return "Độ trễ Max phải là số nguyên dương lớn hơn 0.";
+    }
+    if (isDelayOrderInvalid) {
+      return "Độ trễ Min không được lớn hơn Max (Min ≤ Max).";
+    }
+    return null;
+  }, [isDelayMinInvalid, isDelayMaxInvalid, isDelayOrderInvalid]);
+
+  const delayWarning = useMemo(() => {
+    if (delayOverallError) return null;
+    if (delayMinNum < 60 || delayMaxNum < 60) {
+      return "Cảnh báo: Độ trễ dưới 60s có thể làm tăng nguy cơ checkpoint Facebook!";
+    }
+    return null;
+  }, [delayOverallError, delayMinNum, delayMaxNum]);
+
+  const handleDelayMinChange = (valStr: string) => {
+    setDelayMin(valStr);
+    const parsed = Number(valStr);
+    if (!isNaN(parsed) && parsed > 0) {
+      localApi.saveSetting("delay_min", String(parsed)).catch(() => {});
+    }
   };
 
-  const handleUpdateDelayMax = (val: number) => {
-    const safe = Math.max(1, val);
-    setDelayMax(safe);
-    localApi.saveSetting("delay_max", String(safe)).catch(() => {});
+  const handleDelayMinBlur = () => {
+    const parsed = Number(delayMin);
+    if (isNaN(parsed) || parsed <= 0) {
+      setDelayMin(120);
+      localApi.saveSetting("delay_min", "120").catch(() => {});
+    }
+  };
+
+  const handleDelayMaxChange = (valStr: string) => {
+    setDelayMax(valStr);
+    const parsed = Number(valStr);
+    if (!isNaN(parsed) && parsed > 0) {
+      localApi.saveSetting("delay_max", String(parsed)).catch(() => {});
+    }
+  };
+
+  const handleDelayMaxBlur = () => {
+    const parsed = Number(delayMax);
+    if (isNaN(parsed) || parsed <= 0) {
+      setDelayMax(240);
+      localApi.saveSetting("delay_max", "240").catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -513,8 +622,18 @@ export default function PageCreatorRunnerPage() {
         }
       } else {
         setRunning(false);
+        if (taskStatus && taskStatus.pages && taskStatus.pages.length > 0) {
+          setLaunchedPages(taskStatus.pages);
+          try {
+            localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(taskStatus.pages));
+          } catch (e) {}
+        }
+        if (taskStatus && taskStatus.start_time) {
+          setTaskStartTime(taskStatus.start_time);
+        }
         const savedMode = localStorage.getItem("pageforge_creator_view_mode");
         if (savedMode === "running") {
+          // Engine đã dừng — giữ nguyên running view để hiện banner hoàn tất và xuất CSV
           setViewMode("running");
         }
       }
@@ -526,6 +645,32 @@ export default function PageCreatorRunnerPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Tự động thăm dò trạng thái tác vụ ngầm khi đang ở giao diện Setup
+  useEffect(() => {
+    if (!running || viewMode !== "setup") return;
+
+    const interval = setInterval(async () => {
+      try {
+        const taskStatus = await localApi.getTaskStatus();
+        if (taskStatus && taskStatus.running === false) {
+          setRunning(false);
+          const batchSummary = {
+            pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+            timestamp: Date.now(),
+          };
+          try {
+            localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+          } catch (e) {}
+          setRecentCompletedRun(batchSummary);
+        }
+      } catch (e) {
+        // Bỏ qua lỗi tạm thời khi ngắt kết nối mạng
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [running, viewMode, launchedPages]);
 
   // ── Auto-save inputs & options to localStorage ──
   useEffect(() => {
@@ -588,6 +733,42 @@ export default function PageCreatorRunnerPage() {
         (a.proxy && a.proxy.toLowerCase().includes(q))
     );
   }, [accounts, searchTerm]);
+
+  // Click outside to close admin UID dropdown
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        adminDropdownRef.current &&
+        !adminDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowAdminDropdown(false);
+      }
+    }
+    if (showAdminDropdown) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showAdminDropdown]);
+
+  // Filter accounts for Admin UID quick selection
+  const filteredAdminAccounts = useMemo(() => {
+    if (!adminSearchTerm.trim()) return accounts;
+    const q = adminSearchTerm.trim().toLowerCase();
+    return accounts.filter(
+      (a) =>
+        a.uid.toLowerCase().includes(q) ||
+        (a.profile_name && a.profile_name.toLowerCase().includes(q))
+    );
+  }, [accounts, adminSearchTerm]);
+
+  // Check if admin UID matches any selected creator accounts
+  const isMatchingSelectedCreator = useMemo(() => {
+    const adminUid = targetAdminUid.trim();
+    if (!adminUid) return false;
+    return selectedUids.includes(adminUid);
+  }, [targetAdminUid, selectedUids]);
 
   // Proxy status computation from real accounts
   const proxyStats = useMemo(() => {
@@ -656,17 +837,39 @@ export default function PageCreatorRunnerPage() {
     );
   }, [maxAllowedThreads]);
 
-  const repeatOptions = useMemo<SelectOption<string>[]>(
-    () => [
+  const parsedItems = useMemo(
+    () => parsePageLines(pageNamesText, effectiveDelimiter),
+    [pageNamesText, effectiveDelimiter]
+  );
+
+  // Tính số vòng tự động cần thiết để tạo hết tất cả page đã nhập
+  const autoCalculatedRounds = useMemo(() => {
+    if (parsedItems.length === 0 || selectedUids.length === 0) return 1;
+    return Math.min(100, Math.max(1, Math.ceil(parsedItems.length / selectedUids.length)));
+  }, [parsedItems.length, selectedUids.length]);
+
+  const effectiveRepeatCount = repeatMode === "auto" ? autoCalculatedRounds : repeatCount;
+
+  const repeatOptions = useMemo<SelectOption<string>[]>(() => {
+    const autoLabel =
+      parsedItems.length > 0 && selectedUids.length > 0
+        ? `Tự động tính theo số page (${autoCalculatedRounds} vòng)`
+        : "Tự động tính theo số page";
+
+    return [
+      {
+        value: "auto",
+        label: autoLabel,
+        badge: "Thông minh",
+      },
       { value: "1", label: "1 vòng (Mặc định)" },
       { value: "2", label: "2 vòng lặp" },
       { value: "3", label: "3 vòng lặp" },
       { value: "5", label: "5 vòng lặp" },
       { value: "10", label: "10 vòng lặp" },
       { value: "custom", label: "Tùy chỉnh khác..." },
-    ],
-    []
-  );
+    ];
+  }, [autoCalculatedRounds, parsedItems.length, selectedUids.length]);
 
   const countryOptions = useMemo<SelectOption<string>[]>(
     () =>
@@ -688,24 +891,21 @@ export default function PageCreatorRunnerPage() {
     []
   );
 
-  const parsedItems = useMemo(
-    () => parsePageLines(pageNamesText, effectiveDelimiter),
-    [pageNamesText, effectiveDelimiter]
-  );
-
-  // Build pages[] with round-robin mapping to selected UIDs
+  // Build pages[] with round-robin mapping to selected UIDs according to effectiveRepeatCount rounds
   const buildPages = (): CreatePageItem[] => {
     if (parsedItems.length === 0 || selectedUids.length === 0) return [];
-    return parsedItems.map((item, idx) => ({
+    const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, effectiveRepeatCount));
+    return parsedItems.slice(0, maxPages).map((item, idx) => ({
       uid: selectedUids[idx % selectedUids.length],
       page_name: item.page_name,
       phone: item.phone,
       email: item.email,
       address: item.address,
+      loop_round: Math.floor(idx / selectedUids.length) + 1,
     }));
   };
 
-  const previewPages = buildPages();
+  const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, effectiveRepeatCount]);
 
   // Handle template download
   const handleDownloadTemplate = () => {
@@ -771,7 +971,7 @@ export default function PageCreatorRunnerPage() {
   const handleTestGeminiKey = async () => {
     const key = geminiApiKey.trim();
     if (!key) {
-      alert("Vui lòng nhập Gemini API Key trước khi kiểm tra!");
+      toast.warning("Vui lòng nhập Gemini API Key trước khi kiểm tra!", "GEMINI API KEY");
       return;
     }
 
@@ -793,19 +993,20 @@ export default function PageCreatorRunnerPage() {
       if (res.ok) {
         setKeyStatus("valid");
         await localApi.saveSetting("gemini_api_key", key);
-        alert("✅ Gemini API Key hợp lệ và đã được lưu vào hệ thống!");
+        toast.success("Gemini API Key hợp lệ và đã được lưu vào hệ thống!", "KẾT NỐI GEMINI");
       } else {
         const errorData = await res.json().catch(() => ({}));
         setKeyStatus("invalid");
-        alert(
-          `❌ Gemini API Key không hợp lệ: ${
+        toast.error(
+          `Gemini API Key không hợp lệ: ${
             errorData?.error?.message || "Kiểm tra lại khóa API của bạn"
-          }`
+          }`,
+          "KẾT NỐI GEMINI"
         );
       }
     } catch (err: any) {
       setKeyStatus("invalid");
-      alert("❌ Lỗi khi kiểm tra kết nối Gemini API: " + (err.message || "Không thể kết nối"));
+      toast.error("Lỗi khi kiểm tra kết nối Gemini API: " + (err.message || "Không thể kết nối"), "LỖI KẾT NỐI GEMINI");
     } finally {
       setCheckingKey(false);
     }
@@ -814,34 +1015,46 @@ export default function PageCreatorRunnerPage() {
   // Start automation task
   const handleStartTask = async () => {
     if (selectedUids.length === 0) {
-      alert("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!");
+      toast.warning("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!", "CHƯA CHỌN TÀI KHOẢN");
       return;
     }
     if (parsedItems.length === 0) {
-      alert("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!");
+      toast.warning("Vui lòng nhập ít nhất 1 dòng thông tin Fanpage cần tạo!", "CHƯA NHẬP DANH SÁCH");
       return;
     }
     const adminUid = targetAdminUid.trim();
     if (!adminUid) {
-      alert("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!");
+      toast.warning("Vui lòng nhập Facebook UID sẽ nhận quyền Admin Full Control!", "THIẾU UID ADMIN");
       return;
     }
 
-    const pages = buildPages();
-    setLaunchedPages(pages);
-    setRunning(true);
-    setViewMode("running");
-    const now = Date.now();
-    setTaskStartTime(now);
+    if (delayOverallError) {
+      toast.error(`Lỗi cấu hình độ trễ: ${delayOverallError}`, "CẤU HÌNH ĐỘ TRỄ");
+      return;
+    }
 
-    // Clear previous logs on new batch launch as requested
+    if (delayWarning) {
+      const confirmed = window.confirm(
+        "⚠️ Cảnh báo an toàn Facebook:\n\nĐộ trễ mỗi lần tạo đang đặt dưới 60 giây. Tốc độ này có thể làm tăng nguy cơ checkpoint tài khoản!\n\nBạn có chắc chắn muốn tiếp tục chạy không?"
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    const pages = buildPages();
+    const now = Date.now();
+
+    // Clear previous logs on new batch launch
     clearAllLogs();
 
     try {
       sessionStorage.removeItem("pageforge_creator_task_list");
+      localStorage.removeItem("pageforge_creator_task_list");
+      localStorage.removeItem("pageforge_creator_last_completed_batch");
+      localStorage.removeItem("pageforge_creator_elapsed_seconds");
+      setRecentCompletedRun(null);
       sessionStorage.setItem("pageforge_creator_start_time", String(now));
-      localStorage.setItem("pageforge_creator_view_mode", "running");
-      localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(pages));
     } catch (e) {}
 
     try {
@@ -851,23 +1064,35 @@ export default function PageCreatorRunnerPage() {
         localApi.saveSetting("gemini_model", geminiModel),
         localApi.saveSetting("target_admin_uid", adminUid),
         localApi.saveSetting("threads", String(maxThreads)),
-        localApi.saveSetting("repeat_count", String(repeatCount)),
+        localApi.saveSetting("repeat_count", String(effectiveRepeatCount)),
         localApi.saveSetting("country_code", countryCode),
-        localApi.saveSetting("delay_min", String(delayMin)),
-        localApi.saveSetting("delay_max", String(delayMax)),
+        localApi.saveSetting("delay_min", String(delayMinNum)),
+        localApi.saveSetting("delay_max", String(delayMaxNum)),
       ]);
 
       await localApi.startPageCreation({
         pages,
         target_admin_uid: adminUid,
         threads: maxThreads,
-        delay_min: delayMin,
-        delay_max: delayMax,
-        repeat_count: repeatCount,
+        delay_min: delayMinNum,
+        delay_max: delayMaxNum,
+        repeat_count: effectiveRepeatCount,
         country_code: countryCode,
       });
+
+      // Switch to running view ONLY after backend has initialized the new task
+      setLaunchedPages(pages);
+      setRunning(true);
+      setTaskStartTime(now);
+      setViewMode("running");
+      try {
+        localStorage.setItem("pageforge_creator_view_mode", "running");
+        localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(pages));
+        localStorage.setItem("pageforge_creator_start_time", String(now));
+        sessionStorage.setItem("pageforge_creator_start_time", String(now));
+      } catch (e) {}
     } catch (e: any) {
-      alert("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"));
+      toast.error("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"), "KHỞI CHẠY THẤT BẠI");
       setRunning(false);
       setViewMode("setup");
       try {
@@ -876,13 +1101,13 @@ export default function PageCreatorRunnerPage() {
     }
   };
 
-  // Stop task
+  // Stop task - Dừng ngay lập tức không hỏi lại
   const handleStopTask = async () => {
+    setRunning(false);
     try {
       await localApi.stopPageCreation();
-      setRunning(false);
     } catch (e: any) {
-      alert("Lỗi dừng tiến trình: " + (e.message || "Engine offline"));
+      toast.error("Lỗi dừng tiến trình: " + (e.message || "Engine offline"), "LỖI DỪNG TIẾN TRÌNH");
     }
   };
 
@@ -907,13 +1132,98 @@ export default function PageCreatorRunnerPage() {
         accounts={accounts}
         maxThreads={maxThreads}
         startTime={taskStartTime}
-        onBackToSetup={() => {
+        onBackToSetup={(isEnded?: boolean) => {
           setViewMode("setup");
           try {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
+            if (isEnded) {
+              setRunning(false);
+              const batchSummary = {
+                pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+                timestamp: Date.now(),
+              };
+              localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+              setRecentCompletedRun(batchSummary);
+            }
           } catch (e) {}
         }}
         onStopAll={handleStopTask}
+        onRetryFailed={async (failedTasks) => {
+          // 1. Tái tạo danh sách dòng trong textarea từ các page lỗi
+          const lines = failedTasks.map((t) => {
+            const parts = [t.page_name];
+            if (t.phone) parts.push(t.phone);
+            else if (t.email || t.address) parts.push("");
+            if (t.email) parts.push(t.email);
+            else if (t.address) parts.push("");
+            if (t.address) parts.push(t.address);
+            return parts.join(" | ");
+          });
+          const rebuiltText = lines.join("\n");
+          setPageNamesText(rebuiltText);
+          try {
+            localStorage.setItem("pageforge_creator_page_names", rebuiltText);
+          } catch (e) {}
+
+          // 2. Nhận diện các UID bị lỗi Checkpoint/Die từ thông báo lỗi của mẻ vừa chạy
+          const failedCheckpointUids = new Set<string>();
+          failedTasks.forEach((t) => {
+            const err = (t.errorMessage || t.step || "").toLowerCase();
+            if (
+              err.includes("checkpoint") ||
+              err.includes("die") ||
+              err.includes("dead") ||
+              err.includes("khóa") ||
+              err.includes("bị dừng") ||
+              err.includes("profile unavailable") ||
+              err.includes("login failed") ||
+              err.includes("đăng nhập lỗi")
+            ) {
+              failedCheckpointUids.add(t.uid);
+            }
+          });
+
+          // 3. Tải lại danh sách tài khoản mới nhất từ Database
+          let latestAccounts = accounts;
+          try {
+            const freshAccs = await localApi.getAccounts();
+            if (Array.isArray(freshAccs) && freshAccs.length > 0) {
+              latestAccounts = freshAccs;
+              setAccounts(freshAccs);
+            }
+          } catch (e) {}
+
+          // 4. Lọc các nick Live: không mang cờ die/checkpoint và không thuộc failedCheckpointUids
+          const healthyAccs = latestAccounts.filter((a) => {
+            const s = String(a.status || "live").toLowerCase();
+            const isMarkedDie = s === "die" || s === "dead" || s === "checkpoint";
+            return !isMarkedDie && !failedCheckpointUids.has(a.uid);
+          });
+
+          // 5. Cập nhật selectedUids: Nếu nick duy nhất bị die, healthyUids = [] -> bỏ tích hoàn toàn!
+          const healthyUids = healthyAccs.map((a) => a.uid);
+          setSelectedUids(healthyUids);
+          try {
+            localStorage.setItem("pageforge_creator_selected_uids", JSON.stringify(healthyUids));
+          } catch (e) {}
+
+          // 6. Chuyển về màn hình setup
+          setViewMode("setup");
+          try {
+            localStorage.setItem("pageforge_creator_view_mode", "setup");
+            sessionStorage.removeItem("pageforge_creator_task_list");
+            sessionStorage.removeItem("pageforge_creator_start_time");
+          } catch (e) {}
+
+          // 7. Thông báo chuẩn Desktop App khi tất cả nick đã bị bỏ chọn
+          if (healthyUids.length === 0) {
+            toast.warning(
+              "Tất cả các tài khoản bị lỗi/die hoặc không còn tài khoản nào đáp ứng để chạy.",
+              "CẢNH BÁO TÀI KHOẢN",
+              5000
+            );
+          }
+        }}
       />
     );
   }
@@ -952,6 +1262,92 @@ export default function PageCreatorRunnerPage() {
           </button>
         </div>
       </div>
+
+      {/* ── Smart Banner: Tiến trình đang chạy ngầm HOẶC Mẻ tạo gần nhất đã hoàn tất ── */}
+      {running ? (
+        <div className="w-full bg-[#0c1829] border border-sky-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg shadow-sky-500/10 animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center shrink-0">
+              <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-bold text-white">
+                  Tiến trình tạo Fanpage đang chạy trong nền
+                </p>
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-sky-400 bg-sky-400/10 border border-sky-400/20 px-2 py-0.5 rounded-full animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+                  Đang chạy ngầm
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                Các luồng tự động đang xử lý tạo Fanpage trong nền. Bạn có thể mở lại giao diện giám sát bất cứ lúc nào để theo dõi trực tiếp hoặc xuất CSV.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowStopConfirm(true)}
+              className="px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-rose-300 border border-rose-500/30 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+              title="Dừng khẩn cấp toàn bộ tiến trình"
+            >
+              <Square className="w-3.5 h-3.5 fill-rose-300" />
+              <span>Dừng tiến trình</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("running")}
+              className="px-3.5 py-1.5 rounded-xl bg-sky-500 text-white font-bold text-xs hover:bg-sky-400 transition flex items-center gap-1.5 shadow-lg shadow-sky-500/25 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Mở lại màn hình giám sát</span>
+            </button>
+          </div>
+        </div>
+      ) : recentCompletedRun ? (
+        <div className="w-full bg-[#101b2b] border border-[#1e3a66] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-sky-400" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-white">
+                Đợt tạo gần nhất ({recentCompletedRun.pagesCount} Page) đã hoàn tất lúc{" "}
+                <span className="text-sky-300 font-mono font-bold">
+                  {formatVietnamTime(new Date(recentCompletedRun.timestamp).toISOString(), false)}
+                </span>
+              </p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                Bạn có thể mở lại bảng kết quả chi tiết để kiểm tra hoặc xuất file CSV.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode("running")}
+              className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Xem lại kết quả & Xuất CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRecentCompletedRun(null);
+                try {
+                  localStorage.removeItem("pageforge_creator_last_completed_batch");
+                } catch (e) {}
+              }}
+              className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/10 transition cursor-pointer"
+              title="Đóng thông báo"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* ── Section 1: Facebook Accounts Selection Table ── */}
       <div className="bg-[#121926]/90 border border-[#1e293b] rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm">
@@ -1215,6 +1611,28 @@ export default function PageCreatorRunnerPage() {
                       uploadedFile ? "h-[190px]" : "h-[258px]"
                     }`}
                   />
+                  {parsedItems.length > 0 && selectedUids.length > 0 && (
+                    <div className="flex items-center justify-between text-[11px] px-1 pt-1.5 text-gray-400">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-sky-400">
+                          Sẽ tạo: {previewPages.length} / {parsedItems.length} page
+                        </span>
+                        <span className="text-gray-500">
+                          ({selectedUids.length} nick × {effectiveRepeatCount} vòng lặp{repeatMode === "auto" ? " • Tự động" : ""})
+                        </span>
+                      </div>
+                      {previewPages.length < parsedItems.length && (
+                        <span className="text-amber-400/90 text-[10px]">
+                          {parsedItems.length - previewPages.length} page còn lại giữ nguyên cho đợt sau
+                        </span>
+                      )}
+                      {previewPages.length === parsedItems.length && repeatMode === "auto" && (
+                        <span className="text-emerald-400 text-[10px] font-semibold flex items-center gap-1">
+                          ✓ Chạy hết 100% {parsedItems.length} page
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Uploaded File Card (below textarea as shown in user screenshot) */}
@@ -1345,10 +1763,94 @@ export default function PageCreatorRunnerPage() {
             </div>
 
             {/* Field 1: Facebook UID nhận quyền Admin */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-gray-200">
-                Facebook UID nhận quyền Admin
-              </label>
+            <div className="space-y-1.5" ref={adminDropdownRef}>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-gray-200">
+                  Facebook UID nhận quyền Admin
+                </label>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAdminDropdown((prev) => !prev);
+                      setAdminSearchTerm("");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#14233D] hover:bg-[#1E3A66] text-[#7BD0FF] hover:text-white border border-[#1E3A66] text-[11px] font-medium transition cursor-pointer"
+                    title="Chọn nhanh từ danh sách tài khoản đã lưu trên máy"
+                  >
+                    <Layers className="w-3 h-3 text-[#7BD0FF]" />
+                    <span>Chọn từ tài khoản máy</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${showAdminDropdown ? "rotate-180" : ""}`} />
+                  </button>
+
+                  {/* Dropdown Popover */}
+                  {showAdminDropdown && (
+                    <div className="absolute right-0 top-full mt-1.5 w-72 max-h-80 bg-[#0d1522] border border-[#223652] rounded-xl shadow-2xl p-2 z-50 flex flex-col gap-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+                      {/* Search in dropdown */}
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <input
+                          type="text"
+                          value={adminSearchTerm}
+                          onChange={(e) => setAdminSearchTerm(e.target.value)}
+                          placeholder="Tìm theo UID hoặc Tên..."
+                          className="w-full bg-[#070b12] border border-[#1c2a3e] rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-sky-500"
+                          autoFocus
+                        />
+                      </div>
+
+                      {/* Accounts List */}
+                      <div className="overflow-y-auto max-h-56 space-y-1 pr-0.5 custom-scrollbar">
+                        {filteredAdminAccounts.length === 0 ? (
+                          <div className="py-4 text-center text-xs text-gray-500">
+                            Không tìm thấy tài khoản nào
+                          </div>
+                        ) : (
+                          filteredAdminAccounts.map((acc) => {
+                            const isSelected = targetAdminUid.trim() === acc.uid;
+                            const isCreatorSelected = selectedUids.includes(acc.uid);
+                            return (
+                              <button
+                                key={acc.uid}
+                                type="button"
+                                onClick={() => {
+                                  setTargetAdminUid(acc.uid);
+                                  setShowAdminDropdown(false);
+                                }}
+                                className={`w-full text-left p-2 rounded-lg flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  isSelected
+                                    ? "bg-sky-500/20 border border-sky-500/40 text-sky-200"
+                                    : "hover:bg-[#162235] text-gray-300"
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs font-semibold text-white truncate">
+                                      {acc.profile_name || "Tài khoản FB"}
+                                    </span>
+                                    {isCreatorSelected && (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                        Nick tạo
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-gray-400 truncate">
+                                    {acc.uid}
+                                  </div>
+                                </div>
+                                {isSelected && (
+                                  <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="relative">
                 <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1364,10 +1866,21 @@ export default function PageCreatorRunnerPage() {
                   className="w-full bg-[#0b111a] border border-[#223147] rounded-xl pl-9 pr-3.5 py-2 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 transition shadow-inner"
                 />
               </div>
-              <p className="text-[11px] text-emerald-400/90 flex items-center gap-1.5 mt-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Nick sẽ tự động nhận quyền Full Control (Owner) ngay sau khi tạo xong.</span>
-              </p>
+
+              {/* Notice when UID matches selected creator account */}
+              {isMatchingSelectedCreator ? (
+                <div className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5 mt-1">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Trùng tài khoản tạo:</strong> Nick này đã là Owner Full Control sau khi tạo trang, hệ thống sẽ tự động bỏ qua bước share admin để tiết kiệm thời gian.
+                  </span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-400/90 flex items-center gap-1.5 mt-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Nick sẽ tự động nhận quyền Full Control (Owner) ngay sau khi tạo xong.</span>
+                </p>
+              )}
             </div>
 
             {/* Row 2: Grid 2 cols - Số luồng chạy & Số vòng lặp */}
@@ -1434,13 +1947,27 @@ export default function PageCreatorRunnerPage() {
                 <div className="flex items-center gap-1.5">
                   <div className="flex-1 min-w-0">
                     <CustomSelect
-                      value={isCustomRepeat ? "custom" : String(repeatCount)}
+                      value={repeatMode === "auto" ? "auto" : isCustomRepeat ? "custom" : String(repeatCount)}
                       onChange={(val) => {
-                        if (val === "custom") {
+                        if (val === "auto") {
+                          setRepeatMode("auto");
+                          setIsCustomRepeat(false);
+                          try {
+                            localStorage.setItem("pageforge_creator_repeat_mode", "auto");
+                          } catch (e) {}
+                        } else if (val === "custom") {
+                          setRepeatMode("custom");
                           setIsCustomRepeat(true);
+                          try {
+                            localStorage.setItem("pageforge_creator_repeat_mode", "custom");
+                          } catch (e) {}
                         } else {
+                          setRepeatMode("preset");
                           setIsCustomRepeat(false);
                           handleUpdateRepeatCount(Number(val));
+                          try {
+                            localStorage.setItem("pageforge_creator_repeat_mode", "preset");
+                          } catch (e) {}
                         }
                       }}
                       options={repeatOptions}
@@ -1465,6 +1992,21 @@ export default function PageCreatorRunnerPage() {
                     </div>
                   )}
                 </div>
+
+                {repeatMode === "auto" && (
+                  <div className="text-[11px] text-sky-400/90 font-medium px-0.5 pt-0.5 animate-in fade-in flex items-center justify-between">
+                    <span>
+                      💡 Tự động: {parsedItems.length > 0 && selectedUids.length > 0
+                        ? `${parsedItems.length} page / ${selectedUids.length} nick = ${autoCalculatedRounds} vòng`
+                        : "Sẽ tính khi có page & nick"}
+                    </span>
+                    {autoCalculatedRounds >= 100 && parsedItems.length > 100 * selectedUids.length && (
+                      <span className="text-amber-400 font-semibold text-[10px]">
+                        (Tối đa 100 vòng)
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1480,32 +2022,66 @@ export default function PageCreatorRunnerPage() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div className="flex items-center justify-between bg-[#0b111a] border border-[#223147] rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition shadow-inner">
+                <div
+                  className={`flex items-center justify-between rounded-xl px-3.5 py-2 transition shadow-inner ${
+                    isDelayMinInvalid || isDelayOrderInvalid
+                      ? "bg-rose-950/20 border border-rose-500/80 focus-within:border-rose-400 focus-within:ring-1 focus-within:ring-rose-500/30"
+                      : "bg-[#0b111a] border border-[#223147] focus-within:border-blue-500"
+                  }`}
+                >
                   <span className="text-xs text-gray-400 font-medium shrink-0 mr-2">Min:</span>
                   <input
                     type="number"
                     min={1}
                     max={600}
-                    value={delayMin || ""}
-                    onChange={(e) => handleUpdateDelayMin(Number(e.target.value))}
-                    className="w-full bg-transparent text-center font-mono text-xs font-bold text-white focus:outline-none"
+                    value={delayMin}
+                    onChange={(e) => handleDelayMinChange(e.target.value)}
+                    onBlur={handleDelayMinBlur}
+                    placeholder="120"
+                    className={`w-full bg-transparent text-center font-mono text-xs font-bold focus:outline-none ${
+                      isDelayMinInvalid || isDelayOrderInvalid ? "text-rose-300" : "text-white"
+                    }`}
                   />
                   <span className="text-xs text-gray-400 font-medium ml-2 shrink-0">giây</span>
                 </div>
 
-                <div className="flex items-center justify-between bg-[#0b111a] border border-[#223147] rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition shadow-inner">
+                <div
+                  className={`flex items-center justify-between rounded-xl px-3.5 py-2 transition shadow-inner ${
+                    isDelayMaxInvalid || isDelayOrderInvalid
+                      ? "bg-rose-950/20 border border-rose-500/80 focus-within:border-rose-400 focus-within:ring-1 focus-within:ring-rose-500/30"
+                      : "bg-[#0b111a] border border-[#223147] focus-within:border-blue-500"
+                  }`}
+                >
                   <span className="text-xs text-gray-400 font-medium shrink-0 mr-2">Max:</span>
                   <input
                     type="number"
                     min={1}
                     max={1200}
-                    value={delayMax || ""}
-                    onChange={(e) => handleUpdateDelayMax(Number(e.target.value))}
-                    className="w-full bg-transparent text-center font-mono text-xs font-bold text-white focus:outline-none"
+                    value={delayMax}
+                    onChange={(e) => handleDelayMaxChange(e.target.value)}
+                    onBlur={handleDelayMaxBlur}
+                    placeholder="240"
+                    className={`w-full bg-transparent text-center font-mono text-xs font-bold focus:outline-none ${
+                      isDelayMaxInvalid || isDelayOrderInvalid ? "text-rose-300" : "text-white"
+                    }`}
                   />
                   <span className="text-xs text-gray-400 font-medium ml-2 shrink-0">giây</span>
                 </div>
               </div>
+
+              {delayOverallError && (
+                <div className="flex items-center gap-1.5 text-[11px] text-rose-400 font-medium px-1 pt-0.5 animate-fadeIn">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                  <span>{delayOverallError}</span>
+                </div>
+              )}
+
+              {!delayOverallError && delayWarning && (
+                <div className="flex items-center gap-1.5 text-[11px] text-amber-400 font-medium px-1 pt-0.5 animate-fadeIn">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                  <span>{delayWarning}</span>
+                </div>
+              )}
             </div>
 
             {/* Row 4: Grid 2 cols - Mã Quốc Gia & Cấu hình Gemini AI */}
@@ -1614,16 +2190,21 @@ export default function PageCreatorRunnerPage() {
           {/* Quick Badges */}
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#14233D] border border-[#1E3A66] text-[#7BD0FF]">
-              {parsedItems.length} Fanpage
+              {previewPages.length} Fanpage lên lịch
             </span>
+            {parsedItems.length > previewPages.length && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#1B2536] border border-[#2B3B52] text-gray-300">
+                {parsedItems.length - previewPages.length} chờ đợt sau
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/70 border border-emerald-800/70 text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              {parsedItems.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
+              {previewPages.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
             </span>
-            {parsedItems.filter((i) => !validatePageItem(i).isValid).length > 0 && (
+            {previewPages.filter((i) => !validatePageItem(i).isValid).length > 0 && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#2C191E] border border-[#63222B] text-[#FF6370]">
                 <AlertCircle className="w-3.5 h-3.5 text-[#FF6370]" />
-                {parsedItems.filter((i) => !validatePageItem(i).isValid).length} Lỗi
+                {previewPages.filter((i) => !validatePageItem(i).isValid).length} Lỗi
               </span>
             )}
           </div>
@@ -1636,6 +2217,9 @@ export default function PageCreatorRunnerPage() {
               <tr className="bg-[#0c121d] border-b border-[#1e293b]">
                 <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-14">
                   STT
+                </th>
+                <th className="py-3.5 px-3 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-24 text-center">
+                  VÒNG
                 </th>
                 <th className="py-3.5 px-4 font-bold text-gray-400 uppercase tracking-wider text-[11px] w-36">
                   UID
@@ -1660,16 +2244,19 @@ export default function PageCreatorRunnerPage() {
             <tbody className="divide-y divide-[#1b2638]/40">
               {parsedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-gray-500 text-xs">
+                  <td colSpan={8} className="py-12 text-center text-gray-500 text-xs">
                     Chưa có dữ liệu Fanpage. Hãy nhập danh sách ở khung bên trên hoặc tải tệp .CSV / .TXT để xem chi tiết tại đây.
                   </td>
                 </tr>
+              ) : selectedUids.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-amber-400/90 text-xs">
+                    Vui lòng chọn ít nhất 1 tài khoản Facebook ở danh sách bên trái để phân bổ lịch tạo theo từng vòng.
+                  </td>
+                </tr>
               ) : (
-                parsedItems.map((item, idx) => {
-                  const assignedUid =
-                    selectedUids.length > 0
-                      ? selectedUids[idx % selectedUids.length]
-                      : accounts[idx % accounts.length]?.uid || targetAdminUid || "-";
+                previewPages.map((item, idx) => {
+                  const assignedUid = item.uid;
 
                   const {
                     isValid,
@@ -1687,6 +2274,13 @@ export default function PageCreatorRunnerPage() {
                       {/* STT */}
                       <td className="py-3.5 px-4 font-mono text-gray-400">
                         {String(idx + 1).padStart(2, "0")}
+                      </td>
+
+                      {/* VÒNG */}
+                      <td className="py-3.5 px-3 text-center">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
+                          Vòng {item.loop_round || 1}
+                        </span>
                       </td>
 
                       {/* UID */}
@@ -1796,7 +2390,7 @@ export default function PageCreatorRunnerPage() {
                 />
               </svg>
               <span className="text-white font-medium whitespace-nowrap">
-                {parsedItems.length} Fanpage
+                {previewPages.length !== parsedItems.length ? `${previewPages.length} / ${parsedItems.length}` : parsedItems.length} Fanpage
               </span>
             </div>
 
@@ -1815,12 +2409,14 @@ export default function PageCreatorRunnerPage() {
               <span className="text-white font-medium whitespace-nowrap">{maxThreads} Luồng</span>
             </div>
 
-            {repeatCount > 1 && (
+            {(effectiveRepeatCount > 1 || repeatMode === "auto") && (
               <>
                 <div className="w-[1.2px] h-[13px] bg-[#8B90A0] shrink-0 opacity-70" />
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#C1C6D6] font-medium whitespace-nowrap">Lặp:</span>
-                  <span className="text-amber-400 font-medium whitespace-nowrap">{repeatCount} vòng</span>
+                  <span className="text-amber-400 font-medium whitespace-nowrap">
+                    {effectiveRepeatCount} vòng {repeatMode === "auto" ? "(Tự động)" : ""}
+                  </span>
                 </div>
               </>
             )}
@@ -1848,8 +2444,8 @@ export default function PageCreatorRunnerPage() {
             {running && (
               <button
                 type="button"
-                onClick={handleStopTask}
-                className="h-[36px] px-4 rounded-[8px] bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs shadow-lg shadow-red-600/20 flex items-center gap-2 transition"
+                onClick={() => setShowStopConfirm(true)}
+                className="h-[36px] px-4 rounded-[8px] bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs shadow-lg shadow-red-600/20 flex items-center gap-2 transition cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-white" />
                 <span>DỪNG TIẾN TRÌNH</span>
@@ -1878,7 +2474,9 @@ export default function PageCreatorRunnerPage() {
                   background: "linear-gradient(90deg, #002E69 0%, #1B8DFD 100%)",
                   boxShadow: "0px 0px 25px rgba(27, 141, 253, 0.45)",
                 }}
-                className="h-[36px] w-[154px] rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98]"
+                className={`h-[36px] w-[154px] rounded-[8px] font-bold text-xs text-white tracking-wider flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.98] ${
+                  delayOverallError ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+                }`}
               >
                 <svg className="w-4 h-4 text-white shrink-0" viewBox="0 0 15 15" fill="none">
                   <path
@@ -1961,6 +2559,21 @@ export default function PageCreatorRunnerPage() {
           </div>
         </div>
       )}
+
+      {/* Confirm Stop Dialog */}
+      <ConfirmDialog
+        isOpen={showStopConfirm}
+        onClose={() => setShowStopConfirm(false)}
+        onConfirm={async () => {
+          setShowStopConfirm(false);
+          await handleStopTask();
+        }}
+        title="Dừng tiến trình tạo Fanpage"
+        description="Bạn có chắc chắn muốn DỪNG KHẨN CẤP toàn bộ các luồng tạo Fanpage đang chạy ngầm không? Các tác vụ chưa hoàn thành sẽ bị hủy bỏ và đóng toàn bộ trình duyệt."
+        confirmText="Dừng ngay"
+        cancelText="Tiếp tục chạy"
+        variant="danger"
+      />
     </div>
   );
 }
