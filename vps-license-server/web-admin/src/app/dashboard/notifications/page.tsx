@@ -4,6 +4,15 @@ import React, { useState, useEffect } from "react";
 import { api, Notification } from "@/lib/api";
 import "./notifications.css";
 
+function formatVietnamDateTime(dateStr?: string | null): string {
+  if (!dateStr) return "—";
+  const s = dateStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(dateStr) ? dateStr : `${dateStr}Z`;
+  const d = new Date(s);
+  const validDate = isNaN(d.getTime()) ? new Date(dateStr) : d;
+  if (isNaN(validDate.getTime())) return dateStr;
+  return validDate.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+}
+
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,7 +80,7 @@ export default function NotificationsPage() {
                 <div className="nl-item-meta">
                   <span className="nl-item-type">{n.type}</span>
                   <span className="nl-item-time">
-                    {new Date(n.created_at).toLocaleString("vi-VN")}
+                    {formatVietnamDateTime(n.created_at)}
                   </span>
                 </div>
                 <p className="nl-item-msg">{n.message}</p>
