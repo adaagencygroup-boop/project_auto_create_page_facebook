@@ -85,6 +85,7 @@ export default function HistoryPage() {
       // 2. Status Filter
       if (statusFilter !== "ALL") {
         if (statusFilter === "SUCCESS" && item.status !== "SUCCESS") return false;
+        if (statusFilter === "PARTIAL" && item.status !== "PARTIAL") return false;
         if (statusFilter === "FAILED" && item.status !== "FAILED") return false;
       }
 
@@ -113,11 +114,12 @@ export default function HistoryPage() {
     });
   }, [history, searchTerm, statusFilter, dateFilter, categoryFilter]);
 
-  // Compute real statistics directly from fetched backend data
+  // Compute real statistics directly from fetched backend data (đếm cả FAILED và PARTIAL vào mục Thất bại / Lỗi)
   const stats: HistoryStats = useMemo(() => {
     const total = history.length;
     const success = history.filter((h) => h.status === "SUCCESS").length;
-    const failed = history.filter((h) => h.status === "FAILED").length;
+    const partial = history.filter((h) => h.status === "PARTIAL").length;
+    const failed = history.filter((h) => h.status === "FAILED" || h.status === "PARTIAL").length;
     const uniqueCreators = new Set(history.map((h) => h.creator_fb_uid).filter(Boolean));
     const creators_count = uniqueCreators.size;
 
@@ -125,6 +127,7 @@ export default function HistoryPage() {
       total,
       success,
       failed,
+      partial,
       creators_count,
     };
   }, [history]);
@@ -207,9 +210,9 @@ export default function HistoryPage() {
         `"${(h.page_category || "").replace(/"/g, '""')}"`,
         `"\t${formatStandardFbUid(h.creator_fb_uid)}"`,
         `"\t${formatStandardFbUid(h.shared_admin_uid)}"`,
-        `"${h.status === "SUCCESS" ? "Thành công (SUCCESS)" : "Thất bại (FAILED)"}"`,
+        `"${h.status === "SUCCESS" ? "Thành công (SUCCESS)" : h.status === "PARTIAL" ? "Bán phần (PARTIAL)" : "Thất bại (FAILED)"}"`,
         `"${(h.page_url || "").replace(/"/g, '""')}"`,
-        `"${(h.status === "FAILED" ? getVietnameseErrorMessage(h.log_detail) : (h.log_detail || "Hoàn tất tạo trang")).replace(/"/g, '""')}"`,
+        `"${(h.status === "FAILED" || h.status === "PARTIAL" ? getVietnameseErrorMessage(h.log_detail) : (h.log_detail || "Hoàn tất tạo trang")).replace(/"/g, '""')}"`,
         `"${h.created_at ? new Date(h.created_at).toLocaleString("vi-VN") : ""}"`,
       ]);
 

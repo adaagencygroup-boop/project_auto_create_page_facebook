@@ -65,6 +65,15 @@ export function getVietnameseErrorMessage(logDetail?: string | null): string {
   if (!logDetail) return "Lỗi: Không thể hoàn tất tạo Fanpage";
   const lower = logDetail.toLowerCase();
 
+  if (lower.includes("share admin") || lower.includes("quản trị viên") || lower.includes("phân quyền")) {
+    return "Tạo trang thành công nhưng lỗi phân quyền Quản trị viên (Share Admin)";
+  }
+  if (lower.includes("post") || lower.includes("bài viết") || lower.includes("welcome")) {
+    return "Tạo trang thành công nhưng chưa đăng được bài viết mở màn (Welcome Post)";
+  }
+  if (lower.includes("avatar") || lower.includes("cover") || lower.includes("ảnh bìa")) {
+    return "Tạo trang thành công nhưng lỗi tải ảnh đại diện / ảnh bìa";
+  }
   if (lower.includes("none of") && lower.includes("locators matched")) {
     return "Không tìm thấy nút tạo trang (Giao diện FB thay đổi hoặc mạng chậm)";
   }
@@ -165,6 +174,9 @@ export default function HistoryTable({
   const renderCategoryIcon = (category?: string | null, status?: string) => {
     if (status === "FAILED") {
       return <Laptop className="w-[16px] h-[16px] text-[#FFB4AB]" />;
+    }
+    if (status === "PARTIAL") {
+      return <Flag className="w-[16px] h-[16px] text-[#F59E0B]" />;
     }
     const catLower = (category || "").toLowerCase();
     if (catLower.includes("cà phê") || catLower.includes("coffee") || catLower.includes("cafe")) {
@@ -280,6 +292,7 @@ export default function HistoryTable({
               {currentItems.length > 0 ? (
                 currentItems.map((item) => {
                   const isSuccess = item.status === "SUCCESS";
+                  const isPartial = item.status === "PARTIAL";
                   const { date, time } = formatDateTime(item.created_at);
 
                   return (
@@ -301,6 +314,13 @@ export default function HistoryTable({
                               <span className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] truncate max-w-[220px]">
                                 {item.page_url ||
                                   `fb.com/${item.page_name.toLowerCase().replace(/\s+/g, ".")}`}
+                              </span>
+                            ) : isPartial ? (
+                              <span
+                                className="font-medium text-[12px] leading-[16px] text-[#F59E0B] truncate max-w-[240px]"
+                                title={item.log_detail || "Tạo trang thành công nhưng lỗi phân quyền / tạo bài viết"}
+                              >
+                                {item.page_url || getVietnameseErrorMessage(item.log_detail)}
                               </span>
                             ) : (
                               <span
@@ -392,6 +412,11 @@ export default function HistoryTable({
                             <span className="w-[6px] h-[6px] rounded-full bg-[#4EDEA3] shadow-[0px_0px_8px_rgba(78,222,163,0.9)]" />
                             SUCCESS
                           </span>
+                        ) : isPartial ? (
+                          <span className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#F59E0B]/15 text-[#F59E0B] font-semibold text-[12px] tracking-[0.3px]">
+                            <span className="w-[6px] h-[6px] rounded-full bg-[#F59E0B] shadow-[0px_0px_8px_rgba(245,158,11,0.9)]" />
+                            PARTIAL
+                          </span>
                         ) : (
                           <span className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#FFB4AB]/15 text-[#FFB4AB] font-semibold text-[12px] tracking-[0.3px]">
                             <span className="w-[6px] h-[6px] rounded-full bg-[#FFB4AB] shadow-[0px_0px_8px_rgba(255,180,171,0.9)]" />
@@ -430,6 +455,34 @@ export default function HistoryTable({
                               <ExternalLink className="w-[12px] h-[12px]" />
                               <span>Xem</span>
                             </button>
+                          ) : isPartial ? (
+                            <div className="flex flex-row items-center gap-1.5">
+                              {item.page_url && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const url = item.page_url?.startsWith("http")
+                                      ? item.page_url
+                                      : `https://${item.page_url || "facebook.com"}`;
+                                    window.open(url, "_blank");
+                                  }}
+                                  className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#DDE2F3] hover:text-white transition-colors text-[11px] font-semibold cursor-pointer border border-white/5"
+                                  title="Mở Fanpage trên Facebook"
+                                >
+                                  <ExternalLink className="w-[12px] h-[12px]" />
+                                  <span>Xem</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedErrorItem(item)}
+                                className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 text-[#F59E0B] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
+                                title="Xem chi tiết cảnh báo bán phần (PARTIAL)"
+                              >
+                                <AlertTriangle className="w-[12px] h-[12px]" />
+                                <span>Chi tiết</span>
+                              </button>
+                            </div>
                           ) : (
                             <button
                               type="button"
@@ -438,7 +491,7 @@ export default function HistoryTable({
                               title="Xem chi tiết nguyên nhân lỗi"
                             >
                               <AlertTriangle className="w-[12px] h-[12px]" />
-                              <span>Xem</span>
+                              <span>Chi tiết</span>
                             </button>
                           )}
                         </div>
