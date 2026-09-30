@@ -10,45 +10,11 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { NotificationItem } from "@/types/notification";
+import { formatNotificationRelativeTime } from "@/lib/date-utils";
 
 interface NotificationCardProps {
   notification: NotificationItem;
   onToggleRead: (id: number) => void;
-}
-
-function formatNotificationTime(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr;
-
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / (1000 * 60));
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-
-    if (diffMins < 1) return "Vừa xong";
-    if (diffMins < 60) return `${diffMins} phút trước`;
-    if (diffHours < 24 && date.getDate() === now.getDate()) {
-      return `${diffHours} giờ trước`;
-    }
-
-    // Check if yesterday
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    if (date.toDateString() === yesterday.toDateString()) {
-      const hours = String(date.getHours()).padStart(2, "0");
-      const mins = String(date.getMinutes()).padStart(2, "0");
-      return `Hôm qua, ${hours}:${mins}`;
-    }
-
-    // Standard date format DD/MM/YYYY
-    const d = String(date.getDate()).padStart(2, "0");
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const y = date.getFullYear();
-    return `${d}/${m}/${y}`;
-  } catch {
-    return dateStr;
-  }
 }
 
 export default function NotificationCard({
@@ -131,7 +97,7 @@ export default function NotificationCard({
   };
 
   const { iconBox, defaultTag, defaultTitle } = getDisplayConfig();
-  const timeFormatted = formatNotificationTime(created_at);
+  const timeFormatted = formatNotificationRelativeTime(created_at);
 
   return (
     <article

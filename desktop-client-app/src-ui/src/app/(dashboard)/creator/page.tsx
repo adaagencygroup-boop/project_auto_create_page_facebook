@@ -34,7 +34,7 @@ import CustomSelect, { SelectOption } from "@/components/common/CustomSelect";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
-import { formatVietnamTime } from "@/lib/date-utils";
+import { formatVietnamTime, formatNotificationRelativeTime } from "@/lib/date-utils";
 
 const COUNTRY_LIST = [
   {
@@ -398,6 +398,17 @@ export default function PageCreatorRunnerPage() {
     }
     return null;
   });
+
+  // Periodic ticker to smoothly update relative completion time
+  const [, setCompletionTicker] = useState<number>(0);
+  useEffect(() => {
+    if (!recentCompletedRun) return;
+    const interval = setInterval(() => {
+      setCompletionTicker((prev) => prev + 1);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [recentCompletedRun]);
+
   const [taskStartTime, setTaskStartTime] = useState<number>(0);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
@@ -655,14 +666,25 @@ export default function PageCreatorRunnerPage() {
         const taskStatus = await localApi.getTaskStatus();
         if (taskStatus && taskStatus.running === false) {
           setRunning(false);
-          const batchSummary = {
-            pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
-            timestamp: Date.now(),
-          };
-          try {
-            localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
-          } catch (e) {}
-          setRecentCompletedRun(batchSummary);
+          setRecentCompletedRun((prev) => {
+            if (prev && prev.timestamp) return prev;
+            let existingTimestamp = Date.now();
+            try {
+              const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+              if (saved) {
+                const parsed = JSON.parse(saved);
+                if (parsed?.timestamp) existingTimestamp = parsed.timestamp;
+              }
+            } catch (e) {}
+            const batchSummary = {
+              pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+              timestamp: existingTimestamp,
+            };
+            try {
+              localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+            } catch (e) {}
+            return batchSummary;
+          });
         }
       } catch (e) {
         // Bỏ qua lỗi tạm thời khi ngắt kết nối mạng
@@ -1138,12 +1160,25 @@ export default function PageCreatorRunnerPage() {
             localStorage.setItem("pageforge_creator_view_mode", "setup");
             if (isEnded) {
               setRunning(false);
-              const batchSummary = {
-                pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
-                timestamp: Date.now(),
-              };
-              localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
-              setRecentCompletedRun(batchSummary);
+              setRecentCompletedRun((prev) => {
+                if (prev && prev.timestamp) return prev;
+                let existingTimestamp = Date.now();
+                try {
+                  const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+                  if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed?.timestamp) existingTimestamp = parsed.timestamp;
+                  }
+                } catch (e) {}
+                const batchSummary = {
+                  pagesCount: launchedPages.length > 0 ? launchedPages.length : buildPages().length,
+                  timestamp: existingTimestamp,
+                };
+                try {
+                  localStorage.setItem("pageforge_creator_last_completed_batch", JSON.stringify(batchSummary));
+                } catch (e) {}
+                return batchSummary;
+              });
             }
           } catch (e) {}
         }}
@@ -1313,9 +1348,12 @@ export default function PageCreatorRunnerPage() {
             </div>
             <div>
               <p className="text-xs font-semibold text-white">
-                Đợt tạo gần nhất ({recentCompletedRun.pagesCount} Page) đã hoàn tất lúc{" "}
-                <span className="text-sky-300 font-mono font-bold">
-                  {formatVietnamTime(new Date(recentCompletedRun.timestamp).toISOString(), false)}
+                Đợt tạo gần nhất ({recentCompletedRun.pagesCount} Page) đã hoàn tất •{" "}
+                <span
+                  className="text-sky-300 font-semibold"
+                  title={`Hoàn tất lúc ${formatVietnamTime(new Date(recentCompletedRun.timestamp).toISOString(), true)}`}
+                >
+                  {formatNotificationRelativeTime(new Date(recentCompletedRun.timestamp).toISOString())}
                 </span>
               </p>
               <p className="text-[11px] text-gray-400 mt-0.5">
