@@ -1316,7 +1316,6 @@ export default function CreatorRunningView({
               type="button"
               onClick={handleExportCSV}
               className="h-[34px] px-3 rounded-[10px] text-[12px] font-semibold bg-[#112a1f] border border-[#1b5e3d] hover:bg-[#183d2c] text-emerald-300 transition flex items-center gap-1.5 cursor-pointer font-inter"
-              title="Tải xuống bảng tính CSV chuẩn UTF-8 (mở trực tiếp bằng Microsoft Excel không lỗi phông)"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Tải file CSV</span>
