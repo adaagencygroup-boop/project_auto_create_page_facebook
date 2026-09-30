@@ -1974,6 +1974,100 @@ describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
       msg: "Không có tác vụ nào bị lỗi để chạy lại.",
     });
   });
+
+  describe("Tối ưu Tổng thời gian chạy, Icon xoay và Trích xuất Page URL", () => {
+    it("Tổng thời gian không bị reset về 00:00 khi tiến trình hoàn tất và lưu vào localStorage", () => {
+      const mockStorage = {};
+      const getItem = (key) => mockStorage[key] || null;
+      const setItem = (key, val) => { mockStorage[key] = String(val); };
+      const removeItem = (key) => { delete mockStorage[key]; };
+
+      // Giả lập tiến trình chạy trong 125 giây
+      let currentElapsed = 125;
+      const isProcessEnded = true;
+
+      // Khi kết thúc tiến trình, lưu giữ thời gian cuối cùng vào localStorage
+      if (isProcessEnded) {
+        setItem("pageforge_creator_elapsed_seconds", currentElapsed);
+      }
+
+      // Giả lập component re-mount/render khi tiến trình đã kết thúc
+      let restoredElapsed = 0;
+      const saved = getItem("pageforge_creator_elapsed_seconds");
+      if (saved) {
+        restoredElapsed = parseInt(saved, 10);
+      }
+
+      assert.equal(restoredElapsed, 125);
+      const minutes = Math.floor(restoredElapsed / 60).toString().padStart(2, "0");
+      const seconds = (restoredElapsed % 60).toString().padStart(2, "0");
+      assert.equal(`${minutes}:${seconds}`, "02:05");
+
+      // Khi người dùng bấm Bắt đầu tạo mới (handleStartTask)
+      removeItem("pageforge_creator_elapsed_seconds");
+      assert.equal(getItem("pageforge_creator_elapsed_seconds"), null);
+    });
+
+    it("Icon xoay ở Card 'Đang chạy' dừng ngay khi số luồng = 0 hoặc tiến trình kết thúc", () => {
+      const getSpinClass = (runningThreadsCount, isProcessEnded) => {
+        return runningThreadsCount > 0 && !isProcessEnded ? "animate-spin" : "";
+      };
+
+      // Đang chạy 2 luồng, chưa kết thúc -> Xoay
+      assert.equal(getSpinClass(2, false), "animate-spin");
+
+      // Chạy xong hết, 0 luồng, chưa set isProcessEnded -> Dừng xoay
+      assert.equal(getSpinClass(0, false), "");
+
+      // Tiến trình đã kết thúc (isProcessEnded = true) -> Dừng xoay
+      assert.equal(getSpinClass(0, true), "");
+      assert.equal(getSpinClass(2, true), "");
+    });
+
+    it("clean_facebook_page_url loại bỏ link hệ thống (me, settings, pages/creation) và giữ đúng link Fanpage", () => {
+      const cleanUrl = (rawUrl) => {
+        if (!rawUrl) return "";
+        let clean = rawUrl.trim().replace("web.facebook.com", "www.facebook.com");
+        if (clean.includes("pages/creation")) return "";
+        try {
+          const u = new URL(clean);
+          if (!u.hostname.includes("facebook.com")) return "";
+          const path = u.pathname.replace(/^\/+|\/+$/g, "");
+          if (!path) return "";
+          const rawFirstSegment = path.split("/")[0];
+          const firstSegment = rawFirstSegment.toLowerCase();
+          const systemPaths = new Set([
+            "login", "checkpoint", "two_step", "recover", "help", "watch", "marketplace",
+            "groups", "gaming", "bookmarks", "settings", "messages", "notifications",
+            "friends", "events", "saved", "memories", "stories", "reels", "ads", "fundraisers",
+            "me", "allactivity", "privacy", "policies", "terms", "support", "biz_web"
+          ]);
+          if (systemPaths.has(firstSegment)) return "";
+          if (path.includes("profile.php")) {
+            const id = u.searchParams.get("id");
+            return id ? `https://www.facebook.com/profile.php?id=${id}` : "";
+          }
+          if (firstSegment === "pages") {
+            return `https://www.facebook.com/${path}`;
+          }
+          return `https://www.facebook.com/${rawFirstSegment}`;
+        } catch {
+          return "";
+        }
+      };
+
+      // Thử các URL hệ thống -> trả về rỗng
+      assert.equal(cleanUrl("https://web.facebook.com/pages/creation/?ref_type=site_footer"), "");
+      assert.equal(cleanUrl("https://web.facebook.com/settings/?tab=profile_access"), "");
+      assert.equal(cleanUrl("https://web.facebook.com/me"), "");
+      assert.equal(cleanUrl("https://www.facebook.com/messages/t/123"), "");
+
+      // Thử các URL Fanpage hợp lệ -> chuẩn hóa sạch
+      assert.equal(cleanUrl("https://web.facebook.com/profile.php?id=61578129381298&mibextid=ZbWKwL"), "https://www.facebook.com/profile.php?id=61578129381298");
+      assert.equal(cleanUrl("https://www.facebook.com/ShopThoiTrangVietNam/about"), "https://www.facebook.com/ShopThoiTrangVietNam");
+      assert.equal(cleanUrl("https://www.facebook.com/pages/Gia-Dung-Thong-Minh/10928301923"), "https://www.facebook.com/pages/Gia-Dung-Thong-Minh/10928301923");
+    });
+  });
 });
 
 

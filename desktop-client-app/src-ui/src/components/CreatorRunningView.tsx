@@ -90,7 +90,24 @@ export default function CreatorRunningView({
   const [autoScroll, setAutoScroll] = useState(true);
 
   // States for Product-grade optimizations: Timer, Filters, Search, Export, Modals, Audio
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_elapsed_seconds");
+        if (saved !== null && !isNaN(Number(saved)) && Number(saved) > 0) return Number(saved);
+        const savedStart =
+          Number(localStorage.getItem("pageforge_creator_start_time")) ||
+          Number(sessionStorage.getItem("pageforge_creator_start_time"));
+        if (savedStart && savedStart > 0) {
+          return Math.max(0, Math.floor((Date.now() - savedStart) / 1000));
+        }
+      } catch {}
+    }
+    if (startTime && startTime > 0) {
+      return Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+    }
+    return 0;
+  });
   const [selectedErrorTask, setSelectedErrorTask] = useState<RunningTaskItem | null>(null);
   const [tableFilter, setTableFilter] = useState<"all" | "running" | "completed" | "failed" | "pending">("all");
   const [tableSearch, setTableSearch] = useState("");
@@ -649,10 +666,26 @@ export default function CreatorRunningView({
 
   // ── 1. Live Timer & Estimated Time Remaining (ETR) ──
   useEffect(() => {
-    if (isProcessEnded) return;
+    if (isProcessEnded) {
+      if (mountTimeRef.current) {
+        setElapsedSeconds((prev) => {
+          const computed = prev > 0 ? prev : Math.max(0, Math.floor((Date.now() - mountTimeRef.current) / 1000));
+          try {
+            localStorage.setItem("pageforge_creator_elapsed_seconds", String(computed));
+          } catch (e) {}
+          return computed;
+        });
+      }
+      return;
+    }
+
     const timer = setInterval(() => {
       if (mountTimeRef.current) {
-        setElapsedSeconds(Math.max(0, Math.floor((Date.now() - mountTimeRef.current) / 1000)));
+        const sec = Math.max(0, Math.floor((Date.now() - mountTimeRef.current) / 1000));
+        setElapsedSeconds(sec);
+        try {
+          localStorage.setItem("pageforge_creator_elapsed_seconds", String(sec));
+        } catch (e) {}
       }
     }, 1000);
     return () => clearInterval(timer);
@@ -1176,7 +1209,11 @@ export default function CreatorRunningView({
                   Đang chạy
                 </span>
                 <div className="w-6 h-6 rounded-full bg-sky-500/10 flex items-center justify-center">
-                  <RotateCw className="w-3.5 h-3.5 text-sky-400 animate-spin" />
+                  <RotateCw
+                    className={`w-3.5 h-3.5 text-sky-400 ${
+                      runningThreadsCount > 0 && !isProcessEnded ? "animate-spin" : ""
+                    }`}
+                  />
                 </div>
               </div>
               <div className="mt-2.5 flex items-baseline gap-1">

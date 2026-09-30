@@ -880,6 +880,22 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         if not final_url_so_far and admin_result.get("page_url"):
             final_url_so_far = clean_facebook_page_url(admin_result["page_url"])
 
+        if not final_url_so_far and driver:
+            try:
+                from selenium.webdriver.common.by import By
+                for meta_xp in ['//meta[@property="og:url"]', '//link[@rel="canonical"]', '//a[contains(@href, "/profile.php?id=")]']:
+                    elems = driver.find_elements(By.XPATH, meta_xp)
+                    for el in elems:
+                        val = el.get_attribute("content") or el.get_attribute("href") or ""
+                        c = clean_facebook_page_url(val)
+                        if c:
+                            final_url_so_far = c
+                            break
+                    if final_url_so_far:
+                        break
+            except Exception:
+                pass
+
         # ── Lưu kết quả vào DB ──
         PageRepo.create(db, {
             "creator_fb_uid": uid,

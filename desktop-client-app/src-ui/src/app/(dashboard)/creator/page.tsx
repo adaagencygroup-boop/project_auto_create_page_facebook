@@ -1018,6 +1018,7 @@ export default function PageCreatorRunnerPage() {
       sessionStorage.removeItem("pageforge_creator_task_list");
       localStorage.removeItem("pageforge_creator_task_list");
       localStorage.removeItem("pageforge_creator_last_completed_batch");
+      localStorage.removeItem("pageforge_creator_elapsed_seconds");
       setRecentCompletedRun(null);
       sessionStorage.setItem("pageforge_creator_start_time", String(now));
     } catch (e) {}

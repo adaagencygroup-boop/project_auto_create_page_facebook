@@ -365,11 +365,13 @@ def clean_facebook_page_url(url: str) -> str:
     if not path:
         return ""
 
-    first_segment = path.split("/")[0].lower()
+    raw_first_segment = path.split("/")[0]
+    first_segment = raw_first_segment.lower()
     system_paths = {
         "login", "checkpoint", "two_step", "recover", "help", "watch", "marketplace",
         "groups", "gaming", "bookmarks", "settings", "messages", "notifications",
-        "friends", "events", "saved", "memories", "stories", "reels", "ads", "fundraisers"
+        "friends", "events", "saved", "memories", "stories", "reels", "ads", "fundraisers",
+        "me", "allactivity", "privacy", "policies", "terms", "support", "biz_web"
     }
     if first_segment in system_paths:
         return ""
@@ -382,7 +384,10 @@ def clean_facebook_page_url(url: str) -> str:
             return f"https://{netloc}/profile.php?id={page_id}"
         return ""
 
-    return f"https://{netloc}/{path}"
+    if first_segment == "pages":
+        return f"https://{netloc}/{path}"
+
+    return f"https://{netloc}/{raw_first_segment}"
 
 
 def finalize_page(driver: webdriver.Chrome) -> str:
@@ -473,9 +478,13 @@ def finalize_page(driver: webdriver.Chrome) -> str:
                 try:
                     logger.info("On root Facebook feed after creation. Resolving /me for Page profile URL...")
                     driver.get("https://web.facebook.com/me")
-                    human_sleep(3.0, 5.0)
-                    cur_me = (driver.current_url or "").strip()
-                    cleaned = clean_facebook_page_url(cur_me)
+                    for _ in range(5):
+                        human_sleep(1.0, 1.5)
+                        cur_me = (driver.current_url or "").strip()
+                        c = clean_facebook_page_url(cur_me)
+                        if c:
+                            cleaned = c
+                            break
                 except Exception as me_err:
                     logger.warning(f"Failed to navigate /me: {me_err}")
 
@@ -500,7 +509,28 @@ def finalize_page(driver: webdriver.Chrome) -> str:
         except Exception:
             pass
 
-        # Bước 8: Nếu vẫn chưa có URL, thử lấy từ avatar link trong DOM
+        # Bước 8: Kiểm tra lại driver.current_url sau khi đóng tour
+        if not cleaned:
+            try:
+                cur_after_tour = (driver.current_url or "").strip()
+                cleaned = clean_facebook_page_url(cur_after_tour)
+            except Exception:
+                pass
+
+        # Bước 9: Thử lấy từ thẻ meta og:url hoặc link canonical trong DOM
+        if not cleaned:
+            try:
+                meta_elems = driver.find_elements(By.XPATH, '//meta[@property="og:url"] | //link[@rel="canonical"]')
+                for el in meta_elems:
+                    href = el.get_attribute("content") or el.get_attribute("href") or ""
+                    c = clean_facebook_page_url(href)
+                    if c:
+                        cleaned = c
+                        break
+            except Exception:
+                pass
+
+        # Bước 10: Nếu vẫn chưa có URL, thử lấy từ avatar link hoặc link profile trong DOM
         if not cleaned:
             try:
                 page_links = driver.find_elements(By.XPATH, '//a[contains(@href, "/profile.php?id=") or contains(@href, "facebook.com/")]')
