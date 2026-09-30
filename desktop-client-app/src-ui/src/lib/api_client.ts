@@ -315,6 +315,8 @@ export const localApi = {
     repeat_count?: number;
     threads?: number;
     start_time?: number;
+    batch_id?: string;
+    finished_time?: number;
   }> =>
     fetch(`${LOCAL_ENGINE_BASE}/tasks/status`)
       .then(async (r) => {

@@ -82,6 +82,7 @@ class CreatePageRequest(BaseModel):
     delay_max: int = 240
     repeat_count: int = 1
     country_code: str = "+84"
+    batch_id: Optional[str] = None
 
 
 class SettingItem(BaseModel):
@@ -782,6 +783,13 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             AccountRepo.update_login_status(db, uid, "logged_in")
             broadcast("success", f"✅ [{uid}] Đã tự động phục hồi phiên đăng nhập thành công!", uid=uid)
 
+        # ── Đảm bảo trình duyệt luôn ở tài khoản cá nhân gốc trước khi tạo Page (tránh kẹt profile Fanpage vòng trước) ──
+        try:
+            from app.automation.login_flow import ensure_personal_profile
+            ensure_personal_profile(driver, uid)
+        except Exception as pe:
+            logger.debug(f"[{uid}] ensure_personal_profile note: {pe}")
+
         page_result = run_page_creation(
             driver=driver,
             page_name=page_name,
@@ -874,9 +882,6 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             creator_uid=uid,
         )
 
-        status = "SUCCESS" if admin_result["success"] else "PARTIAL"
-        log = None if admin_result["success"] else admin_result["error"]
-
         if not final_url_so_far and admin_result.get("page_url"):
             final_url_so_far = clean_facebook_page_url(admin_result["page_url"])
 
@@ -896,6 +901,17 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             except Exception:
                 pass
 
+        # ── Phân loại trạng thái chuẩn xác ──
+        if not final_url_so_far:
+            status = "FAILED"
+            log = "Không lấy được liên kết Fanpage sau khi tạo"
+        elif not admin_result.get("success", False):
+            status = "FAILED"
+            log = f"Tạo trang thành công nhưng cấp quyền Admin thất bại: {admin_result.get('error', 'Lỗi không xác định')}"
+        else:
+            status = "SUCCESS"
+            log = None
+
         # ── Lưu kết quả vào DB ──
         PageRepo.create(db, {
             "creator_fb_uid": uid,
@@ -908,8 +924,12 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         })
 
         url_msg = f" ({final_url_so_far})" if final_url_so_far else ""
-        broadcast("success", f"🎉 [{uid}] Hoàn tất! Page '{page_name}'{url_msg} - Status: {status}", uid=uid, extra={"action": "completed", "page_name": page_name, "page_url": final_url_so_far, "percent": 100})
-        return {"success": True, "page_url": final_url_so_far, "status": status}
+        if status == "SUCCESS":
+            broadcast("success", f"🎉 [{uid}] Hoàn tất! Page '{page_name}'{url_msg} - Status: {status}", uid=uid, extra={"action": "completed", "page_name": page_name, "page_url": final_url_so_far, "percent": 100})
+            return {"success": True, "page_url": final_url_so_far, "status": status}
+        else:
+            broadcast("error", f"❌ [{uid}] {log}{url_msg}", uid=uid, extra={"action": "failed", "page_name": page_name, "page_url": final_url_so_far, "percent": 100, "error": log})
+            return {"success": False, "page_url": final_url_so_far, "status": status, "reason": log}
 
     except Exception as e:
         if stop_task_requested:
@@ -967,6 +987,8 @@ current_task_status = {
     "target_admin_uid": "",
     "pages": [],
     "start_time": 0,
+    "batch_id": "",
+    "finished_time": 0,
 }
 
 
@@ -1009,13 +1031,17 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
 
     req.threads = max(1, min(10, req.threads))
     total_pages_per_run = len(req.pages)
+    now_ts = int(time.time() * 1000)
+    batch_id = req.batch_id or f"batch_{now_ts}"
     current_task_status["running"] = True
     current_task_status["total_pages"] = total_pages_per_run
     current_task_status["repeat_count"] = req.repeat_count
     current_task_status["threads"] = req.threads
     current_task_status["target_admin_uid"] = req.target_admin_uid
     current_task_status["pages"] = [p.dict() for p in req.pages]
-    current_task_status["start_time"] = int(time.time() * 1000)
+    current_task_status["start_time"] = now_ts
+    current_task_status["batch_id"] = batch_id
+    current_task_status["finished_time"] = 0
 
     broadcast("info", f"🚀 Bắt đầu tạo {total_pages_per_run} Page ({req.repeat_count} vòng lặp, {req.threads} luồng, Delay random: {req.delay_min}-{req.delay_max}s)...")
 
@@ -1143,10 +1169,56 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
         except asyncio.CancelledError:
             logger.info("Main create pages task was cancelled.")
         finally:
-            if stop_task_requested:
-                broadcast("warning", "🛑 TẤT CẢ TÁC VỤ TẠO PAGE ĐÃ ĐƯỢC DỪNG HOÀN TOÀN.")
+            # Dọn sạch và thông báo hủy cho toàn bộ các page còn tồn đọng trong hàng đợi chưa kịp chạy
+            remaining_unprocessed_pages = []
+            for rnd_key, pages_list in pages_by_round.items():
+                while pages_list:
+                    remaining_unprocessed_pages.append(pages_list.pop(0))
+
+            for rem_page in remaining_unprocessed_pages:
+                rem_name = getattr(rem_page, 'page_name', '') or (rem_page.get('page_name') if isinstance(rem_page, dict) else '')
+                rem_uid = getattr(rem_page, 'uid', '') or (rem_page.get('uid') if isinstance(rem_page, dict) else '')
+                reason = "Bị hủy do người dùng dừng khẩn cấp" if stop_task_requested else "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước"
+                broadcast(
+                    "warning",
+                    f"⚠️ Page '{rem_name}' {reason}.",
+                    uid=rem_uid,
+                    extra={
+                        "action": "failed",
+                        "page_name": rem_name,
+                        "uid": rem_uid,
+                        "error": reason,
+                        "percent": 100,
+                    }
+                )
+
+            now_finished = int(time.time() * 1000)
+            current_task_status["finished_time"] = now_finished
+            is_stopped_run = bool(stop_task_requested)
+            if is_stopped_run:
+                broadcast(
+                    "warning",
+                    "🛑 TẤT CẢ TÁC VỤ TẠO PAGE ĐÃ ĐƯỢC DỪNG HOÀN TOÀN.",
+                    extra={
+                        "action": "all_finished",
+                        "running": False,
+                        "stopped": True,
+                        "batch_id": batch_id,
+                        "finished_time": now_finished,
+                    }
+                )
             else:
-                broadcast("success", "🏁 Hoàn tất tất cả tác vụ tạo Page!")
+                broadcast(
+                    "success",
+                    "🏁 Hoàn tất tất cả tác vụ tạo Page!",
+                    extra={
+                        "action": "all_finished",
+                        "running": False,
+                        "stopped": False,
+                        "batch_id": batch_id,
+                        "finished_time": now_finished,
+                    }
+                )
             current_task_status["running"] = False
             close_scoped_active_drivers(scope="creator")
             # Reset cờ dừng sau khi dọn dẹp để không lưu vết

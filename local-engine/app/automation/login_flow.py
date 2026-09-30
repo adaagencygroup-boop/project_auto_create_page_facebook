@@ -50,6 +50,62 @@ def _check_logged_in(driver: webdriver.Chrome) -> bool:
         return False
 
 
+def ensure_personal_profile(driver: webdriver.Chrome, uid: str = "") -> bool:
+    """
+    Đảm bảo phiên Facebook đang ở đúng Trang cá nhân gốc của UID,
+    không bị kẹt trong Profile của Fanpage vừa tạo (New Pages Experience / i_user).
+    """
+    try:
+        # 1. Kiểm tra cookie i_user (Facebook gán i_user khi switch sang Page)
+        i_user_cookie = driver.get_cookie("i_user")
+        c_user_cookie = driver.get_cookie("c_user")
+
+        need_reset = False
+        if isinstance(i_user_cookie, dict) and i_user_cookie.get("value"):
+            c_val = c_user_cookie.get("value") if isinstance(c_user_cookie, dict) else ""
+            i_val = i_user_cookie.get("value", "")
+            if not c_val or i_val != c_val:
+                logger.info(f"[{uid}] Phát hiện phiên đang ở Fanpage (i_user={i_val}, c_user={c_val}). Đang xóa cookie i_user để về Profile cá nhân...")
+                need_reset = True
+            else:
+                need_reset = True
+
+        if need_reset:
+            try:
+                driver.delete_cookie("i_user")
+            except Exception as del_err:
+                logger.debug(f"[{uid}] Cookie delete error: {del_err}")
+
+            driver.get(FB_HOME)
+            human_sleep(2.0, 3.5)
+
+        # 2. Xử lý nút switch profile trên UI nếu Facebook còn lưu context trên giao diện
+        switch_locators = [
+            '//div[@role="button" and (contains(., "Chuyển sang") or contains(., "Switch to") or contains(., "Chuyển về") or contains(., "Chuyển ngay") or contains(., "Switch now"))]',
+            '//div[contains(@aria-label, "Chuyển sang") or contains(@aria-label, "Switch to")]',
+            '//span[contains(text(), "Chuyển sang") or contains(text(), "Switch to")]/ancestor::div[@role="button"]',
+        ]
+        for loc in switch_locators:
+            try:
+                btns = driver.find_elements(By.XPATH, loc)
+                for b in btns:
+                    if b.is_displayed():
+                        logger.info(f"[{uid}] Tìm thấy nút chuyển về profile cá nhân ({loc}). Đang click...")
+                        try:
+                            b.click()
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", b)
+                        human_sleep(2.5, 4.0)
+                        break
+            except Exception:
+                pass
+
+        return True
+    except Exception as e:
+        logger.warning(f"[{uid}] ensure_personal_profile exception: {e}")
+        return False
+
+
 def _try_cookie_login(driver: webdriver.Chrome, cookie_string: str) -> bool:
     """
     Thử đăng nhập bằng cookie.
@@ -443,12 +499,14 @@ def ensure_logged_in(
         current_url = (driver.current_url or "").lower()
         if "facebook.com" in current_url and not any(k in current_url for k in ["/login", "checkpoint", "two_step"]):
             if _check_logged_in(driver):
+                ensure_personal_profile(driver, uid)
                 result["success"] = True
                 return result
         else:
             driver.get(FB_HOME)
             human_sleep(1.5, 2.5)
             if _check_logged_in(driver):
+                ensure_personal_profile(driver, uid)
                 result["success"] = True
                 return result
     except Exception as e:
@@ -462,6 +520,7 @@ def ensure_logged_in(
         if _try_cookie_login(driver, cookie):
             logger.info(f"[{uid}] Đăng nhập lại bằng Cookie THÀNH CÔNG trong ensure_logged_in")
             _handle_post_login_popups(driver)
+            ensure_personal_profile(driver, uid)
             result["success"] = True
             return result
         logger.info(f"[{uid}] Cookie hết hạn hoặc không hợp lệ, chuyển sang form login")
@@ -515,12 +574,14 @@ def ensure_logged_in(
         _handle_post_login_popups(driver)
 
         if _check_logged_in(driver):
+            ensure_personal_profile(driver, uid)
             result["success"] = True
             logger.info(f"[{uid}] Tự động đăng nhập lại THÀNH CÔNG")
             return result
         else:
             _handle_post_login_popups(driver)
             if _check_logged_in(driver):
+                ensure_personal_profile(driver, uid)
                 result["success"] = True
                 return result
             current_url = driver.current_url

@@ -188,6 +188,32 @@ function processSSELog(prevTasks, isStopped, logItem) {
   const extra = logItem.extra || {};
   let updatedList = [...prevTasks];
 
+  // 0. Bắt tín hiệu hoàn tất toàn cục từ Backend (hoặc dừng khẩn cấp)
+  if (
+    extra.action === "all_finished" ||
+    msg.includes("🏁 Hoàn tất") ||
+    msg.includes("TẤT CẢ TÁC VỤ TẠO PAGE ĐÃ ĐƯỢC DỪNG")
+  ) {
+    const isStopSignal = Boolean(extra.stopped || isStopped || msg.includes("DỪNG HOÀN TOÀN"));
+    return updatedList.map((t) => {
+      if (t.status === "pending" || t.status === "running") {
+        return {
+          ...t,
+          status: "failed",
+          subStage: "Đã hủy",
+          percent: 100,
+          step: isStopSignal
+            ? "Tiến trình bị dừng khẩn cấp"
+            : "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước",
+          errorMessage: isStopSignal
+            ? "Tiến trình bị dừng khẩn cấp"
+            : (extra.reason || "Bị hủy do tài khoản phụ trách gặp lỗi hoặc tiến trình đã dừng"),
+        };
+      }
+      return t;
+    });
+  }
+
   let matchedUid = extra.uid || logItem.uid;
   if (!matchedUid) {
     const match = msg.match(/\[(\d{4,25})\]/);
@@ -200,32 +226,32 @@ function processSSELog(prevTasks, isStopped, logItem) {
     if (pMatch) matchedPageName = pMatch[1];
   }
 
-  if (!matchedUid) return updatedList;
+  if (!matchedUid && !matchedPageName) return updatedList;
 
   let targetIndex = -1;
-  if (matchedPageName) {
+  if (matchedUid && matchedPageName) {
     targetIndex = updatedList.findIndex(
       (t) => t.uid === matchedUid && t.page_name === matchedPageName
     );
-    if (targetIndex === -1) {
-      targetIndex = updatedList.findIndex(
-        (t) => t.page_name === matchedPageName && t.status !== "completed"
-      );
-      if (targetIndex !== -1) {
-        updatedList[targetIndex] = {
-          ...updatedList[targetIndex],
-          uid: matchedUid,
-          loop_round: extra.loop_round || updatedList[targetIndex].loop_round,
-        };
-      }
+  }
+  if (targetIndex === -1 && matchedPageName) {
+    targetIndex = updatedList.findIndex(
+      (t) => t.page_name === matchedPageName && t.status !== "completed"
+    );
+    if (targetIndex !== -1 && matchedUid) {
+      updatedList[targetIndex] = {
+        ...updatedList[targetIndex],
+        uid: matchedUid,
+        loop_round: extra.loop_round || updatedList[targetIndex].loop_round,
+      };
     }
   }
-  if (targetIndex === -1) {
+  if (targetIndex === -1 && matchedUid) {
     targetIndex = updatedList.findIndex(
       (t) => t.uid === matchedUid && t.status === "running"
     );
   }
-  if (targetIndex === -1) {
+  if (targetIndex === -1 && matchedUid) {
     targetIndex = updatedList.findIndex(
       (t) => t.uid === matchedUid && t.status === "pending"
     );
@@ -281,18 +307,93 @@ function processSSELog(prevTasks, isStopped, logItem) {
       page_url: cleanUrl,
     };
   } else if (extra.action === "failed") {
+    const errStr = extra.error || extra.reason || msg || "";
     updated = {
       ...updated,
       status: "failed",
       step: msg,
-      subStage: "Lỗi thực thi",
+      subStage: errStr.includes("hủy") ? "Đã hủy" : "Lỗi thực thi",
       percent: 100,
-      errorMessage: extra.error || extra.reason || msg,
+      errorMessage: errStr,
     };
   }
 
   updatedList[targetIndex] = updated;
   return updatedList;
+}
+
+// Pure logic simulation of CreatorRunningView notification decision engine
+function evaluateNotificationTrigger({
+  isProcessEnded,
+  hasStarted,
+  wasActivelyRunning,
+  hasPlayedRef,
+  currentBatchId,
+  notifiedBatchId,
+  soundEnabled = true,
+  notifyEnabled = true,
+}) {
+  const isAlreadyNotified = Boolean(notifiedBatchId && notifiedBatchId === currentBatchId);
+
+  const shouldTrigger =
+    isProcessEnded &&
+    hasStarted &&
+    wasActivelyRunning &&
+    !hasPlayedRef &&
+    !isAlreadyNotified;
+
+  if (!shouldTrigger) {
+    return {
+      triggered: false,
+      soundPlayed: false,
+      notificationSent: false,
+      newNotifiedBatchId: notifiedBatchId,
+    };
+  }
+
+  return {
+    triggered: true,
+    soundPlayed: soundEnabled,
+    notificationSent: notifyEnabled,
+    newNotifiedBatchId: currentBatchId,
+  };
+}
+
+// Pure logic simulation of onBackToSetup & Smart Banner State Resolver
+function handleBackToSetup(isEnded, launchedPages, currentStorage = {}, existingBatch = null) {
+  const storage = { ...currentStorage, pageforge_creator_view_mode: "setup" };
+  let running = true;
+  let recentCompletedRun = existingBatch;
+
+  if (isEnded) {
+    running = false;
+    let existingTimestamp = existingBatch?.timestamp;
+    let existingPagesCount = existingBatch?.pagesCount || launchedPages.length;
+    if (storage.pageforge_creator_last_completed_batch) {
+      try {
+        const parsed = JSON.parse(storage.pageforge_creator_last_completed_batch);
+        if (!existingTimestamp && parsed?.timestamp) {
+          existingTimestamp = parsed.timestamp;
+        }
+        if (parsed?.pagesCount) {
+          existingPagesCount = parsed.pagesCount;
+        }
+      } catch (e) {}
+    }
+
+    recentCompletedRun = {
+      pagesCount: existingPagesCount,
+      timestamp: existingTimestamp || Date.now(),
+    };
+    storage.pageforge_creator_last_completed_batch = JSON.stringify(recentCompletedRun);
+  }
+
+  return {
+    viewMode: "setup",
+    running,
+    recentCompletedRun,
+    storage,
+  };
 }
 
 // ── TEST SUITES ──
@@ -876,10 +977,13 @@ function generateCSV(taskList, accountMap = new Map()) {
     "Chi Tiết / Lỗi",
   ];
 
-  const escapeCSV = (val) => {
-    if (val === undefined || val === null) return '""';
-    const str = String(val).replace(/"/g, '""');
-    return `"${str}"`;
+  const escapeCSV = (val, isTextOnly = false) => {
+    if (val === undefined || val === null || val === "") return '""';
+    const sanitized = String(val).replace(/\r\n|\r|\n/g, " ; ").replace(/"/g, '""').trim();
+    if (isTextOnly && sanitized) {
+      return `"\t${sanitized}"`;
+    }
+    return `"${sanitized}"`;
   };
 
   const rows = taskList.map((item, idx) => {
@@ -898,11 +1002,11 @@ function generateCSV(taskList, accountMap = new Map()) {
       escapeCSV(item.page_name),
       escapeCSV(statusText),
       escapeCSV(item.page_url || ""),
-      escapeCSV(item.uid),
-      escapeCSV(acc?.profile_name || `Nick ${item.uid.slice(-4)}`),
+      escapeCSV(item.uid, true),
+      escapeCSV(acc?.profile_name || `Nick ${item.uid ? item.uid.slice(-4) : ""}`),
       escapeCSV(acc?.proxy || "Direct IP"),
       escapeCSV(`Vòng ${item.loop_round || 1}`),
-      escapeCSV(item.phone || ""),
+      escapeCSV(item.phone || "", true),
       escapeCSV(item.email || ""),
       escapeCSV(item.address || ""),
       escapeCSV(item.errorMessage || item.step || ""),
@@ -943,6 +1047,35 @@ describe("10. Product Optimization: CSV Export & Copy URLs Suite", () => {
     assert.ok(csv.includes("Nguyễn Văn A"));
     assert.ok(csv.includes("127.0.0.1:8080"));
     assert.ok(csv.includes("Thành công"));
+  });
+
+  it("Bảo toàn định dạng UID (chống 1.00089E+14) và Số điện thoại (giữ số 0 đầu) bằng prefix \\t", () => {
+    const tasks = [
+      {
+        uid: "100089123456789",
+        page_name: "Shop Mẹ và Bé",
+        status: "completed",
+        phone: "0912345678",
+      },
+    ];
+    const csv = generateCSV(tasks);
+    assert.ok(csv.includes('"\t100089123456789"'), "UID phải có prefix \\t để Excel không làm tròn thành số mũ");
+    assert.ok(csv.includes('"\t0912345678"'), "Số điện thoại phải có prefix \\t để Excel không làm mất số 0 đầu");
+  });
+
+  it("Khử triệt để ký tự xuống dòng (\\r\\n, \\n) trong lỗi để không làm vỡ cấu trúc hàng cột trong Excel", () => {
+    const tasks = [
+      {
+        uid: "10002",
+        page_name: "Page Lỗi Nhiều Dòng",
+        status: "failed",
+        errorMessage: "Lỗi Facebook checkpoint:\r\nChi tiết lỗi dòng 2\nChi tiết lỗi dòng 3",
+      },
+    ];
+    const csv = generateCSV(tasks);
+    const lines = csv.split("\r\n");
+    assert.equal(lines.length, 2, "File CSV phải chỉ có đúng 2 dòng, không bị tách thành 4 dòng do lỗi chứa \\n");
+    assert.ok(lines[1].includes("Lỗi Facebook checkpoint: ; Chi tiết lỗi dòng 2 ; Chi tiết lỗi dòng 3"));
   });
 
   it("Trích xuất chính xác danh sách Link Fanpage tạo thành công để sao chép", () => {
@@ -2371,7 +2504,423 @@ describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
       assert.equal(getNotificationBadgeState(unread).tooltip, "Có 1 thông báo chưa đọc");
     });
   });
+
+  describe("20. Profile Switching & Partial/Failed Classification Suite", () => {
+    function mapRecordToTaskState(record, existingTask = {}) {
+      const isFailedPartial =
+        record.status === "PARTIAL" &&
+        (!record.page_url ||
+          record.log_detail?.toLowerCase().includes("dừng") ||
+          record.log_detail?.toLowerCase().includes("cấp quyền admin thất bại") ||
+          record.log_detail?.toLowerCase().includes("phân quyền admin thất bại"));
+      const isSuccess = record.status === "SUCCESS" || (record.status === "PARTIAL" && !isFailedPartial);
+      return {
+        ...existingTask,
+        status: isSuccess ? "completed" : "failed",
+        subStage: isSuccess ? "Thành công" : "Lỗi",
+        percent: 100,
+        page_url: record.page_url && !record.page_url.includes("pages/creation") ? record.page_url : undefined,
+        errorMessage: !isSuccess ? (record.log_detail || existingTask.errorMessage || "Thực thi thất bại") : undefined,
+      };
+    }
+
+    it("Record FAILED do phân quyền Admin thất bại: chuyển sang status failed và ghi nhận errorMessage", () => {
+      const record = {
+        creator_fb_uid: "10001",
+        page_name: "Page A",
+        status: "FAILED",
+        page_url: "https://www.facebook.com/profile.php?id=61599988887777",
+        log_detail: "Tạo trang thành công nhưng cấp quyền Admin thất bại: Sai mật khẩu",
+      };
+      const mapped = mapRecordToTaskState(record);
+      assert.equal(mapped.status, "failed");
+      assert.equal(mapped.subStage, "Lỗi");
+      assert.equal(mapped.errorMessage, "Tạo trang thành công nhưng cấp quyền Admin thất bại: Sai mật khẩu");
+    });
+
+    it("Record PARTIAL không có URL hoặc bị dừng: phân loại vào nhóm FAILED", () => {
+      const record = {
+        creator_fb_uid: "10002",
+        page_name: "Page B",
+        status: "PARTIAL",
+        page_url: "",
+        log_detail: "Đã dừng trước khi cấp quyền admin.",
+      };
+      const mapped = mapRecordToTaskState(record);
+      assert.equal(mapped.status, "failed");
+      assert.equal(mapped.errorMessage, "Đã dừng trước khi cấp quyền admin.");
+    });
+
+    it("Record PARTIAL đã có URL và chỉ lỗi bài đăng chào mừng phụ: giữ completed", () => {
+      const record = {
+        creator_fb_uid: "10003",
+        page_name: "Page C",
+        status: "PARTIAL",
+        page_url: "https://www.facebook.com/profile.php?id=61599988887778",
+        log_detail: "Đã cấp quyền admin thành công. Lưu ý: Đăng bài viết chào mừng thất bại.",
+      };
+      const mapped = mapRecordToTaskState(record);
+      assert.equal(mapped.status, "completed");
+      assert.equal(mapped.subStage, "Thành công");
+      assert.equal(mapped.page_url, "https://www.facebook.com/profile.php?id=61599988887778");
+    });
+
+    it("Record SUCCESS: chuyển sang status completed 100%", () => {
+      const record = {
+        creator_fb_uid: "10004",
+        page_name: "Page D",
+        status: "SUCCESS",
+        page_url: "https://www.facebook.com/profile.php?id=61599988887779",
+        log_detail: null,
+      };
+      const mapped = mapRecordToTaskState(record);
+      assert.equal(mapped.status, "completed");
+      assert.equal(mapped.subStage, "Thành công");
+      assert.equal(mapped.page_url, "https://www.facebook.com/profile.php?id=61599988887779");
+    });
+
+    it("Danh sách gom task chạy lại (Retry Failed): gom chính xác các task failed", () => {
+      const tasks = [
+        { uid: "10001", page_name: "Page A", status: "completed" },
+        { uid: "10002", page_name: "Page B", status: "failed" },
+        { uid: "10003", page_name: "Page C", status: "failed" },
+        { uid: "10004", page_name: "Page D", status: "completed" },
+      ];
+      const failedToRetry = tasks.filter((t) => t.status === "failed");
+      assert.equal(failedToRetry.length, 2);
+      assert.deepEqual(failedToRetry.map((t) => t.page_name), ["Page B", "Page C"]);
+    });
+  });
+
+  describe("21. Cancelled Rounds & Hanging Running State Resolution Suite", () => {
+    it("Dọn sạch hàng đợi: Khi tất cả nick lỗi ở vòng 1, các Page vòng 2 được đánh dấu failed và tiến trình kết thúc", () => {
+      let tasks = [
+        { uid: "10001", page_name: "Page R1-A", status: "pending", percent: 0, loop_round: 1 },
+        { uid: "10002", page_name: "Page R1-B", status: "pending", percent: 0, loop_round: 1 },
+        { uid: "10001", page_name: "Page R2-A", status: "pending", percent: 0, loop_round: 2 },
+        { uid: "10002", page_name: "Page R2-B", status: "pending", percent: 0, loop_round: 2 },
+      ];
+
+      // Vòng 1: Nick 1 claim và fail
+      tasks = processSSELog(tasks, false, {
+        message: "Bắt đầu claim",
+        uid: "10001",
+        extra: { action: "claim", page_name: "Page R1-A", loop_round: 1 },
+      });
+      tasks = processSSELog(tasks, false, {
+        message: "Lỗi mật khẩu",
+        uid: "10001",
+        extra: { action: "failed", page_name: "Page R1-A", error: "Sai mật khẩu hoặc checkpoint" },
+      });
+
+      // Vòng 1: Nick 2 claim và fail
+      tasks = processSSELog(tasks, false, {
+        message: "Bắt đầu claim",
+        uid: "10002",
+        extra: { action: "claim", page_name: "Page R1-B", loop_round: 1 },
+      });
+      tasks = processSSELog(tasks, false, {
+        message: "Lỗi checkpoint",
+        uid: "10002",
+        extra: { action: "failed", page_name: "Page R1-B", error: "Checkpoint 282" },
+      });
+
+      // Backend sweeps remaining pages in pages_by_round
+      tasks = processSSELog(tasks, false, {
+        message: "⚠️ Page 'Page R2-A' Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước.",
+        uid: "10001",
+        extra: {
+          action: "failed",
+          page_name: "Page R2-A",
+          uid: "10001",
+          error: "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước",
+        },
+      });
+
+      tasks = processSSELog(tasks, false, {
+        message: "⚠️ Page 'Page R2-B' Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước.",
+        uid: "10002",
+        extra: {
+          action: "failed",
+          page_name: "Page R2-B",
+          uid: "10002",
+          error: "Bị hủy do tài khoản phụ trách gặp lỗi ở vòng trước",
+        },
+      });
+
+      // Backend broadcasts all_finished
+      tasks = processSSELog(tasks, false, {
+        message: "🏁 Hoàn tất tất cả tác vụ tạo Page!",
+        extra: { action: "all_finished", running: false, stopped: false },
+      });
+
+      // Kiểm tra tất cả 4 task đều là failed
+      assert.equal(tasks.length, 4);
+      assert.ok(tasks.every((t) => t.status === "failed"));
+      assert.equal(tasks[2].subStage, "Đã hủy");
+      assert.equal(tasks[3].subStage, "Đã hủy");
+
+      // Kiểm tra điều kiện kết thúc tiến trình
+      const hasStarted = tasks.some((t) => t.status === "running" || t.status === "completed" || t.status === "failed");
+      const isAllFinished = tasks.length > 0 && hasStarted && tasks.every((t) => t.status === "completed" || t.status === "failed");
+      const isProcessEnded = isAllFinished;
+      assert.equal(isProcessEnded, true);
+
+      // Nút Retry gom đúng cả 4 page
+      const failedToRetry = tasks.filter((t) => t.status === "failed");
+      assert.equal(failedToRetry.length, 4);
+    });
+
+    it("Fallback: Nhận all_finished khi còn task pending tự động thanh lý sang failed và kết thúc giao diện", () => {
+      let tasks = [
+        { uid: "10001", page_name: "Page 1", status: "failed", percent: 100, errorMessage: "Lỗi" },
+        { uid: "10001", page_name: "Page 2", status: "pending", percent: 0 },
+        { uid: "10002", page_name: "Page 3", status: "pending", percent: 0 },
+      ];
+
+      // Nhận all_finished do engine dừng bất ngờ
+      tasks = processSSELog(tasks, false, {
+        message: "🏁 Hoàn tất tất cả tác vụ tạo Page!",
+        extra: { action: "all_finished", running: false, stopped: false },
+      });
+
+      assert.equal(tasks[1].status, "failed");
+      assert.equal(tasks[1].subStage, "Đã hủy");
+      assert.equal(tasks[1].errorMessage, "Bị hủy do tài khoản phụ trách gặp lỗi hoặc tiến trình đã dừng");
+      assert.equal(tasks[2].status, "failed");
+
+      const hasStarted = tasks.some((t) => t.status === "running" || t.status === "completed" || t.status === "failed");
+      const isAllFinished = tasks.length > 0 && hasStarted && tasks.every((t) => t.status === "completed" || t.status === "failed");
+      assert.equal(isAllFinished, true);
+    });
+
+    it("Fallback Polling: Giả lập khi polling phát hiện backend đã dừng (running: false)", () => {
+      const prevTasks = [
+        { uid: "10001", page_name: "Page 1", status: "completed", percent: 100 },
+        { uid: "10001", page_name: "Page 2", status: "pending", percent: 0 },
+      ];
+      const hasStarted = true;
+      const backendStatus = { running: false, stopped: false };
+
+      // Mô phỏng logic polling trong CreatorRunningView
+      let backendEnded = false;
+      let nextTasks = [...prevTasks];
+      if (backendStatus.running === false && hasStarted) {
+        backendEnded = true;
+        nextTasks = nextTasks.map((t) => {
+          if (t.status === "pending" || t.status === "running") {
+            return {
+              ...t,
+              status: "failed",
+              subStage: "Đã hủy",
+              percent: 100,
+              errorMessage: "Bị hủy do tài khoản phụ trách gặp lỗi hoặc tiến trình đã dừng",
+            };
+          }
+          return t;
+        });
+      }
+
+      assert.equal(backendEnded, true);
+      assert.equal(nextTasks[1].status, "failed");
+      const isProcessEnded = backendEnded || nextTasks.every((t) => t.status === "completed" || t.status === "failed");
+      assert.equal(isProcessEnded, true);
+    });
+  });
+
+  describe("22. Comprehensive Verification: Notification System & Back to Setup Timestamp Invariance Suite", () => {
+    it("Mỗi lần ấn 'Quay lại Setup' KHÔNG BAO GIỜ làm thay đổi thời gian hoàn tất gần nhất", () => {
+      const initialPages = [{ page_name: "Page 1" }, { page_name: "Page 2" }, { page_name: "Page 3" }];
+      const batchFinishTimeT0 = Date.now() - 25 * 60 * 1000; // Hoàn tất lúc 25 phút trước (ví dụ 10:00)
+
+      // Storage mô phỏng sau khi CreatorRunningView hoàn tất và lưu timestamp T0
+      let storage = {
+        pageforge_creator_last_completed_batch: JSON.stringify({
+          pagesCount: 3,
+          timestamp: batchFinishTimeT0,
+        }),
+      };
+
+      // Lần 1: Người dùng ở lại xem kết quả 5 phút, sau đó ấn "Quay lại Setup" (lúc 10:05)
+      let state = handleBackToSetup(true, initialPages, storage, null);
+      assert.equal(state.recentCompletedRun.timestamp, batchFinishTimeT0, "Lần 1: Timestamp phải giữ nguyên T0 (10:00)");
+      assert.equal(state.recentCompletedRun.pagesCount, 3, "Lần 1: Số lượng page hoàn tất phải đúng 3 page");
+      storage = state.storage;
+
+      // Kiểm tra nhãn hiển thị tương đối ở Smart Banner tại thời điểm 10:05
+      const relTimeAt5m = formatNotificationRelativeTime(
+        new Date(state.recentCompletedRun.timestamp).toISOString(),
+        new Date(batchFinishTimeT0 + 5 * 60 * 1000)
+      );
+      assert.equal(relTimeAt5m, "5 phút trước", "Sau 5 phút phải hiển thị '5 phút trước'");
+
+      // Lần 2: Người dùng bấm "Xem lại kết quả & Xuất CSV", xem 10 phút rồi bấm lại "Quay lại Setup" (lúc 10:15)
+      state = handleBackToSetup(true, initialPages, storage, state.recentCompletedRun);
+      assert.equal(state.recentCompletedRun.timestamp, batchFinishTimeT0, "Lần 2: Timestamp vẫn giữ nguyên T0 tuyệt đối");
+      assert.equal(state.recentCompletedRun.pagesCount, 3, "Lần 2: Số page không bị đổi");
+      storage = state.storage;
+
+      // Kiểm tra nhãn hiển thị tương đối tại thời điểm 10:15
+      const relTimeAt15m = formatNotificationRelativeTime(
+        new Date(state.recentCompletedRun.timestamp).toISOString(),
+        new Date(batchFinishTimeT0 + 15 * 60 * 1000)
+      );
+      assert.equal(relTimeAt15m, "15 phút trước", "Sau 15 phút phải hiển thị '15 phút trước', không bị reset về 'Vừa xong'");
+
+      // Lần 3: Người dùng bấm "Quay lại Setup" lần thứ 3 (lúc 10:25)
+      state = handleBackToSetup(true, initialPages, storage, state.recentCompletedRun);
+      assert.equal(state.recentCompletedRun.timestamp, batchFinishTimeT0, "Lần 3: Timestamp vẫn giữ nguyên T0");
+      assert.equal(state.recentCompletedRun.pagesCount, 3, "Lần 3: Số page vẫn là 3");
+
+      const relTimeAt25m = formatNotificationRelativeTime(
+        new Date(state.recentCompletedRun.timestamp).toISOString(),
+        new Date(batchFinishTimeT0 + 25 * 60 * 1000)
+      );
+      assert.equal(relTimeAt25m, "25 phút trước", "Sau 25 phút phải hiển thị '25 phút trước'");
+    });
+
+    it("Bảo toàn thời gian khi reload trang (F5 / Restart App) rồi ấn Quay lại Setup", () => {
+      const fixedCompletedTime = Date.now() - 40 * 60 * 1000; // 40 phút trước
+      const savedStorage = {
+        pageforge_creator_last_completed_batch: JSON.stringify({
+          pagesCount: 5,
+          timestamp: fixedCompletedTime,
+        }),
+      };
+
+      // Giả lập app khởi động lại: state trong RAM là null, đọc từ localStorage
+      const stateAfterRestart = handleBackToSetup(true, [], savedStorage, null);
+      assert.equal(stateAfterRestart.recentCompletedRun.timestamp, fixedCompletedTime, "Phục hồi đúng timestamp ban đầu từ storage");
+      assert.equal(stateAfterRestart.recentCompletedRun.pagesCount, 5, "Phục hồi đúng số page ban đầu");
+
+      // Bấm quay lại setup thêm lần nữa sau khi reload
+      const stateAgain = handleBackToSetup(true, [], stateAfterRestart.storage, stateAfterRestart.recentCompletedRun);
+      assert.equal(stateAgain.recentCompletedRun.timestamp, fixedCompletedTime, "Sau reload và bấm nhiều lần, timestamp vẫn không đổi");
+    });
+
+    it("Hệ thống thông báo: Không phát chuông hoặc push notification lặp lại khi ấn Quay lại Setup hoặc chuyển trang", () => {
+      const batchId = "batch_test_123456";
+
+      // Khi mẻ chạy vừa xong: Bắn đúng 1 lần
+      const firstTrigger = evaluateNotificationTrigger({
+        isProcessEnded: true,
+        hasStarted: true,
+        wasActivelyRunning: true,
+        hasPlayedRef: false,
+        currentBatchId: batchId,
+        notifiedBatchId: null,
+        soundEnabled: true,
+        notifyEnabled: true,
+      });
+      assert.equal(firstTrigger.soundPlayed, true);
+      assert.equal(firstTrigger.notificationSent, true);
+
+      // Khi người dùng bấm Quay lại Setup rồi quay vào xem kết quả: KHÔNG được bắn lại
+      const secondTrigger = evaluateNotificationTrigger({
+        isProcessEnded: true,
+        hasStarted: true,
+        wasActivelyRunning: false, // đã xong từ trước
+        hasPlayedRef: true,
+        currentBatchId: batchId,
+        notifiedBatchId: batchId, // đã ghi nhận
+        soundEnabled: true,
+        notifyEnabled: true,
+      });
+      assert.equal(secondTrigger.soundPlayed, false);
+      assert.equal(secondTrigger.notificationSent, false);
+    });
+
+    it("Hệ thống thông báo: Đồng bộ chính xác chấm đỏ unread badge và cập nhật số lượng khi đọc", () => {
+      // Giả lập danh sách thông báo từ hệ thống
+      let notifs = [
+        { id: 1, title: "Gia hạn thành công", is_read: false },
+        { id: 2, title: "Cảnh báo proxy", is_read: false },
+        { id: 3, title: "Cập nhật hệ thống", is_read: true },
+      ];
+
+      let unreadCount = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unreadCount, 2, "Có 2 thông báo chưa đọc");
+
+      // Đánh dấu đọc 1 thông báo
+      notifs = notifs.map((n) => (n.id === 1 ? { ...n, is_read: true } : n));
+      unreadCount = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unreadCount, 1, "Còn 1 thông báo chưa đọc");
+
+      // Đánh dấu đọc tất cả
+      notifs = notifs.map((n) => ({ ...n, is_read: true }));
+      unreadCount = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unreadCount, 0, "Đã đọc hết: unreadCount = 0, ẩn chấm đỏ hoàn toàn");
+    });
+
+    it("Hardening: Khóa bất biến (Immutability Lock) cho completion timestamp - Không bị Date.now() đè khi chuyển qua lại", () => {
+      const batchId = "batch_lock_123456";
+      const initialCompletedTime = Date.now() - 15 * 60 * 1000; // 15 phút trước
+      const storage = {
+        pageforge_creator_current_batch_id: batchId,
+        pageforge_creator_last_completed_batch: JSON.stringify({
+          batchId: batchId,
+          pagesCount: 7,
+          timestamp: initialCompletedTime,
+        }),
+      };
+
+      // Giả lập effect hoàn tất chạy lại tại thời điểm hiện tại Date.now()
+      const nowTime = Date.now();
+      let completionTimestamp = nowTime;
+      if (storage.pageforge_creator_last_completed_batch) {
+        const parsed = JSON.parse(storage.pageforge_creator_last_completed_batch);
+        if (parsed?.batchId === batchId && parsed?.timestamp) {
+          completionTimestamp = parsed.timestamp;
+        }
+      }
+      assert.equal(completionTimestamp, initialCompletedTime, "Khóa bất biến: Timestamp phải giữ nguyên mốc 15 phút trước, không bị Date.now() đè");
+    });
+
+    it("Hardening: Chuông & Push Notification chỉ nổ đúng 1 lần cho mỗi batch_id, mở xem lại kết quả hoàn toàn im lặng", () => {
+      const batchId = "batch_audio_987654";
+      let localStore = {
+        pageforge_creator_current_batch_id: batchId,
+        pageforge_notified_batch_id: null,
+      };
+
+      function triggerFinishedNotificationWithStore(currentBatchId, isEnded, wasActivelyRunning) {
+        const isAlreadyNotified = localStore.pageforge_notified_batch_id === currentBatchId;
+        if (isEnded && wasActivelyRunning && !isAlreadyNotified) {
+          localStore.pageforge_notified_batch_id = currentBatchId;
+          return { soundPlayed: true, notified: true };
+        }
+        return { soundPlayed: false, notified: false };
+      }
+
+      // 1. Khi đang chạy và kết thúc mẻ: Nổ chuông 1 lần duy nhất
+      const runResult = triggerFinishedNotificationWithStore(batchId, true, true);
+      assert.equal(runResult.soundPlayed, true);
+      assert.equal(runResult.notified, true);
+      assert.equal(localStore.pageforge_notified_batch_id, batchId);
+
+      // 2. Khi người dùng ấn Quay lại Setup rồi bấm 'Xem lại kết quả & Xuất CSV'
+      // Lúc này tiến trình đã dừng (wasActivelyRunning = false), batchId đã được đánh dấu
+      const inspectResult = triggerFinishedNotificationWithStore(batchId, true, false);
+      assert.equal(inspectResult.soundPlayed, false, "Mở xem lại kết quả: Tuyệt đối không phát chuông");
+      assert.equal(inspectResult.notified, false, "Mở xem lại kết quả: Tuyệt đối không gửi notification lặp");
+
+      // 3. Kể cả nếu effect bị kích hoạt lại với wasActivelyRunning vô tình là true nhưng batchId đã ghi nhận
+      const duplicateSuppressed = triggerFinishedNotificationWithStore(batchId, true, true);
+      assert.equal(duplicateSuppressed.soundPlayed, false, "Đã ghi nhận batchId: Bị chặn hoàn toàn");
+
+      // 4. Khi người dùng khởi chạy mẻ mới (Batch 2): Xóa cờ notified
+      const newBatchId = "batch_audio_111222";
+      localStore.pageforge_notified_batch_id = null;
+      localStore.pageforge_creator_current_batch_id = newBatchId;
+
+      const newRunResult = triggerFinishedNotificationWithStore(newBatchId, true, true);
+      assert.equal(newRunResult.soundPlayed, true, "Mẻ mới: Được phép phát chuông khi hoàn tất");
+      assert.equal(localStore.pageforge_notified_batch_id, newBatchId);
+    });
+  });
 });
+
+
 
 
 
