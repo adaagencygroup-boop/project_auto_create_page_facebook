@@ -990,22 +990,24 @@ export default function CreatorRunningView({
   };
 
   return (
-    <div className="space-y-6 pb-20 text-gray-200 animate-fade-in">
+    <div className="space-y-6 pb-20 text-gray-200 animate-fade-in font-inter">
       {/* ── Top Header Bar ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 select-none">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">
+          <div className="flex items-center gap-[10px]">
+            <h1 className="text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
               {isProcessEnded ? "Tiến trình đã kết thúc" : "Đang tạo Fanpage"}
             </h1>
             {!isProcessEnded && (
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-400 bg-sky-400/10 border border-sky-400/20 px-2 py-0.5 rounded-full animate-pulse">
-                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 animate-pulse" />
-                Đang chạy
-              </span>
+              <div className="flex flex-row items-center px-[10px] py-[3px] gap-[6px] rounded-full bg-[#4B8EFF]/15 border border-[#4B8EFF]/25">
+                <span className="w-[6px] h-[6px] rounded-full bg-[#7BD0FF] shadow-[0px_0px_8px_rgba(123,208,255,0.9)] shrink-0 animate-pulse" />
+                <span className="font-inter font-semibold text-[12px] leading-[16px] tracking-[0.24px] text-[#7BD0FF]">
+                  Đang chạy
+                </span>
+              </div>
             )}
           </div>
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-[14px] font-normal text-[#C1C6D6] mt-1 leading-[22px] font-vietnam">
             {isProcessEnded
               ? isStopped
                 ? "Tiến trình đã được dừng thủ công. Bấm Quay lại để cấu hình và chạy mới."
@@ -1015,17 +1017,17 @@ export default function CreatorRunningView({
 
           {/* Live Timer, ETR, and Audio Alert Toggle */}
           <div className="flex items-center gap-2 mt-2.5 flex-wrap text-xs">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[12px]">
               <Clock className="w-3.5 h-3.5 text-sky-400" />
-              <span>{isProcessEnded ? "Tổng thời gian:" : "Thời gian chạy:"}</span>
-              <span className="font-bold text-white">{formatDuration(elapsedSeconds)}</span>
+              <span className="text-[#8B90A0]">{isProcessEnded ? "Tổng thời gian:" : "Thời gian chạy:"}</span>
+              <span className="font-bold text-white font-mono">{formatDuration(elapsedSeconds)}</span>
             </div>
 
             {!isProcessEnded && etrDisplay && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[12px]">
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Dự kiến còn:</span>
-                <span className="font-bold text-amber-300">{etrDisplay}</span>
+                <span className="text-[#8B90A0]">Dự kiến còn:</span>
+                <span className="font-bold text-amber-300 font-mono">{etrDisplay}</span>
               </div>
             )}
 
@@ -1033,7 +1035,7 @@ export default function CreatorRunningView({
             <button
               type="button"
               onClick={handleToggleSound}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border text-[12px] font-medium font-inter transition cursor-pointer ${
                 soundEnabled
                   ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
                   : "bg-[#111620] border-[#1b2333] text-gray-500 hover:bg-[#18202d]"
@@ -1048,7 +1050,7 @@ export default function CreatorRunningView({
             <button
               type="button"
               onClick={handleToggleNotify}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border text-[12px] font-medium font-inter transition cursor-pointer ${
                 notifyEnabled
                   ? "bg-[#0c1f36] border-[#1d3d63] text-sky-300 hover:bg-[#122b4a]"
                   : "bg-[#111620] border-[#1b2333] text-gray-500 hover:bg-[#18202d]"
@@ -1062,16 +1064,16 @@ export default function CreatorRunningView({
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2 flex-wrap justify-end">
+        <div className="flex items-center gap-[8px] flex-wrap justify-end shrink-0">
           {/* Nút Sao chép Link */}
           {successCount > 0 && (
             <button
               type="button"
               onClick={handleCopySuccessUrls}
-              className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF] shadow-sm cursor-pointer"
+              className="flex h-[38px] items-center gap-[8px] rounded-[12px] px-4 text-[13px] font-semibold text-[#7BD0FF] hover:text-white tracking-[0.13px] font-inter bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] shadow-sm transition-all cursor-pointer"
               title="Sao chép toàn bộ link Fanpage tạo thành công vào Clipboard"
             >
-              <Copy className="w-3.5 h-3.5 text-sky-400" />
+              <Copy className="w-4 h-4 text-sky-400" />
               <span>Copy Link ({successCount})</span>
             </button>
           )}
@@ -1081,9 +1083,9 @@ export default function CreatorRunningView({
             <button
               type="button"
               onClick={() => onBackToSetup(true)}
-              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] text-white shadow-sm cursor-pointer"
+              className="flex h-[38px] items-center gap-[8px] rounded-[12px] px-4 text-[13px] font-semibold text-white tracking-[0.13px] font-inter bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] shadow-sm transition-all cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
               <span>Quay lại Setup</span>
             </button>
           ) : (
@@ -1093,20 +1095,20 @@ export default function CreatorRunningView({
                 type="button"
                 disabled={pausing}
                 onClick={handleTogglePause}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer ${
+                className={`flex h-[38px] items-center gap-[8px] rounded-[12px] px-4 text-[13px] font-semibold tracking-[0.13px] font-inter transition-all shadow-sm cursor-pointer ${
                   isPaused
                     ? "bg-[#2D2108] border border-[#785412] hover:bg-[#3D2C0B] text-amber-300 animate-pulse"
-                    : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF]"
+                    : "bg-[#0F1B2F] border border-[#1E3A66] hover:bg-[#152844] text-[#7BD0FF] hover:text-white"
                 }`}
               >
                 {isPaused ? (
                   <>
-                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <Play className="w-4 h-4 fill-current" />
                     <span>Tiếp tục</span>
                   </>
                 ) : (
                   <>
-                    <Pause className="w-3.5 h-3.5 fill-current" />
+                    <Pause className="w-4 h-4 fill-current" />
                     <span>Tạm dừng</span>
                   </>
                 )}
@@ -1117,9 +1119,9 @@ export default function CreatorRunningView({
                 type="button"
                 disabled={stopping}
                 onClick={() => setShowStopConfirm(true)}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#A30D11] hover:bg-[#B91C1C] text-white shadow-lg shadow-red-900/40 active:scale-95 cursor-pointer"
+                className="flex h-[38px] items-center gap-[8px] rounded-[12px] bg-[#A30D11] hover:bg-[#B91C1C] border border-red-500/30 px-4 text-[13px] font-semibold text-white tracking-[0.13px] font-inter shadow-lg shadow-red-900/30 active:scale-95 transition-all cursor-pointer"
               >
-                <Power className="w-3.5 h-3.5 stroke-[2.5]" />
+                <Power className="w-4 h-4 stroke-[2.5]" />
                 <span>{stopping ? "Đang dừng..." : "Dừng khẩn cấp"}</span>
               </button>
             </>
@@ -1129,7 +1131,7 @@ export default function CreatorRunningView({
 
       {/* ── Banner kết thúc ── */}
       {isProcessEnded && (
-        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl px-4 py-3 border text-sm font-medium ${
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[12px] px-4 py-3 border text-sm font-medium ${
           isStopped
             ? "bg-rose-950/30 border-rose-700/40 text-rose-300"
             : "bg-emerald-950/30 border-emerald-700/40 text-emerald-300"
@@ -1151,18 +1153,18 @@ export default function CreatorRunningView({
             <button
               type="button"
               onClick={handleExportCSV}
-              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#112a1f] border border-[#1b5e3d] hover:bg-[#183d2c] text-emerald-300 transition flex items-center gap-1"
+              className="h-[34px] px-3 rounded-[10px] text-[12px] font-semibold bg-[#112a1f] border border-[#1b5e3d] hover:bg-[#183d2c] text-emerald-300 transition flex items-center gap-1.5 cursor-pointer font-inter"
             >
-              <FileSpreadsheet className="w-3 h-3" />
+              <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Tải file CSV</span>
             </button>
             {failedCount > 0 && (
               <button
                 type="button"
                 onClick={handleRetryFailedPages}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#361519] border border-[#78262E] hover:bg-[#481c22] text-rose-300 transition flex items-center gap-1"
+                className="h-[34px] px-3 rounded-[10px] text-[12px] font-semibold bg-[#361519] border border-[#78262E] hover:bg-[#481c22] text-rose-300 transition flex items-center gap-1.5 cursor-pointer font-inter"
               >
-                <RotateCw className="w-3 h-3" />
+                <RotateCw className="w-3.5 h-3.5" />
                 <span>Chạy lại {failedCount} page lỗi</span>
               </button>
             )}
@@ -1179,7 +1181,7 @@ export default function CreatorRunningView({
             {/* Card 1: Thành công */}
             <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl p-3.5 shadow-lg flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-gray-400">
+                <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   Thành công
                 </span>
                 <div className="w-6 h-6 rounded-full bg-emerald-500/10 flex items-center justify-center">
@@ -1187,8 +1189,8 @@ export default function CreatorRunningView({
                 </div>
               </div>
               <div className="mt-2.5 flex items-baseline gap-1">
-                <span className="text-2xl font-black text-emerald-400">{successCount}</span>
-                <span className="text-gray-400 text-xs font-medium">/ {totalCount}</span>
+                <span className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] text-emerald-400">{successCount}</span>
+                <span className="text-[#C1C6D6] text-[12px] font-inter font-medium">/ {totalCount}</span>
               </div>
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-emerald-500" />
             </div>
@@ -1196,7 +1198,7 @@ export default function CreatorRunningView({
             {/* Card 2: Thất bại / Lỗi */}
             <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl p-3.5 shadow-lg flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-gray-400">
+                <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   Thất bại / Lỗi
                 </span>
                 <div className="w-6 h-6 rounded-full bg-rose-500/10 flex items-center justify-center">
@@ -1204,8 +1206,8 @@ export default function CreatorRunningView({
                 </div>
               </div>
               <div className="mt-2.5 flex items-baseline gap-1">
-                <span className="text-2xl font-black text-rose-400">{failedCount}</span>
-                <span className="text-gray-400 text-[11px] font-medium">tài khoản</span>
+                <span className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] text-rose-400">{failedCount}</span>
+                <span className="text-[#C1C6D6] text-[12px] font-inter font-medium">tài khoản</span>
               </div>
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-rose-500" />
             </div>
@@ -1213,7 +1215,7 @@ export default function CreatorRunningView({
             {/* Card 3: Đang chạy */}
             <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl p-3.5 shadow-lg flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-gray-400">
+                <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   Đang chạy
                 </span>
                 <div className="w-6 h-6 rounded-full bg-sky-500/10 flex items-center justify-center">
@@ -1225,8 +1227,8 @@ export default function CreatorRunningView({
                 </div>
               </div>
               <div className="mt-2.5 flex items-baseline gap-1">
-                <span className="text-2xl font-black text-sky-400">{runningThreadsCount}</span>
-                <span className="text-gray-400 text-[11px] font-medium">luồng</span>
+                <span className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] text-sky-400">{runningThreadsCount}</span>
+                <span className="text-[#C1C6D6] text-[12px] font-inter font-medium">luồng</span>
               </div>
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-sky-400" />
             </div>
@@ -1234,7 +1236,7 @@ export default function CreatorRunningView({
             {/* Card 4: Hàng đợi */}
             <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl p-3.5 shadow-lg flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-gray-400">
+                <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   Hàng đợi
                 </span>
                 <div className="w-6 h-6 rounded-full bg-slate-700/30 flex items-center justify-center">
@@ -1242,8 +1244,8 @@ export default function CreatorRunningView({
                 </div>
               </div>
               <div className="mt-2.5 flex items-baseline gap-1">
-                <span className="text-2xl font-black text-white">{queuedCount}</span>
-                <span className="text-gray-400 text-[11px] font-medium">chờ xử lý</span>
+                <span className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] text-white">{queuedCount}</span>
+                <span className="text-[#C1C6D6] text-[12px] font-inter font-medium">chờ xử lý</span>
               </div>
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-slate-600" />
             </div>
@@ -1254,8 +1256,8 @@ export default function CreatorRunningView({
             <div className="p-4 border-b border-[#1b273a] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <span className="text-base">🪟</span>
-                  <h2 className="text-sm font-bold text-white tracking-wide">
+                  <Layers className="w-5 h-5 text-[#4B8EFF]" />
+                  <h2 className="text-[14px] font-bold text-white tracking-wide font-vietnam">
                     Danh sách luồng khởi tạo
                   </h2>
                 </div>
@@ -1268,7 +1270,7 @@ export default function CreatorRunningView({
                     value={tableSearch}
                     onChange={(e) => setTableSearch(e.target.value)}
                     placeholder="Tìm tên Page hoặc UID..."
-                    className="w-full bg-[#080d14] border border-[#1b273a] focus:border-sky-500 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-gray-500 outline-none transition"
+                    className="w-full h-[34px] bg-[#080d14] border border-[#1b273a] focus:border-sky-500 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-gray-500 outline-none transition font-inter"
                   />
                   {tableSearch && (
                     <button
@@ -1283,11 +1285,11 @@ export default function CreatorRunningView({
               </div>
 
               {/* Status Filter Tabs */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-inter">
                 <button
                   type="button"
                   onClick={() => setTableFilter("all")}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer text-[12px] ${
                     tableFilter === "all"
                       ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
                       : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
@@ -1298,7 +1300,7 @@ export default function CreatorRunningView({
                 <button
                   type="button"
                   onClick={() => setTableFilter("running")}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer text-[12px] ${
                     tableFilter === "running"
                       ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
                       : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
@@ -1309,7 +1311,7 @@ export default function CreatorRunningView({
                 <button
                   type="button"
                   onClick={() => setTableFilter("completed")}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer text-[12px] ${
                     tableFilter === "completed"
                       ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                       : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
@@ -1320,7 +1322,7 @@ export default function CreatorRunningView({
                 <button
                   type="button"
                   onClick={() => setTableFilter("failed")}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer text-[12px] ${
                     tableFilter === "failed"
                       ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
                       : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
@@ -1331,7 +1333,7 @@ export default function CreatorRunningView({
                 <button
                   type="button"
                   onClick={() => setTableFilter("pending")}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg font-medium transition whitespace-nowrap cursor-pointer text-[12px] ${
                     tableFilter === "pending"
                       ? "bg-slate-700/40 text-slate-200 border border-slate-600"
                       : "bg-[#0a101b] text-gray-400 hover:text-gray-200 border border-transparent"
@@ -1487,10 +1489,10 @@ export default function CreatorRunningView({
           {/* Panel 2: Giám sát các luồng thực thi */}
           <div className="bg-[#0e1624] border border-[#1b273a] rounded-xl p-5 shadow-xl space-y-4">
             <div>
-              <h2 className="text-sm font-bold text-white tracking-wide">
+              <h2 className="text-[14px] font-bold text-white tracking-wide font-vietnam">
                 Giám sát các luồng thực thi
               </h2>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="text-[12px] font-normal text-[#C1C6D6] mt-0.5 leading-[18px] font-vietnam">
                 Quản lý song song môi trường Chromium Headless, Proxy và hành vi người dùng
               </p>
             </div>
