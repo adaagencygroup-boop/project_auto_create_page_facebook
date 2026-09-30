@@ -27,6 +27,7 @@ export default function Sidebar({ className = "" }: SidebarProps) {
 
   const [username, setUsername] = useState<string>("User");
   const [status, setStatus] = useState<string>("approved");
+  const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState<boolean>(false);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -77,6 +78,67 @@ export default function Sidebar({ className = "" }: SidebarProps) {
     window.addEventListener("vps_realtime_event", handleRealtimeEvent);
     return () => {
       window.removeEventListener("vps_realtime_event", handleRealtimeEvent);
+    };
+  }, []);
+
+  // Sync unread notification count
+  useEffect(() => {
+    // 1. Initial cached value from localStorage
+    try {
+      const cached = localStorage.getItem("pageforge_unread_notifications_count");
+      if (cached !== null) {
+        const num = parseInt(cached, 10);
+        if (!isNaN(num) && num >= 0) {
+          setUnreadCount(num);
+        }
+      }
+    } catch {}
+
+    // 2. Fetch fresh unread count from VPS API
+    const fetchUnread = async () => {
+      try {
+        const user = getAuthUser();
+        const token = getAuthToken();
+        if (user && token) {
+          const list = await vpsApi.getNotifications(user, token, true);
+          if (Array.isArray(list)) {
+            const count = list.filter((item: any) => !item.is_read).length;
+            setUnreadCount(count);
+            localStorage.setItem("pageforge_unread_notifications_count", String(count));
+          }
+        }
+      } catch (err) {
+        // silent fail on offline/network error
+      }
+    };
+
+    fetchUnread();
+
+    // 3. Listen to notifications_updated (triggered by Notification page)
+    const handleNotificationsUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (typeof customEvent.detail?.unreadCount === "number") {
+        setUnreadCount(customEvent.detail.unreadCount);
+      } else {
+        fetchUnread();
+      }
+    };
+
+    // 4. Listen to realtime event from SSE
+    const handleRealtimeEvent = () => {
+      fetchUnread();
+    };
+
+    window.addEventListener("notifications_updated", handleNotificationsUpdated);
+    window.addEventListener("vps_realtime_event", handleRealtimeEvent);
+
+    // 5. Periodic polling every 60 seconds
+    const interval = setInterval(fetchUnread, 60000);
+
+    return () => {
+      window.removeEventListener("notifications_updated", handleNotificationsUpdated);
+      window.removeEventListener("vps_realtime_event", handleRealtimeEvent);
+      clearInterval(interval);
     };
   }, []);
 
@@ -278,14 +340,19 @@ export default function Sidebar({ className = "" }: SidebarProps) {
                     ? "bg-white/15 text-[#ADC6FF]"
                     : "hover:bg-white/10 text-[#64748B] hover:text-[#DDE2F3]"
                 }`}
-                title="Xem thông báo"
+                title={unreadCount > 0 ? `Có ${unreadCount} thông báo chưa đọc` : "Xem thông báo"}
               >
                 <Bell
                   className={`w-[15.76px] h-[18px] transition-colors ${
                     pathname === "/notification" ? "text-[#ADC6FF]" : "currentColor"
                   }`}
                 />
-                <span className="absolute top-[6px] right-[6px] w-[8px] h-[8px] rounded-full bg-[#F43F5E] shadow-[0px_0px_0px_2px_#FFFFFF]"></span>
+                {unreadCount > 0 && (
+                  <span
+                    data-testid="notification-unread-dot"
+                    className="absolute top-[6px] right-[6px] w-[8px] h-[8px] rounded-full bg-[#F43F5E] shadow-[0px_0px_0px_2px_#FFFFFF] animate-pulse"
+                  />
+                )}
               </Link>
 
               {/* Button Settings (width: 27.08px, height: 33px) */}

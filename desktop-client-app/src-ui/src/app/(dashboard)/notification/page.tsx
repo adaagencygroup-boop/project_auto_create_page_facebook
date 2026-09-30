@@ -98,6 +98,19 @@ export default function NotificationPage() {
   const totalCount = notifications.length;
   const unreadCount = notifications.filter((item) => !item.is_read).length;
 
+  // Sync unreadCount to localStorage and notify global listeners (e.g. Sidebar bell badge)
+  useEffect(() => {
+    if (loading) return;
+    try {
+      localStorage.setItem("pageforge_unread_notifications_count", String(unreadCount));
+    } catch {}
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("notifications_updated", { detail: { unreadCount } })
+      );
+    }
+  }, [notifications, loading, unreadCount]);
+
   // Pagination calculation
   const totalPages = Math.ceil(filteredNotifications.length / ITEMS_PER_PAGE) || 1;
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;

@@ -128,3 +128,63 @@ export function isWithinDaysVietnam(
   const thresholdMs = compareDate.getTime() - days * 24 * 3600 * 1000;
   return d.getTime() >= thresholdMs;
 }
+
+/**
+ * Định dạng thời gian hiển thị tương đối cho thông báo theo múi giờ Việt Nam (UTC+7).
+ * - Dưới 1 phút: "Vừa xong"
+ * - Dưới 60 phút: "X phút trước"
+ * - Trong ngày hôm nay (Việt Nam): "X giờ trước"
+ * - Ngày hôm qua (Việt Nam): "Hôm qua, HH:mm"
+ * - Khác: "DD/MM/YYYY"
+ */
+export function formatNotificationRelativeTime(
+  dateStr?: string | null,
+  now: Date = new Date()
+): string {
+  if (!dateStr || typeof dateStr !== "string") return "";
+  const trimmed = dateStr.trim();
+  if (!trimmed) return "";
+
+  const date = parseToVietnamDate(trimmed);
+  if (!date) return trimmed;
+
+  const diffMs = now.getTime() - date.getTime();
+
+  // Xử lý an toàn khi thời gian nhỏ hơn 1 phút hoặc do đồng hồ máy khách lệch với server (diffMs âm)
+  if (diffMs < 60 * 1000) {
+    return "Vừa xong";
+  }
+
+  const diffMins = Math.floor(diffMs / (1000 * 60));
+  if (diffMins < 60) {
+    return `${diffMins} phút trước`;
+  }
+
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+
+  // Kiểm tra xem có cùng ngày hôm nay theo lịch Việt Nam không
+  if (diffHours < 24 && isSameDayVietnam(trimmed, now)) {
+    return `${diffHours} giờ trước`;
+  }
+
+  // Kiểm tra xem có phải Hôm qua theo lịch Việt Nam không
+  const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
+  if (isSameDayVietnam(trimmed, yesterday)) {
+    const timeFormatted = date.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    return `Hôm qua, ${timeFormatted}`;
+  }
+
+  // Định dạng chuẩn ngày tháng Việt Nam: DD/MM/YYYY
+  return date.toLocaleDateString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: VIETNAM_TIMEZONE,
+  });
+}
+

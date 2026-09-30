@@ -150,7 +150,7 @@ def broadcast_client_event(username: str, action: str, message: str, extra: dict
         "username": username,
         "action": action,
         "message": message,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.utcnow().isoformat() + "Z",
         **(extra or {})
     }
     for q in list(queues):

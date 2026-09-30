@@ -3,7 +3,7 @@ admin_schema.py — Pydantic schemas cho admin endpoints.
 """
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel
+from pydantic import BaseModel, field_serializer
 
 
 class UserApprovePayload(BaseModel):
@@ -66,6 +66,12 @@ class NotificationResponse(BaseModel):
     message: str
     is_read: bool
     created_at: datetime
+
+    @field_serializer("created_at")
+    def serialize_created_at(self, dt: datetime, _info):
+        if dt.tzinfo is None:
+            return dt.isoformat() + "Z"
+        return dt.isoformat()
 
     class Config:
         from_attributes = True

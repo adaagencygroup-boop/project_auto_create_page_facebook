@@ -1368,6 +1368,50 @@ function isWithinDaysVietnam(dateStr, days = 7, compareDate = new Date()) {
   return d.getTime() >= thresholdMs;
 }
 
+function formatNotificationRelativeTime(dateStr, now = new Date()) {
+  if (!dateStr || typeof dateStr !== "string") return "";
+  const trimmed = dateStr.trim();
+  if (!trimmed) return "";
+
+  const date = parseToVietnamDate(trimmed);
+  if (!date) return trimmed;
+
+  const diffMs = now.getTime() - date.getTime();
+
+  if (diffMs < 60 * 1000) {
+    return "Vừa xong";
+  }
+
+  const diffMins = Math.floor(diffMs / (1000 * 60));
+  if (diffMins < 60) {
+    return `${diffMins} phút trước`;
+  }
+
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+
+  if (diffHours < 24 && isSameDayVietnam(trimmed, now)) {
+    return `${diffHours} giờ trước`;
+  }
+
+  const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
+  if (isSameDayVietnam(trimmed, yesterday)) {
+    const timeFormatted = date.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: VIETNAM_TIMEZONE,
+    });
+    return `Hôm qua, ${timeFormatted}`;
+  }
+
+  return date.toLocaleDateString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: VIETNAM_TIMEZONE,
+  });
+}
+
 describe("15. Vietnam Timezone Standardization Suite", () => {
   it("Parse chuỗi ISO có múi giờ +07:00 chuẩn xác", () => {
     const date = parseToVietnamDate("2026-09-29T22:38:00+07:00");
@@ -1432,6 +1476,56 @@ describe("15. Vietnam Timezone Standardization Suite", () => {
 
     assert.equal(isWithinDaysVietnam(fourDaysAgo, 7, baseDate), true);
     assert.equal(isWithinDaysVietnam(tenDaysAgo, 7, baseDate), false);
+  });
+  describe("formatNotificationRelativeTime: Chuẩn hóa múi giờ và khắc phục lệch 7 giờ", () => {
+    // Giả định hiện tại ở Việt Nam là 11:25:00 sáng ngày 30/09/2026 (UTC: 04:25:00)
+    const nowVn = new Date("2026-09-30T11:25:00+07:00");
+
+    it("Chuỗi naive UTC từ server (không có Z) vừa tạo cách đây 10s: Hiển thị 'Vừa xong', KHÔNG bị lệch 7 giờ trước", () => {
+      // Server UTC lúc này là 04:24:50, gửi naive ISO: "2026-09-30T04:24:50"
+      const serverCreatedAtNaive = "2026-09-30T04:24:50";
+      const result = formatNotificationRelativeTime(serverCreatedAtNaive, nowVn);
+      assert.equal(result, "Vừa xong");
+    });
+
+    it("Chuỗi naive SQLite dạng 'YYYY-MM-DD HH:MM:SS' vừa tạo: Hiển thị 'Vừa xong'", () => {
+      const serverCreatedAtSqlite = "2026-09-30 04:24:55";
+      const result = formatNotificationRelativeTime(serverCreatedAtSqlite, nowVn);
+      assert.equal(result, "Vừa xong");
+    });
+
+    it("Độ lệch đồng hồ (Clock Skew): Khi client chậm hơn server 5s (diffMs âm), vẫn an toàn hiển thị 'Vừa xong'", () => {
+      const serverCreatedAtAhead = "2026-09-30T04:25:05Z";
+      const result = formatNotificationRelativeTime(serverCreatedAtAhead, nowVn);
+      assert.equal(result, "Vừa xong");
+    });
+
+    it("Thông báo tạo cách đây 15 phút: Hiển thị đúng '15 phút trước'", () => {
+      // 15 phút trước UTC là 04:10:00 (11:10:00 VN)
+      const notifTime = "2026-09-30T04:10:00";
+      const result = formatNotificationRelativeTime(notifTime, nowVn);
+      assert.equal(result, "15 phút trước");
+    });
+
+    it("Thông báo tạo cách đây 3 giờ trong cùng ngày: Hiển thị đúng '3 giờ trước'", () => {
+      // 3 giờ trước UTC là 01:25:00 (08:25:00 VN)
+      const notifTime = "2026-09-30T01:25:00Z";
+      const result = formatNotificationRelativeTime(notifTime, nowVn);
+      assert.equal(result, "3 giờ trước");
+    });
+
+    it("Thông báo tạo lúc 23:30 tối hôm qua giờ VN: Hiển thị đúng 'Hôm qua, 23:30'", () => {
+      // 23:30 tối ngày 29/09 giờ VN = 16:30:00 ngày 29/09 UTC
+      const notifYesterday = "2026-09-29T16:30:00";
+      const result = formatNotificationRelativeTime(notifYesterday, nowVn);
+      assert.equal(result, "Hôm qua, 23:30");
+    });
+
+    it("Thông báo tạo nhiều ngày trước: Hiển thị định dạng ngày chuẩn DD/MM/YYYY", () => {
+      const notifOld = "2026-09-25T08:00:00Z";
+      const result = formatNotificationRelativeTime(notifOld, nowVn);
+      assert.equal(result, "25/09/2026");
+    });
   });
 });
 
@@ -1781,16 +1875,23 @@ describe("7. Notification Idempotency & Desktop Lifecycle Deduplication", () => 
 
 describe("8. Back Navigation & Dual Banner State Suite", () => {
   // Pure logic simulation of onBackToSetup & Smart Banner State Resolver
-  function handleBackToSetup(isEnded, launchedPages, currentStorage = {}) {
+  function handleBackToSetup(isEnded, launchedPages, currentStorage = {}, existingBatch = null) {
     const storage = { ...currentStorage, pageforge_creator_view_mode: "setup" };
     let running = true;
-    let recentCompletedRun = null;
+    let recentCompletedRun = existingBatch;
 
     if (isEnded) {
       running = false;
+      let existingTimestamp = existingBatch?.timestamp;
+      if (!existingTimestamp && storage.pageforge_creator_last_completed_batch) {
+        try {
+          existingTimestamp = JSON.parse(storage.pageforge_creator_last_completed_batch)?.timestamp;
+        } catch (e) {}
+      }
+
       recentCompletedRun = {
         pagesCount: launchedPages.length,
-        timestamp: Date.now(),
+        timestamp: existingTimestamp || Date.now(),
       };
       storage.pageforge_creator_last_completed_batch = JSON.stringify(recentCompletedRun);
     }
@@ -1836,6 +1937,30 @@ describe("8. Back Navigation & Dual Banner State Suite", () => {
     assert.equal(bannerType, "COMPLETED_BATCH", "Banner phải là Mẻ Chạy Đã Hoàn Tất");
   });
 
+  it("Vào xem kết quả chi tiết rồi bấm quay lại setup nhiều lần: Timestamp hoàn tất ban đầu được bảo lưu 100%, không bị cập nhật đè", () => {
+    const pages = [{ page_name: "Page 1" }];
+    const finishedAtT0 = Date.now() - 15 * 60 * 1000; // Hoàn tất lúc 15 phút trước (ví dụ 11:10)
+
+    // Lần 1: Batch kết thúc và đã lưu vào storage lúc T0
+    const initialStorage = {
+      pageforge_creator_last_completed_batch: JSON.stringify({ pagesCount: 1, timestamp: finishedAtT0 })
+    };
+
+    // Người dùng mở xem kết quả, sau đó 8 phút sau (11:18) bấm "Quay lại Setup"
+    const stateT1 = handleBackToSetup(true, pages, initialStorage, { pagesCount: 1, timestamp: finishedAtT0 });
+    assert.equal(stateT1.recentCompletedRun.timestamp, finishedAtT0, "Lần 1 quay lại: timestamp phải giữ nguyên T0");
+
+    // Người dùng mở xem kết quả lần 2, sau đó 15 phút sau (11:25) bấm "Quay lại Setup"
+    const stateT2 = handleBackToSetup(true, pages, stateT1.storage, stateT1.recentCompletedRun);
+    assert.equal(stateT2.recentCompletedRun.timestamp, finishedAtT0, "Lần 2 quay lại: timestamp vẫn phải giữ nguyên T0");
+
+    // Banner hiển thị tương đối như thông báo: sau 15 phút phải ra "15 phút trước", không bị reset về "Vừa xong"
+    const relativeText = formatNotificationRelativeTime(
+      new Date(stateT2.recentCompletedRun.timestamp).toISOString(),
+      new Date(finishedAtT0 + 15 * 60 * 1000)
+    );
+    assert.equal(relativeText, "15 phút trước");
+  });
   it("Polling tiến trình ngầm từ trang Setup: Tự động chuyển Banner từ Đang chạy ngầm sang Hoàn tất khi engine xong", () => {
     // 1. Ban đầu đang ở Setup với tiến trình đang chạy ngầm
     let running = true;
@@ -2180,6 +2305,70 @@ describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
       assert.equal(scheduled[6].uid, "UID_A");
       assert.equal(scheduled[6].loop_round, 3);
       assert.equal(scheduled[6].page_name, "Page 7");
+    });
+  });
+  describe("Notification Unread Badge & Sidebar Sync", () => {
+    // Pure logic simulation of Sidebar badge rendering and tooltip
+    function getNotificationBadgeState(unreadCount) {
+      const showBadge = unreadCount > 0;
+      const tooltip = unreadCount > 0 ? `Có ${unreadCount} thông báo chưa đọc` : "Xem thông báo";
+      return { showBadge, tooltip };
+    }
+
+    it("ẩn hoàn toàn chấm đỏ khi không có thông báo chưa đọc (unreadCount = 0)", () => {
+      const state = getNotificationBadgeState(0);
+      assert.equal(state.showBadge, false);
+      assert.equal(state.tooltip, "Xem thông báo");
+    });
+
+    it("hiển thị chấm đỏ và tooltip số lượng khi có thông báo chưa đọc (unreadCount > 0)", () => {
+      const state1 = getNotificationBadgeState(1);
+      assert.equal(state1.showBadge, true);
+      assert.equal(state1.tooltip, "Có 1 thông báo chưa đọc");
+
+      const state5 = getNotificationBadgeState(5);
+      assert.equal(state5.showBadge, true);
+      assert.equal(state5.tooltip, "Có 5 thông báo chưa đọc");
+    });
+
+    it("tính toán chính xác unreadCount từ danh sách thông báo và cập nhật khi đánh dấu đã đọc", () => {
+      let notifs = [
+        { id: 1, title: "Thông báo 1", is_read: false },
+        { id: 2, title: "Thông báo 2", is_read: true },
+        { id: 3, title: "Thông báo 3", is_read: false },
+      ];
+
+      let unread = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unread, 2);
+      assert.equal(getNotificationBadgeState(unread).showBadge, true);
+
+      // Đánh dấu đọc thông báo 1
+      notifs = notifs.map((n) => (n.id === 1 ? { ...n, is_read: true } : n));
+      unread = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unread, 1);
+      assert.equal(getNotificationBadgeState(unread).showBadge, true);
+
+      // Đánh dấu tất cả đã đọc
+      notifs = notifs.map((n) => ({ ...n, is_read: true }));
+      unread = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unread, 0);
+      assert.equal(getNotificationBadgeState(unread).showBadge, false);
+    });
+
+    it("xử lý realtime event và tăng unreadCount khi nhận thông báo mới", () => {
+      let notifs = [
+        { id: 1, title: "Thông báo cũ", is_read: true },
+      ];
+      assert.equal(notifs.filter((n) => !n.is_read).length, 0);
+
+      // Nhận realtime event mới
+      const newEvent = { id: 2, title: "Gia hạn bản quyền", message: "Thành công", is_read: false };
+      notifs = [newEvent, ...notifs];
+
+      const unread = notifs.filter((n) => !n.is_read).length;
+      assert.equal(unread, 1);
+      assert.equal(getNotificationBadgeState(unread).showBadge, true);
+      assert.equal(getNotificationBadgeState(unread).tooltip, "Có 1 thông báo chưa đọc");
     });
   });
 });
