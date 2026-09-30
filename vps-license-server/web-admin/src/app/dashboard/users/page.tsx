@@ -1,11 +1,22 @@
 "use client";
 
-import { useState, useEffect, useMemo, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { api, User, Stats } from "@/lib/api";
-import UserTable from "@/components/UserTable";
+import UserTable, { VisibleColumns, DEFAULT_VISIBLE_COLUMNS } from "@/components/UserTable";
 import AdminUserModal from "@/components/AdminUserModal";
 import "./users.css";
+
+type DateFilterType = "all" | "today" | "7d" | "30d" | "custom";
+
+const COLUMN_CONFIG: { key: keyof VisibleColumns; label: string }[] = [
+  { key: "phone", label: "Số điện thoại / Liên hệ" },
+  { key: "hwid", label: "Mã HWID thiết bị" },
+  { key: "status", label: "Trạng thái tài khoản" },
+  { key: "expiry", label: "Thời hạn / Hết hạn" },
+  { key: "activity", label: "Thời gian hoạt động" },
+  { key: "createdAt", label: "Ngày tạo" },
+];
 
 function UsersPageContent() {
   const searchParams = useSearchParams();
@@ -20,6 +31,80 @@ function UsersPageContent() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  // 1. Date Range Filter State
+  const [dateFilter, setDateFilter] = useState<DateFilterType>("all");
+  const [customStartDate, setCustomStartDate] = useState<string>("");
+  const [customEndDate, setCustomEndDate] = useState<string>("");
+  const [isDateOpen, setIsDateOpen] = useState(false);
+  const dateRef = useRef<HTMLDivElement | null>(null);
+
+  // 3. Column Customization State
+  const [visibleColumns, setVisibleColumns] = useState<VisibleColumns>(DEFAULT_VISIBLE_COLUMNS);
+  const [isColumnOpen, setIsColumnOpen] = useState(false);
+  const colRef = useRef<HTMLDivElement | null>(null);
+
+  // Load saved visible columns from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("user_table_columns");
+      if (saved) {
+        setVisibleColumns((prev) => ({ ...prev, ...JSON.parse(saved) }));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
+  // Click outside to close dropdown popovers
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dateRef.current && !dateRef.current.contains(e.target as Node)) {
+        setIsDateOpen(false);
+      }
+      if (colRef.current && !colRef.current.contains(e.target as Node)) {
+        setIsColumnOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleToggleColumn = (key: keyof VisibleColumns) => {
+    setVisibleColumns((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem("user_table_columns", JSON.stringify(next));
+      } catch (e) {
+        console.error(e);
+      }
+      return next;
+    });
+  };
+
+  const handleResetColumns = () => {
+    setVisibleColumns(DEFAULT_VISIBLE_COLUMNS);
+    try {
+      localStorage.removeItem("user_table_columns");
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const getDateLabel = () => {
+    switch (dateFilter) {
+      case "today":
+        return "Hôm nay";
+      case "7d":
+        return "7 ngày qua";
+      case "30d":
+        return "30 ngày qua";
+      case "custom":
+        return customStartDate || customEndDate ? "Tùy chỉnh (Đang lọc)" : "Tùy chỉnh";
+      default:
+        return "Thời gian";
+    }
+  };
 
   const loadUsers = async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
@@ -67,15 +152,196 @@ function UsersPageContent() {
 
   const filteredUsers = useMemo(
     () =>
-      users.filter(
-        (u) =>
+      users.filter((u) => {
+        // Search term filter
+        const matchesSearch =
+          !searchTerm ||
           u.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
           u.contact_info.toLowerCase().includes(searchTerm.toLowerCase()) ||
           (u.hwid && u.hwid.toLowerCase().includes(searchTerm.toLowerCase())) ||
-          String(u.id).includes(searchTerm)
-      ),
-    [users, searchTerm]
+          String(u.id).includes(searchTerm);
+
+        if (!matchesSearch) return false;
+
+        // Date range filter based on created_at
+        if (dateFilter !== "all") {
+          const createdTime = new Date(u.created_at).getTime();
+          if (isNaN(createdTime)) return true;
+
+          if (dateFilter === "today") {
+            const d = new Date(u.created_at);
+            const now = new Date();
+            if (
+              d.getFullYear() !== now.getFullYear() ||
+              d.getMonth() !== now.getMonth() ||
+              d.getDate() !== now.getDate()
+            ) {
+              return false;
+            }
+          } else if (dateFilter === "7d") {
+            const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+            if (createdTime < sevenDaysAgo) return false;
+          } else if (dateFilter === "30d") {
+            const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+            if (createdTime < thirtyDaysAgo) return false;
+          } else if (dateFilter === "custom") {
+            if (customStartDate) {
+              const start = new Date(`${customStartDate}T00:00:00`).getTime();
+              if (createdTime < start) return false;
+            }
+            if (customEndDate) {
+              const end = new Date(`${customEndDate}T23:59:59.999`).getTime();
+              if (createdTime > end) return false;
+            }
+          }
+        }
+
+        return true;
+      }),
+    [users, searchTerm, dateFilter, customStartDate, customEndDate]
   );
+
+  // 2. Export to Excel (Zero-Dependency XML Spreadsheet) Handler
+  const handleExportExcel = () => {
+    if (filteredUsers.length === 0) {
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: "Không có dữ liệu người dùng để xuất", type: "error" },
+        })
+      );
+      return;
+    }
+
+    const headers = [
+      "ID",
+      "Username",
+      "SĐT / Liên hệ",
+      "HWID",
+      "Trạng thái",
+      "Ngày hết hạn",
+      "Ngày tạo",
+    ];
+
+    const getStatusText = (st: string, days: number | null) => {
+      if (st === "pending") return "Chờ duyệt";
+      if (st === "banned") return "Đã khoá";
+      if (st === "rejected") return "Đã từ chối";
+      if (days !== null && days <= 0) return "Hết hạn";
+      return "Đã duyệt";
+    };
+
+    const escapeXml = (str: string) => {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    };
+
+    const rows = filteredUsers.map((u) => [
+      `#${u.id}`,
+      u.username || "",
+      u.contact_info || "—",
+      u.hwid || "Chưa liên kết",
+      getStatusText(u.status, u.days_remaining),
+      u.expired_at ? new Date(u.expired_at).toLocaleDateString("vi-VN") : "—",
+      new Date(u.created_at).toLocaleDateString("vi-VN"),
+    ]);
+
+    const headerXml = headers
+      .map(
+        (h) =>
+          `<Cell ss:StyleID="Header"><Data ss:Type="String">${escapeXml(h)}</Data></Cell>`
+      )
+      .join("");
+
+    const rowsXml = rows
+      .map((r) => {
+        const cells = r
+          .map(
+            (val, cIdx) =>
+              `<Cell ss:StyleID="${cIdx === 0 || cIdx >= 4 ? "Center" : "Left"}"><Data ss:Type="String">${escapeXml(val)}</Data></Cell>`
+          )
+          .join("");
+        return `<Row ss:Height="22">${cells}</Row>`;
+      })
+      .join("\n");
+
+    const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:o="urn:schemas-microsoft-com:office:office"
+  xmlns:x="urn:schemas-microsoft-com:office:excel"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:html="http://www.w3.org/TR/REC-html40">
+  <Styles>
+    <Style ss:ID="Default" ss:Name="Normal">
+      <Alignment ss:Vertical="Center"/>
+      <Font ss:FontName="Segoe UI" ss:Size="10" ss:Color="#334155"/>
+    </Style>
+    <Style ss:ID="Header">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="Segoe UI" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
+      <Interior ss:Color="#2563EB" ss:Pattern="Solid"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#1D4ED8"/>
+      </Borders>
+    </Style>
+    <Style ss:ID="Left">
+      <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
+      </Borders>
+    </Style>
+    <Style ss:ID="Center">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
+      </Borders>
+    </Style>
+  </Styles>
+  <Worksheet ss:Name="Danh sách người dùng">
+    <Table>
+      <Column ss:Width="65"/>
+      <Column ss:Width="130"/>
+      <Column ss:Width="120"/>
+      <Column ss:Width="260"/>
+      <Column ss:Width="110"/>
+      <Column ss:Width="110"/>
+      <Column ss:Width="110"/>
+      <Row ss:Height="26">
+        ${headerXml}
+      </Row>
+      ${rowsXml}
+    </Table>
+  </Worksheet>
+</Workbook>`;
+
+    const blob = new Blob([xmlContent], {
+      type: "application/vnd.ms-excel;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute(
+      "download",
+      `danh_sach_nguoi_dung_${new Date().toISOString().slice(0, 10)}.xls`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    window.dispatchEvent(
+      new CustomEvent("app_toast", {
+        detail: {
+          msg: `Đã xuất thành công ${filteredUsers.length} người dùng ra file Excel`,
+          type: "success",
+        },
+      })
+    );
+  };
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -208,23 +474,184 @@ function UsersPageContent() {
             />
           </div>
 
-          <button type="button" className="users-tool-btn" title="Lọc theo thời gian">
-            <img src="/icons/users-calendar.svg" alt="" width={16} height={16} />
-            Thời gian
-          </button>
+          {/* Nút 1: Lọc thời gian */}
+          <div className="users-tool-wrap" ref={dateRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsDateOpen(!isDateOpen);
+                setIsColumnOpen(false);
+              }}
+              className={`users-tool-btn ${dateFilter !== "all" ? "users-tool-btn--active" : ""}`}
+              title="Lọc theo ngày tạo tài khoản"
+            >
+              <img src="/icons/users-calendar.svg" alt="" width={16} height={16} />
+              <span>{getDateLabel()}</span>
+              {dateFilter !== "all" && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDateFilter("all");
+                    setCustomStartDate("");
+                    setCustomEndDate("");
+                    setPage(1);
+                  }}
+                  className="users-tool-clear"
+                  title="Xoá bộ lọc thời gian"
+                >
+                  ×
+                </span>
+              )}
+            </button>
 
+            {isDateOpen && (
+              <div className="users-popover users-popover--date">
+                <div className="users-popover-title">LỌC THEO NGÀY TẠO</div>
+                <div className="users-date-options">
+                  {[
+                    { key: "all", label: "Tất cả thời gian" },
+                    { key: "today", label: "Hôm nay" },
+                    { key: "7d", label: "7 ngày qua" },
+                    { key: "30d", label: "30 ngày qua" },
+                    { key: "custom", label: "Tùy chỉnh khoảng ngày" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className={`users-date-opt-btn ${dateFilter === opt.key ? "users-date-opt-btn--active" : ""}`}
+                      onClick={() => {
+                        setDateFilter(opt.key as DateFilterType);
+                        setPage(1);
+                        if (opt.key !== "custom") {
+                          setIsDateOpen(false);
+                        }
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      {dateFilter === opt.key && <span className="users-date-check">✓</span>}
+                    </button>
+                  ))}
+                </div>
+
+                {dateFilter === "custom" && (
+                  <div className="users-custom-date-box">
+                    <div className="users-custom-field">
+                      <label className="users-custom-label">Từ ngày</label>
+                      <input
+                        type="date"
+                        value={customStartDate}
+                        onChange={(e) => {
+                          setCustomStartDate(e.target.value);
+                          setPage(1);
+                        }}
+                        className="users-date-input"
+                      />
+                    </div>
+                    <div className="users-custom-field">
+                      <label className="users-custom-label">Đến ngày</label>
+                      <input
+                        type="date"
+                        value={customEndDate}
+                        onChange={(e) => {
+                          setCustomEndDate(e.target.value);
+                          setPage(1);
+                        }}
+                        className="users-date-input"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="users-popover-actions">
+                  <button
+                    type="button"
+                    className="users-popover-btn-reset"
+                    onClick={() => {
+                      setDateFilter("all");
+                      setCustomStartDate("");
+                      setCustomEndDate("");
+                      setPage(1);
+                      setIsDateOpen(false);
+                    }}
+                  >
+                    Đặt lại
+                  </button>
+                  <button
+                    type="button"
+                    className="users-popover-btn-apply"
+                    onClick={() => setIsDateOpen(false)}
+                  >
+                    Xong
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Nút 2: Xuất dữ liệu Excel (Zero-Dependency) */}
           <button
             type="button"
-            onClick={() => loadUsers(true)}
+            onClick={handleExportExcel}
             className="users-tool-btn users-tool-btn--icon"
-            title="Xuất / làm mới"
+            title="Xuất danh sách người dùng ra file Excel (.xls)"
           >
             <img src="/icons/users-download.svg" alt="" width={16} height={16} />
           </button>
 
-          <button type="button" className="users-tool-btn users-tool-btn--icon" title="Tuỳ chỉnh cột">
-            <img src="/icons/users-sliders.svg" alt="" width={16} height={16} />
-          </button>
+          {/* Nút 3: Tuỳ chỉnh cột */}
+          <div className="users-tool-wrap" ref={colRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsColumnOpen(!isColumnOpen);
+                setIsDateOpen(false);
+              }}
+              className={`users-tool-btn users-tool-btn--icon ${isColumnOpen ? "users-tool-btn--active" : ""}`}
+              title="Tuỳ chỉnh cột hiển thị"
+            >
+              <img src="/icons/users-sliders.svg" alt="" width={16} height={16} />
+            </button>
+
+            {isColumnOpen && (
+              <div className="users-popover users-popover--columns">
+                <div className="users-popover-title">HIỂN THỊ CỘT</div>
+                <div className="users-col-list">
+                  {COLUMN_CONFIG.map((col) => {
+                    const checked = visibleColumns[col.key];
+                    return (
+                      <label key={col.key} className="users-col-item">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleColumn(col.key)}
+                          className="users-col-checkbox"
+                        />
+                        <span className="users-col-label">{col.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="users-popover-actions">
+                  <button
+                    type="button"
+                    className="users-popover-btn-reset"
+                    onClick={handleResetColumns}
+                  >
+                    Mặc định
+                  </button>
+                  <button
+                    type="button"
+                    className="users-popover-btn-apply"
+                    onClick={() => setIsColumnOpen(false)}
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="users-toolbar-right">
@@ -248,6 +675,7 @@ function UsersPageContent() {
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           onRefresh={() => loadUsers(true)}
+          visibleColumns={visibleColumns}
           pagination={{
             page: safePage,
             pageSize,
