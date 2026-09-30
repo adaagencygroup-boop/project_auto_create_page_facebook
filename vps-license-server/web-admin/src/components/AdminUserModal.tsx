@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
 import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check, AlertCircle } from "lucide-react";
 import "./AdminUserModal.css";

@@ -77,7 +77,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const displayName = adminInfo?.username || "...";
   const displayRole = adminInfo?.role === "superadmin" ? "Super Admin" : "Admin";
-  const displayEmail = adminInfo?.contact_info || "";
 
   return (
     <div className="dash-shell">

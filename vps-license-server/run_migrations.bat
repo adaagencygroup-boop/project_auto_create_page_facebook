@@ -56,6 +56,15 @@ if exist "app\migrations\add_hwid_reset_fields.py" (
     echo.
 )
 
+REM Migration 4: Add Admin Activity Logs
+if exist "app\migrations\add_admin_activity_logs.py" (
+    echo Running: add_admin_activity_logs.py
+    echo -----------------------------------------------------------
+    %PYTHON_CMD% -m app.migrations.add_admin_activity_logs
+    set MIGRATION4=%ERRORLEVEL%
+    echo.
+)
+
 echo ============================================================
 echo   Migration Summary
 echo ============================================================
@@ -67,6 +76,9 @@ if defined MIGRATION2 (
 )
 if defined MIGRATION3 (
     if "%MIGRATION3%"=="0" (echo [OK] add_hwid_reset_fields.py) else (echo [FAIL] add_hwid_reset_fields.py)
+)
+if defined MIGRATION4 (
+    if "%MIGRATION4%"=="0" (echo [OK] add_admin_activity_logs.py) else (echo [FAIL] add_admin_activity_logs.py)
 )
 echo.
 echo ============================================================

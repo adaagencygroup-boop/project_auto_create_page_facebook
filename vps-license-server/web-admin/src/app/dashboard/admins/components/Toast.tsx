@@ -1,5 +1,3 @@
-import React from "react";
-
 export type ToastState = { msg: string; type: "success" | "error" } | null;
 
 interface ToastProps {

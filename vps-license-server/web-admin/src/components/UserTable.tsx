@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { User, api } from "@/lib/api";
 import ApprovalModal from "./ApprovalModal";
-import ExtendModal from "./ExtendModal";
 import AdminUserModal from "./AdminUserModal";
 import "./UserTable.css";
 
