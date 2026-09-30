@@ -4,18 +4,19 @@ Local API routes chạy tại http://127.0.0.1:28129
 Nhận lệnh từ Desktop UI và điều phối các tác vụ automation.
 """
 import asyncio
+import base64
 import csv
 import io
+import json
 import logging
 import os
 import threading
 import time
 from datetime import timezone
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -32,6 +33,53 @@ router = APIRouter()
 executor = ThreadPoolExecutor(max_workers=10)
 
 HWID = get_hwid()
+
+
+# ─────────────────────── HELPER: OWNER SCOPE ────────────────────────────
+
+def get_owner_username(request: Optional[Request] = None, explicit_owner: Optional[str] = None) -> Optional[str]:
+    """
+    Trích xuất tên người dùng (owner_username) từ:
+    1. Tham số explicit_owner
+    2. Header 'X-Owner-Username' / 'x-owner-username'
+    3. Query parameter 'owner_username'
+    4. Header 'Authorization: Bearer <jwt_token>' (decode payload lấy sub/username)
+    """
+    if explicit_owner and str(explicit_owner).strip():
+        return str(explicit_owner).strip()
+
+    if request is not None and isinstance(request, Request):
+        try:
+            hdr = request.headers.get("x-owner-username") or request.headers.get("X-Owner-Username")
+            if hdr and hdr.strip():
+                return hdr.strip()
+        except Exception:
+            pass
+
+        try:
+            q_owner = request.query_params.get("owner_username")
+            if q_owner and q_owner.strip():
+                return q_owner.strip()
+        except Exception:
+            pass
+
+        try:
+            auth_hdr = request.headers.get("authorization") or request.headers.get("Authorization")
+            if auth_hdr and auth_hdr.startswith("Bearer "):
+                token = auth_hdr[7:].strip()
+                parts = token.split(".")
+                if len(parts) >= 2:
+                    payload_b64 = parts[1]
+                    payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
+                    payload_json = base64.b64decode(payload_b64).decode("utf-8")
+                    payload = json.loads(payload_json)
+                    user = payload.get("username") or payload.get("sub")
+                    if user and str(user).strip():
+                        return str(user).strip()
+        except Exception:
+            pass
+
+    return None
 
 
 # ─────────────────────── SCHEMAS ────────────────────────────
@@ -53,11 +101,13 @@ class AccountImportItem(BaseModel):
     client_id: Optional[str] = None
     clientId: Optional[str] = None
     proxy: Optional[str] = None
+    owner_username: Optional[str] = None
 
 
 class ImportRequest(BaseModel):
     accounts: List[AccountImportItem]
     check_status: bool = False
+    owner_username: Optional[str] = None
 
 
 class LoginRequest(BaseModel):
@@ -72,6 +122,7 @@ class CreatePageItem(BaseModel):
     email: Optional[str] = None
     address: Optional[str] = None
     loop_round: Optional[int] = 1
+    owner_username: Optional[str] = None
 
 
 class CreatePageRequest(BaseModel):
@@ -83,6 +134,7 @@ class CreatePageRequest(BaseModel):
     repeat_count: int = 1
     country_code: str = "+84"
     batch_id: Optional[str] = None
+    owner_username: Optional[str] = None
 
 
 class SettingItem(BaseModel):
@@ -120,7 +172,7 @@ async def get_hwid_endpoint():
 
 # ── Import tài khoản ──
 
-async def _check_imported_account_statuses(uids: List[str]):
+async def _check_imported_account_statuses(uids: List[str], owner_username: Optional[str] = None):
     """Check only successfully imported UIDs after the import response is sent."""
     from app.database.local_db import SessionLocal
 
@@ -139,7 +191,10 @@ async def _check_imported_account_statuses(uids: List[str]):
 
         for start in range(0, len(uids), 20):
             batch = dict(await asyncio.gather(*(check(uid) for uid in uids[start:start + 20])))
-            AccountRepo.update_profile_statuses(db, batch)
+            if owner_username:
+                AccountRepo.update_profile_statuses(db, batch, owner_username=owner_username)
+            else:
+                AccountRepo.update_profile_statuses(db, batch)
             checked += len(batch)
             live += sum(status == "live" for status in batch.values())
             broadcast("info", f"Đã kiểm tra Live/Die sau import: {checked}/{len(uids)} UID")
@@ -153,14 +208,16 @@ async def _check_imported_account_statuses(uids: List[str]):
 
 
 @router.post("/accounts/import")
-async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa)."""
+async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks, request: Request = None, db: Session = Depends(get_db)):
+    """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa) theo owner_username."""
+    owner = get_owner_username(request, req.owner_username)
     imported = 0
     imported_uids = []
     errors = []
 
     for item in req.accounts:
         try:
+            item_owner = item.owner_username or owner
             profile_path = os.path.join(
                 os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
                 "browser_profiles",
@@ -175,6 +232,7 @@ async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks,
             client_id_val = item.client_id or item.clientId
 
             data = {
+                "owner_username": item_owner,
                 "uid": item.uid,
                 "password": encrypt(item.password, HWID) if item.password else "",
                 "two_fa": encrypt(two_fa_val, HWID) if two_fa_val else None,
@@ -189,7 +247,10 @@ async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks,
                 "profile_path": profile_path,
                 "login_status": "not_logged_in",
             }
-            AccountRepo.upsert(db, data)
+            if item_owner:
+                AccountRepo.upsert(db, data, owner_username=item_owner)
+            else:
+                AccountRepo.upsert(db, data)
             imported += 1
             imported_uids.append(item.uid)
 
@@ -200,15 +261,16 @@ async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks,
     broadcast("success", f"✅ Đã import {imported} tài khoản đầy đủ trường vào database")
     unique_imported_uids = list(dict.fromkeys(imported_uids))
     if req.check_status and unique_imported_uids:
-        background_tasks.add_task(_check_imported_account_statuses, unique_imported_uids)
+        background_tasks.add_task(_check_imported_account_statuses, unique_imported_uids, owner_username=owner)
         broadcast("info", f"Đang kiểm tra Live/Die sau import cho {len(unique_imported_uids)} UID")
     return {"imported": imported, "errors": errors, "checking": len(unique_imported_uids) if req.check_status else 0}
 
 
 @router.get("/accounts")
-async def list_accounts(db: Session = Depends(get_db)):
-    """Lấy danh sách tất cả tài khoản với đầy đủ dữ liệu giải mã."""
-    accounts = AccountRepo.get_all(db)
+async def list_accounts(request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
+    """Lấy danh sách tất cả tài khoản với đầy đủ dữ liệu giải mã theo tài khoản người dùng."""
+    owner = get_owner_username(request, owner_username)
+    accounts = AccountRepo.get_all(db, owner_username=owner)
     result = []
     for a in accounts:
         password_plain = ""
@@ -233,6 +295,7 @@ async def list_accounts(db: Session = Depends(get_db)):
 
         result.append({
             "id": a.id,
+            "owner_username": a.owner_username,
             "uid": a.uid,
             "password": password_plain,
             "twofa_secret": two_fa_plain,
@@ -253,9 +316,10 @@ async def list_accounts(db: Session = Depends(get_db)):
 
 
 @router.post("/accounts/check-status")
-async def check_account_statuses(db: Session = Depends(get_db)):
-    """Check each saved UID's public Facebook profile and persist Live/Die."""
-    uids = [account.uid for account in AccountRepo.get_all(db)]
+async def check_account_statuses(request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
+    """Check each saved UID's public Facebook profile and persist Live/Die for current owner."""
+    owner = get_owner_username(request, owner_username)
+    uids = [account.uid for account in AccountRepo.get_all(db, owner_username=owner)]
     semaphore = asyncio.Semaphore(2)
 
     async def check(uid: str):
@@ -264,7 +328,10 @@ async def check_account_statuses(db: Session = Depends(get_db)):
 
     statuses = dict(await asyncio.gather(*(check(uid) for uid in uids)))
 
-    AccountRepo.update_profile_statuses(db, statuses)
+    if owner:
+        AccountRepo.update_profile_statuses(db, statuses, owner_username=owner)
+    else:
+        AccountRepo.update_profile_statuses(db, statuses)
     live_count = sum(status == "live" for status in statuses.values())
     broadcast("info", f"Đã kiểm tra {len(statuses)} UID: {live_count} Live, {len(statuses) - live_count} Die")
     return {"statuses": statuses, "live": live_count, "die": len(statuses) - live_count}
@@ -284,10 +351,12 @@ class SingleAccountItem(BaseModel):
     token_hotmail: Optional[str] = None
     client_id: Optional[str] = None
     proxy: Optional[str] = None
+    owner_username: Optional[str] = None
 
 
 class BulkDeleteRequest(BaseModel):
     uids: List[str]
+    owner_username: Optional[str] = None
 
 
 class OpenBrowserRequest(BaseModel):
@@ -295,8 +364,9 @@ class OpenBrowserRequest(BaseModel):
 
 
 @router.post("/accounts/single")
-async def add_or_update_single_account(item: SingleAccountItem, db: Session = Depends(get_db)):
-    """Thêm mới hoặc cập nhật 1 tài khoản thủ công với đầy đủ 10 trường."""
+async def add_or_update_single_account(item: SingleAccountItem, request: Request = None, db: Session = Depends(get_db)):
+    """Thêm mới hoặc cập nhật 1 tài khoản thủ công với đầy đủ 10 trường theo owner."""
+    owner = get_owner_username(request, item.owner_username)
     profile_path = os.path.join(
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
         "browser_profiles",
@@ -305,6 +375,7 @@ async def add_or_update_single_account(item: SingleAccountItem, db: Session = De
     os.makedirs(profile_path, exist_ok=True)
 
     data = {
+        "owner_username": owner,
         "uid": item.uid,
         "password": encrypt(item.password, HWID) if item.password else "",
         "two_fa": encrypt(item.two_fa, HWID) if item.two_fa else None,
@@ -319,15 +390,19 @@ async def add_or_update_single_account(item: SingleAccountItem, db: Session = De
         "profile_path": profile_path,
         "login_status": "not_logged_in",
     }
-    account = AccountRepo.upsert(db, data)
+    if owner:
+        account = AccountRepo.upsert(db, data, owner_username=owner)
+    else:
+        account = AccountRepo.upsert(db, data)
     broadcast("success", f"💾 Đã lưu thông tin tài khoản UID: {item.uid}")
     return {"success": True, "uid": account.uid}
 
 
 @router.get("/accounts/{uid}")
-async def get_account_detail(uid: str, db: Session = Depends(get_db)):
+async def get_account_detail(uid: str, request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
     """Lấy chi tiết 1 tài khoản đầy đủ 10 trường (có giải mã pass/2fa/passmail)."""
-    account = AccountRepo.get_by_uid(db, uid)
+    owner = get_owner_username(request, owner_username)
+    account = AccountRepo.get_by_uid(db, uid, owner_username=owner)
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
 
@@ -352,6 +427,8 @@ async def get_account_detail(uid: str, db: Session = Depends(get_db)):
             pass_mail_plain = ""
 
     return {
+        "id": account.id,
+        "owner_username": account.owner_username,
         "uid": account.uid,
         "password": password_plain,
         "two_fa": two_fa_plain,
@@ -368,16 +445,16 @@ async def get_account_detail(uid: str, db: Session = Depends(get_db)):
     }
 
 
-
 @router.post("/accounts/bulk-delete")
-async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get_db)):
-    """Xóa nhiều tài khoản và các browser profile có UID tương ứng."""
+async def bulk_delete_accounts(req: BulkDeleteRequest, request: Request = None, db: Session = Depends(get_db)):
+    """Xóa nhiều tài khoản và các browser profile có UID tương ứng theo owner."""
+    owner = get_owner_username(request, req.owner_username)
     deleted_count = 0
     deleted_profile_count = 0
     errors = []
 
     for uid in req.uids:
-        account_exists = AccountRepo.get_by_uid(db, uid) is not None
+        account_exists = AccountRepo.get_by_uid(db, uid, owner_username=owner) is not None
 
         try:
             removed_profiles = delete_profiles_by_uid(uid)
@@ -387,7 +464,7 @@ async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get
             continue
 
         if account_exists:
-            if AccountRepo.delete(db, uid):
+            if AccountRepo.delete(db, uid, owner_username=owner):
                 deleted_count += 1
             else:
                 errors.append({"uid": uid, "error": "Không thể xóa tài khoản khỏi cơ sở dữ liệu"})
@@ -403,9 +480,10 @@ async def bulk_delete_accounts(req: BulkDeleteRequest, db: Session = Depends(get
 
 
 @router.delete("/accounts/{uid}")
-async def delete_account(uid: str, db: Session = Depends(get_db)):
-    """Xóa tài khoản và folder UID tại cả hai nơi lưu browser profile."""
-    account_exists = AccountRepo.get_by_uid(db, uid) is not None
+async def delete_account(uid: str, request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
+    """Xóa tài khoản và folder UID tại cả hai nơi lưu browser profile theo owner."""
+    owner = get_owner_username(request, owner_username)
+    account_exists = AccountRepo.get_by_uid(db, uid, owner_username=owner) is not None
 
     try:
         deleted_profiles = delete_profiles_by_uid(uid)
@@ -417,7 +495,7 @@ async def delete_account(uid: str, db: Session = Depends(get_db)):
             detail=f"Không thể xóa folder profile của UID {uid}: {exc}",
         ) from exc
 
-    deleted = AccountRepo.delete(db, uid) if account_exists else False
+    deleted = AccountRepo.delete(db, uid, owner_username=owner) if account_exists else False
     if account_exists and not deleted:
         raise HTTPException(status_code=500, detail="Không thể xóa tài khoản khỏi cơ sở dữ liệu")
     if not deleted and not deleted_profiles:
@@ -648,7 +726,7 @@ def wait_if_paused():
 
 # ── Tạo Page ──
 
-def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "+84"):
+def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "+84", owner_username: Optional[str] = None):
     """Worker tạo Page chạy trong thread pool."""
     from app.automation.browser_manager import create_driver, human_sleep, get_profile_lock, close_driver_for_uid
     from app.automation.page_flow import run_page_creation, finalize_page, clean_facebook_page_url
@@ -661,6 +739,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
     if stop_task_requested:
         return
 
+    owner = owner_username or item.get("owner_username")
     uid = item["uid"]
     page_name = item["page_name"]
     broadcast("info", f"🤖 [{uid}] Bắt đầu xử lý page: '{page_name}' (Mã QG: {country_code})", uid=uid, extra={"action": "step", "page_name": page_name, "step": "Bước 1/5: Bắt đầu xử lý & kết nối nick", "subStage": "Khởi tạo môi trường", "percent": 15})
@@ -676,7 +755,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
     try:
         if stop_task_requested:
             return {"success": False, "reason": "stopped"}
-        account = AccountRepo.get_by_uid(db, uid)
+        account = AccountRepo.get_by_uid(db, uid, owner_username=owner) or AccountRepo.get_by_uid(db, uid)
         if not account:
             broadcast("error", f"❌ [{uid}] Không tìm thấy tài khoản", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             return {"success": False, "reason": "not_found"}
@@ -771,12 +850,13 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             broadcast("error", f"❌ [{uid}] Phiên đăng nhập không hợp lệ: {login_check['error']}", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             AccountRepo.update_login_status(db, uid, "failed")
             PageRepo.create(db, {
+                "owner_username": owner,
                 "creator_fb_uid": uid,
                 "shared_admin_uid": target_admin_uid,
                 "page_name": page_name,
                 "status": "FAILED",
                 "log_detail": f"Lỗi đăng nhập: {login_check['error']}",
-            })
+            }, owner_username=owner)
             return {"success": False, "reason": "login_failed", "error": login_check["error"]}
 
         if login_check.get("reloaded"):
@@ -811,12 +891,13 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         if not page_result["success"]:
             broadcast("error", f"❌ [{uid}] Tạo page thất bại: {page_result['error']}", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             PageRepo.create(db, {
+                "owner_username": owner,
                 "creator_fb_uid": uid,
                 "shared_admin_uid": target_admin_uid,
                 "page_name": page_name,
                 "status": "FAILED",
                 "log_detail": page_result["error"],
-            })
+            }, owner_username=owner)
             return {"success": False, "reason": "page_create_failed", "error": page_result["error"]}
 
         # Hoàn tất (Skip WhatsApp, Done)
@@ -843,6 +924,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         wait_if_paused()
         if stop_task_requested:
             PageRepo.create(db, {
+                "owner_username": owner,
                 "creator_fb_uid": uid,
                 "shared_admin_uid": target_admin_uid,
                 "page_name": page_name,
@@ -850,7 +932,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
                 "page_url": final_url_so_far,
                 "status": "PARTIAL",
                 "log_detail": "Đã dừng trước khi cấp quyền admin.",
-            })
+            }, owner_username=owner)
             broadcast("warning", f"⏹️ [{uid}] Đã nhận lệnh dừng trước khi cấp quyền admin.", uid=uid, extra={"action": "completed", "page_name": page_name, "page_url": final_url_so_far, "percent": 100})
             return
 
@@ -914,6 +996,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         # ── Lưu kết quả vào DB ──
         PageRepo.create(db, {
+            "owner_username": owner,
             "creator_fb_uid": uid,
             "shared_admin_uid": target_admin_uid,
             "page_name": page_name,
@@ -921,7 +1004,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             "page_url": final_url_so_far,
             "status": status,
             "log_detail": log,
-        })
+        }, owner_username=owner)
 
         url_msg = f" ({final_url_so_far})" if final_url_so_far else ""
         if status == "SUCCESS":
@@ -939,12 +1022,13 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             broadcast("error", f"💥 [{uid}] Lỗi nghiêm trọng: {e}", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             try:
                 PageRepo.create(db, {
+                    "owner_username": owner,
                     "creator_fb_uid": uid,
                     "shared_admin_uid": target_admin_uid,
                     "page_name": page_name,
                     "status": "FAILED",
                     "log_detail": str(e),
-                })
+                }, owner_username=owner)
             except Exception:
                 pass
         return {"success": False, "error": str(e)}
@@ -989,13 +1073,31 @@ current_task_status = {
     "start_time": 0,
     "batch_id": "",
     "finished_time": 0,
+    "owner_username": "",
 }
 
 
 @router.get("/tasks/status")
-async def get_task_status():
+async def get_task_status(request: Request = None, owner_username: Optional[str] = None):
     """Lấy trạng thái thực thi hiện tại của Local Engine."""
     global current_task_status, pause_task_requested, stop_task_requested
+    owner = get_owner_username(request, owner_username)
+    status_owner = current_task_status.get("owner_username", "")
+    if owner and status_owner and status_owner != owner:
+        return {
+            "running": False,
+            "total_pages": 0,
+            "repeat_count": 1,
+            "threads": 2,
+            "target_admin_uid": "",
+            "pages": [],
+            "start_time": 0,
+            "batch_id": "",
+            "finished_time": 0,
+            "owner_username": owner,
+            "paused": False,
+            "stopped": False,
+        }
     return {
         **current_task_status,
         "paused": pause_task_requested,
@@ -1023,12 +1125,13 @@ async def stop_tasks():
 
 
 @router.post("/tasks/start")
-async def start_create_pages(req: CreatePageRequest, background_tasks: BackgroundTasks):
+async def start_create_pages(req: CreatePageRequest, background_tasks: BackgroundTasks, request: Request = None):
     """Bắt đầu tạo Page hàng loạt trong background với hỗ trợ dừng, delay ngẫu nhiên & số lần lặp."""
     global stop_task_requested, pause_task_requested, current_task_status, active_creator_task
     stop_task_requested = False
     pause_task_requested = False
 
+    owner = get_owner_username(request, req.owner_username)
     req.threads = max(1, min(10, req.threads))
     total_pages_per_run = len(req.pages)
     now_ts = int(time.time() * 1000)
@@ -1042,6 +1145,7 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
     current_task_status["start_time"] = now_ts
     current_task_status["batch_id"] = batch_id
     current_task_status["finished_time"] = 0
+    current_task_status["owner_username"] = owner or ""
 
     broadcast("info", f"🚀 Bắt đầu tạo {total_pages_per_run} Page ({req.repeat_count} vòng lặp, {req.threads} luồng, Delay random: {req.delay_min}-{req.delay_max}s)...")
 
@@ -1095,6 +1199,8 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
 
                 page_dict = page_item.model_dump() if hasattr(page_item, "model_dump") else page_item.dict()
                 page_dict["uid"] = uid
+                if owner:
+                    page_dict["owner_username"] = owner
                 page_name = page_item.page_name
 
                 # Thông báo cho FE cập nhật dòng page này gán cho UID này
@@ -1126,6 +1232,7 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
                             page_dict,
                             req.target_admin_uid,
                             req.country_code,
+                            owner,
                         )
                         if isinstance(res, dict):
                             worker_succeeded = res.get("success", False)
@@ -1232,14 +1339,16 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
 # ── Lịch sử Page ──
 
 @router.get("/pages/history")
-async def page_history(db: Session = Depends(get_db)):
-    """Lấy toàn bộ lịch sử Page đã tạo."""
+async def page_history(request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
+    """Lấy toàn bộ lịch sử Page đã tạo theo owner_username."""
     from app.automation.page_flow import clean_facebook_page_url
     from app.database.local_db import to_vn_iso
-    pages = PageRepo.get_all(db)
+    owner = get_owner_username(request, owner_username)
+    pages = PageRepo.get_all(db, owner_username=owner)
     return [
         {
             "id": p.id,
+            "owner_username": p.owner_username,
             "creator_fb_uid": p.creator_fb_uid,
             "shared_admin_uid": p.shared_admin_uid,
             "page_name": p.page_name,

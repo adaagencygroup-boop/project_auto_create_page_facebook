@@ -183,104 +183,156 @@ export const vpsApi = {
   },
 };
 
+function getLocalHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...extraHeaders,
+  };
+  const token = getAuthToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const user = getAuthUser();
+  if (user) {
+    headers["X-Owner-Username"] = user;
+  }
+  return headers;
+}
+
 export const localApi = {
   checkHealth: () =>
-    fetch(`${getLocalEngineBase()}/health`).then((r) => r.json()),
+    fetch(`${getLocalEngineBase()}/health`, {
+      headers: getLocalHeaders(),
+    }).then((r) => r.json()),
 
   getHwid: (): Promise<{ hwid: string }> =>
-    fetch(`${getLocalEngineBase()}/hwid`).then((r) => r.json()),
+    fetch(`${getLocalEngineBase()}/hwid`, {
+      headers: getLocalHeaders(),
+    }).then((r) => r.json()),
 
-  importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> =>
-    fetch(`${getLocalEngineBase()}/accounts/import`, {
+  importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> => {
+    const user = getAuthUser();
+    return fetch(`${getLocalEngineBase()}/accounts/import`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accounts, check_status: checkStatus }),
+      headers: getLocalHeaders(),
+      body: JSON.stringify({ accounts, check_status: checkStatus, owner_username: user }),
     }).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
-    }),
+    });
+  },
 
-  getAccounts: (): Promise<Account[]> =>
-    fetch(`${getLocalEngineBase()}/accounts`).then(async (r) => {
+  getAccounts: (): Promise<Account[]> => {
+    const user = getAuthUser();
+    const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
+    return fetch(`${getLocalEngineBase()}/accounts${query}`, {
+      headers: getLocalHeaders(),
+    }).then(async (r) => {
       if (!r.ok) return [];
       const data = await r.json();
       return Array.isArray(data) ? data : [];
-    }).catch(() => []),
+    }).catch(() => []);
+  },
 
-  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> =>
-    fetch(`${getLocalEngineBase()}/accounts/check-status`, { method: "POST" }).then(async (r) => {
+  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> => {
+    const user = getAuthUser();
+    const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
+    return fetch(`${getLocalEngineBase()}/accounts/check-status${query}`, {
+      method: "POST",
+      headers: getLocalHeaders(),
+    }).then(async (r) => {
       const data = await r.json();
       if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
-    }),
+    });
+  },
 
-  addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) =>
-    fetch(`${getLocalEngineBase()}/accounts/single`, {
+  addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) => {
+    const user = getAuthUser();
+    return fetch(`${getLocalEngineBase()}/accounts/single`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(account),
-    }).then((r) => r.json()),
+      headers: getLocalHeaders(),
+      body: JSON.stringify({ ...account, owner_username: user }),
+    }).then((r) => r.json());
+  },
 
-  getAccountDetail: (uid: string): Promise<Account> =>
-    fetch(`${getLocalEngineBase()}/accounts/${encodeURIComponent(uid)}`).then(async (r) => {
-      const data = await r.json();
-      if (!r.ok) throw new Error(formatApiError(data));
-      return data;
-    }),
-
-  deleteAccount: (uid: string) =>
-    fetch(`${getLocalEngineBase()}/accounts/${encodeURIComponent(uid)}`, { method: "DELETE" }).then(async (r) => {
-      const data = await r.json();
-      if (!r.ok) throw new Error(formatApiError(data));
-      return data;
-    }),
-
-  bulkDeleteAccounts: (uids: string[]) =>
-    fetch(`${getLocalEngineBase()}/accounts/bulk-delete`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uids }),
+  getAccountDetail: (uid: string): Promise<Account> => {
+    const user = getAuthUser();
+    const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
+    return fetch(`${getLocalEngineBase()}/accounts/${encodeURIComponent(uid)}${query}`, {
+      headers: getLocalHeaders(),
     }).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
-    }),
+    });
+  },
+
+  deleteAccount: (uid: string) => {
+    const user = getAuthUser();
+    const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
+    return fetch(`${getLocalEngineBase()}/accounts/${encodeURIComponent(uid)}${query}`, {
+      method: "DELETE",
+      headers: getLocalHeaders(),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
+
+  bulkDeleteAccounts: (uids: string[]) => {
+    const user = getAuthUser();
+    return fetch(`${getLocalEngineBase()}/accounts/bulk-delete`, {
+      method: "POST",
+      headers: getLocalHeaders(),
+      body: JSON.stringify({ uids, owner_username: user }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
+  },
 
   openLiveBrowser: (uid: string) =>
     fetch(`${getLocalEngineBase()}/tasks/open-browser`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getLocalHeaders(),
       body: JSON.stringify({ uid }),
     }).then((r) => r.json()),
 
-  loginAccounts: (uids: string[], threads: number) =>
-    fetch(`${getLocalEngineBase()}/tasks/login`, {
+  loginAccounts: (uids: string[], threads: number) => {
+    const user = getAuthUser();
+    return fetch(`${getLocalEngineBase()}/tasks/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uids, threads }),
+      headers: getLocalHeaders(),
+      body: JSON.stringify({ uids, threads, owner_username: user }),
     }).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
-    }),
+    });
+  },
 
-  startPageCreation: (payload: CreatePageRequest) =>
-    fetch(`${getLocalEngineBase()}/tasks/start`, {
+  startPageCreation: (payload: CreatePageRequest) => {
+    const user = getAuthUser();
+    return fetch(`${getLocalEngineBase()}/tasks/start`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: getLocalHeaders(),
+      body: JSON.stringify({ ...payload, owner_username: user }),
     }).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
-    }),
+    });
+  },
 
   pausePageCreation: () =>
     fetch(`${getLocalEngineBase()}/tasks/pause`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getLocalHeaders(),
     }).then(async (r) => {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -295,7 +347,7 @@ export const localApi = {
   resumePageCreation: () =>
     fetch(`${getLocalEngineBase()}/tasks/resume`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getLocalHeaders(),
     }).then(async (r) => {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -319,34 +371,47 @@ export const localApi = {
     start_time?: number;
     batch_id?: string;
     finished_time?: number;
-  }> =>
-    fetch(`${getLocalEngineBase()}/tasks/status`)
+    owner_username?: string;
+  }> => {
+    const user = getAuthUser();
+    const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
+    return fetch(`${getLocalEngineBase()}/tasks/status${query}`, {
+      headers: getLocalHeaders(),
+    })
       .then(async (r) => {
         if (!r.ok) return { running: false };
         const data = await r.json().catch(() => ({ running: false }));
         return data || { running: false };
       })
-      .catch(() => ({ running: false })),
+      .catch(() => ({ running: false }));
+  },
 
   stopPageCreation: () =>
     fetch(`${getLocalEngineBase()}/tasks/stop`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getLocalHeaders(),
     }).then(async (r) => {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     }),
 
-  getHistory: () =>
-    fetch(`${getLocalEngineBase()}/pages/history`).then(async (r) => {
+  getHistory: () => {
+    const user = getAuthUser();
+    const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
+    return fetch(`${getLocalEngineBase()}/pages/history${query}`, {
+      headers: getLocalHeaders(),
+    }).then(async (r) => {
       if (!r.ok) return [];
       const data = await r.json();
       return Array.isArray(data) ? data : [];
-    }).catch(() => []),
+    }).catch(() => []);
+  },
 
   getSettings: (): Promise<Record<string, string>> =>
-    fetch(`${getLocalEngineBase()}/settings`).then(async (r) => {
+    fetch(`${getLocalEngineBase()}/settings`, {
+      headers: getLocalHeaders(),
+    }).then(async (r) => {
       if (!r.ok) return {};
       const data = await r.json();
       return data || {};
@@ -355,7 +420,7 @@ export const localApi = {
   saveSetting: (key: string, value: string) =>
     fetch(`${getLocalEngineBase()}/settings`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getLocalHeaders(),
       body: JSON.stringify({ key, value }),
     }).then((r) => r.json()),
 };

@@ -35,6 +35,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
 import { formatVietnamTime, formatNotificationRelativeTime } from "@/lib/date-utils";
+import { getAuthUser, clearUserWorkspaceState } from "@/lib/auth";
 
 const COUNTRY_LIST = [
   {
@@ -366,8 +367,12 @@ export default function PageCreatorRunnerPage() {
   const [viewMode, setViewMode] = useState<"setup" | "running">(() => {
     if (typeof window !== "undefined") {
       try {
-        const saved = localStorage.getItem("pageforge_creator_view_mode");
-        if (saved === "running") return "running";
+        const activeUser = localStorage.getItem("pageforge_creator_active_user");
+        const currentUser = localStorage.getItem("username");
+        if (activeUser && currentUser && activeUser === currentUser) {
+          const saved = localStorage.getItem("pageforge_creator_view_mode");
+          if (saved === "running") return "running";
+        }
       } catch (e) {}
     }
     return "setup";
@@ -375,8 +380,12 @@ export default function PageCreatorRunnerPage() {
   const [launchedPages, setLaunchedPages] = useState<CreatePageItem[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const saved = localStorage.getItem("pageforge_creator_launched_pages");
-        if (saved) return JSON.parse(saved);
+        const activeUser = localStorage.getItem("pageforge_creator_active_user");
+        const currentUser = localStorage.getItem("username");
+        if (activeUser && currentUser && activeUser === currentUser) {
+          const saved = localStorage.getItem("pageforge_creator_launched_pages");
+          if (saved) return JSON.parse(saved);
+        }
       } catch (e) {}
     }
     return [];
@@ -388,11 +397,15 @@ export default function PageCreatorRunnerPage() {
   } | null>(() => {
     if (typeof window !== "undefined") {
       try {
-        const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed && typeof parsed.timestamp === "number" && Date.now() - parsed.timestamp < 24 * 3600 * 1000) {
-            return parsed;
+        const activeUser = localStorage.getItem("pageforge_creator_active_user");
+        const currentUser = localStorage.getItem("username");
+        if (activeUser && currentUser && activeUser === currentUser) {
+          const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && typeof parsed.timestamp === "number" && Date.now() - parsed.timestamp < 24 * 3600 * 1000) {
+              return parsed;
+            }
           }
         }
       } catch (e) {}
@@ -401,7 +414,11 @@ export default function PageCreatorRunnerPage() {
   });
   const [currentBatchId, setCurrentBatchId] = useState<string>(() => {
     if (typeof window !== "undefined") {
-      return localStorage.getItem("pageforge_creator_current_batch_id") || "";
+      const activeUser = localStorage.getItem("pageforge_creator_active_user");
+      const currentUser = localStorage.getItem("username");
+      if (activeUser && currentUser && activeUser === currentUser) {
+        return localStorage.getItem("pageforge_creator_current_batch_id") || "";
+      }
     }
     return "";
   });
@@ -450,6 +467,21 @@ export default function PageCreatorRunnerPage() {
   useEffect(() => {
     setIsMounted(true);
     try {
+      const currentUser = getAuthUser();
+      const activeUser = localStorage.getItem("pageforge_creator_active_user");
+
+      if (!activeUser || activeUser !== currentUser) {
+        clearUserWorkspaceState();
+        localStorage.setItem("pageforge_creator_active_user", currentUser || "");
+        setViewMode("setup");
+        setLaunchedPages([]);
+        setRecentCompletedRun(null);
+        setCurrentBatchId("");
+        setPageNamesText("");
+        setTaskStartTime(0);
+        return;
+      }
+
       const savedPageNames = localStorage.getItem("pageforge_creator_page_names");
       if (savedPageNames !== null) setPageNamesText(savedPageNames);
 
@@ -645,27 +677,30 @@ export default function PageCreatorRunnerPage() {
         }
       } else {
         setRunning(false);
-        if (taskStatus && taskStatus.batch_id) {
+        const currentUser = getAuthUser();
+        const isOwnerMatch = !taskStatus?.owner_username || taskStatus.owner_username === currentUser;
+
+        if (isOwnerMatch && taskStatus && taskStatus.batch_id) {
           setCurrentBatchId(taskStatus.batch_id);
           try {
             localStorage.setItem("pageforge_creator_current_batch_id", taskStatus.batch_id);
           } catch (e) {}
         }
-        if (taskStatus && taskStatus.pages && taskStatus.pages.length > 0) {
+        if (isOwnerMatch && taskStatus && taskStatus.pages && taskStatus.pages.length > 0) {
           setLaunchedPages(taskStatus.pages);
           try {
             localStorage.setItem("pageforge_creator_launched_pages", JSON.stringify(taskStatus.pages));
           } catch (e) {}
         }
-        if (taskStatus && taskStatus.start_time) {
+        if (isOwnerMatch && taskStatus && taskStatus.start_time) {
           setTaskStartTime(taskStatus.start_time);
         }
         // If task finished and has finished_time, check if recentCompletedRun needs syncing
-        if (taskStatus && taskStatus.finished_time && taskStatus.finished_time > 0) {
+        if (isOwnerMatch && taskStatus && taskStatus.finished_time && taskStatus.finished_time > 0 && taskStatus.pages && taskStatus.pages.length > 0) {
           const finishedBatchId = taskStatus.batch_id || "";
           setRecentCompletedRun((prev) => {
             if (prev && prev.batchId === finishedBatchId && prev.timestamp) return prev;
-            let completionTimestamp = taskStatus.finished_time;
+            let completionTimestamp = taskStatus.finished_time || Date.now();
             let pagesCount = taskStatus.pages?.length || 0;
             try {
               const saved = localStorage.getItem("pageforge_creator_last_completed_batch");
@@ -689,9 +724,11 @@ export default function PageCreatorRunnerPage() {
           });
         }
         const savedMode = localStorage.getItem("pageforge_creator_view_mode");
-        if (savedMode === "running") {
-          // Engine đã dừng — giữ nguyên running view để hiện banner hoàn tất và xuất CSV
+        if (isOwnerMatch && savedMode === "running" && launchedPages.length > 0) {
+          // Engine đã dừng — giữ nguyên running view nếu người dùng này vừa chạy batch
           setViewMode("running");
+        } else if (!isOwnerMatch || !taskStatus?.pages || taskStatus.pages.length === 0) {
+          setViewMode("setup");
         }
       }
     } catch (err) {

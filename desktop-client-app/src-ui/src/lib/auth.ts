@@ -63,8 +63,29 @@ export function getAuthUser(): string | null {
 }
 
 //Lưu phiên đăng nhập mới
+export function clearUserWorkspaceState() {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("pageforge_")) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+    sessionStorage.clear();
+  } catch (e) {
+    console.error("Error clearing user workspace state:", e);
+  }
+}
+
 export function saveAuthSession(token: string, username: string, rememberUsername = false) {
   if (typeof window === "undefined") return;
+  const oldUser = localStorage.getItem("username");
+  if (oldUser && oldUser !== username) {
+    clearUserWorkspaceState();
+  }
   localStorage.setItem("user_token", token);
   localStorage.setItem("username", username);
   if (rememberUsername) {
@@ -81,7 +102,7 @@ export function clearAuthSession(redirectToLogin = true) {
   localStorage.removeItem("username");
   localStorage.removeItem("pending_username");
   localStorage.removeItem("locked_username");
-  sessionStorage.clear();
+  clearUserWorkspaceState();
 
   if (redirectToLogin) {
     // Sử dụng location.replace để xóa bỏ trang bảo mật khỏi stack lịch sử của trình duyệt
@@ -89,3 +110,4 @@ export function clearAuthSession(redirectToLogin = true) {
     window.location.replace("/login");
   }
 }
+
