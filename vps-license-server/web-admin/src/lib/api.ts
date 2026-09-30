@@ -196,6 +196,15 @@ export const api = {
   markAllRead: () =>
     fetchApi("/api/v1/admin/notifications/read-all", { method: "PUT" }),
 
+  deleteNotification: (id: number) =>
+    fetchApi(`/api/v1/admin/notifications/${id}`, { method: "DELETE" }),
+
+  batchDeleteNotifications: (ids: number[]) =>
+    fetchApi("/api/v1/admin/notifications/batch-delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+
   getUserSessions: (userId: number): Promise<UserSessionSummary> =>
     fetchApi(`/api/v1/auth/user-sessions/${userId}`),
 

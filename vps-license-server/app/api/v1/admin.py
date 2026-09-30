@@ -21,7 +21,7 @@ from app.models.admin_activity_log import AdminActivityLog
 from app.schemas.admin_schema import (
     UserApprovePayload, ExtendDaysPayload, ResetHwidPayload,
     UserCreatePayload, UserEditPayload,
-    UserResponse, NotificationResponse
+    UserResponse, NotificationResponse, BatchDeleteNotificationsPayload
 )
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin"])
@@ -870,6 +870,25 @@ async def mark_all_read(db: Session = Depends(get_db)):
     ).update({"is_read": True}, synchronize_session=False)
     db.commit()
     return {"marked": True}
+
+
+@router.delete("/notifications/{notif_id}")
+async def delete_notification(notif_id: int, db: Session = Depends(get_db)):
+    notif = db.query(SystemNotification).filter(SystemNotification.id == notif_id).first()
+    if not notif:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông báo")
+    db.delete(notif)
+    db.commit()
+    return {"deleted": True, "id": notif_id}
+
+
+@router.post("/notifications/batch-delete")
+async def batch_delete_notifications(payload: BatchDeleteNotificationsPayload, db: Session = Depends(get_db)):
+    if not payload.ids:
+        return {"deleted_count": 0}
+    deleted = db.query(SystemNotification).filter(SystemNotification.id.in_(payload.ids)).delete(synchronize_session=False)
+    db.commit()
+    return {"deleted_count": deleted}
 
 
 @router.get("/notifications/stream")

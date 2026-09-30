@@ -14,7 +14,22 @@ import {
   Cpu,
   ChevronLeft,
   ChevronRight,
+  X,
+  ExternalLink,
+  Clock,
+  Bell,
 } from "lucide-react";
+
+export interface NotificationItem {
+  id: number;
+  type: string;
+  user_id: number | null;
+  username: string;
+  content: string;
+  rawMessage: string;
+  is_read: boolean;
+  created_at: string;
+}
 
 export default function SystemNotificationsPage() {
   const router = useRouter();
@@ -32,6 +47,10 @@ export default function SystemNotificationsPage() {
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  // Viewing detail & action states
+  const [viewingItem, setViewingItem] = useState<NotificationItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchData = async () => {
     setLoading(true);
@@ -77,13 +96,13 @@ export default function SystemNotificationsPage() {
   }, [users]);
 
   // Real data mapped from API
-  const displayList = useMemo(() => {
-    return notifications.map((n, idx) => {
+  const displayList = useMemo<NotificationItem[]>(() => {
+    return notifications.map((n) => {
       const u = n.user_id ? userMap[n.user_id] : null;
       let username = u?.username;
       if (!username) {
         const match = n.message?.match(/đăng ký:\s*([^\s|]+)/i);
-        username = match ? match[1] : (n.user_id ? `user00${n.user_id}` : `user`);
+        username = match ? match[1] : (n.user_id ? `user00${n.user_id}` : `Hệ thống`);
       }
 
       const isNewReg = n.type === "NEW_REGISTRATION";
@@ -96,9 +115,10 @@ export default function SystemNotificationsPage() {
       return {
         id: n.id,
         type: n.type.includes("HWID") ? "RESET_HWID" : n.type,
-        user_id: n.user_id || idx + 1,
+        user_id: n.user_id || null,
         username,
         content: contentText,
+        rawMessage: n.message,
         is_read: n.is_read,
         created_at: formatUtcDateTime(n.created_at),
       };
@@ -178,19 +198,58 @@ export default function SystemNotificationsPage() {
     }
   };
 
+  // View notification detail in modal & automatically mark read
+  const handleViewNotification = async (item: NotificationItem) => {
+    setViewingItem(item);
+    if (!item.is_read) {
+      try {
+        await api.markRead(item.id);
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n))
+        );
+      } catch (e) {
+        console.error("Lỗi cập nhật trạng thái đã đọc:", e);
+      }
+    }
+  };
+
   // Delete single notification
-  const handleDeleteSingle = (id: number) => {
+  const handleDeleteSingle = async (id: number) => {
     if (!confirm("Bạn có chắc muốn xóa thông báo này?")) return;
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-    setSelectedIds((prev) => prev.filter((i) => i !== id));
+    try {
+      setIsDeleting(true);
+      await api.deleteNotification(id);
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      setSelectedIds((prev) => prev.filter((i) => i !== id));
+      if (viewingItem?.id === id) {
+        setViewingItem(null);
+      }
+    } catch (e: any) {
+      console.error("Lỗi khi xóa thông báo:", e);
+      alert(e?.message || "Không thể xóa thông báo. Vui lòng thử lại!");
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   // Batch delete selected notifications
-  const handleDeleteSelected = () => {
+  const handleDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
     if (!confirm(`Xóa ${selectedIds.length} thông báo đã chọn?`)) return;
-    setNotifications((prev) => prev.filter((n) => !selectedIds.includes(n.id)));
-    setSelectedIds([]);
+    try {
+      setIsDeleting(true);
+      await api.batchDeleteNotifications(selectedIds);
+      setNotifications((prev) => prev.filter((n) => !selectedIds.includes(n.id)));
+      if (viewingItem && selectedIds.includes(viewingItem.id)) {
+        setViewingItem(null);
+      }
+      setSelectedIds([]);
+    } catch (e: any) {
+      console.error("Lỗi khi xóa nhiều thông báo:", e);
+      alert(e?.message || "Không thể xóa các thông báo đã chọn. Vui lòng thử lại!");
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -288,11 +347,11 @@ export default function SystemNotificationsPage() {
           <button
             type="button"
             onClick={handleDeleteSelected}
-            disabled={selectedIds.length === 0}
+            disabled={selectedIds.length === 0 || isDeleting}
             className="h-10 px-4 bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-95 border border-[#FECACA] rounded-xl inline-flex items-center gap-2 text-xs font-semibold text-[#DC2626] cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Trash2 className="w-4 h-4" />
-            <span>Xóa thông báo đã chọn</span>
+            <span>{isDeleting ? "Đang xóa..." : "Xóa thông báo đã chọn"}</span>
           </button>
         </div>
       </div>
@@ -384,9 +443,15 @@ export default function SystemNotificationsPage() {
                       {/* 3. NGƯỜI DÙNG */}
                       <td className="px-4 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <span className="w-7 h-6 flex items-center justify-center bg-[#EFF6FF] border border-[#DBEAFE] rounded text-[11px] font-bold text-[#2563EB]">
-                            U{item.user_id}
-                          </span>
+                          {item.user_id ? (
+                            <span className="w-7 h-6 flex items-center justify-center bg-[#EFF6FF] border border-[#DBEAFE] rounded text-[11px] font-bold text-[#2563EB]">
+                              U{item.user_id}
+                            </span>
+                          ) : (
+                            <span className="w-7 h-6 flex items-center justify-center bg-slate-100 border border-slate-200 rounded text-[10px] font-bold text-slate-500">
+                              SYS
+                            </span>
+                          )}
                           <span className="text-sm font-semibold text-[#0F172A]">
                             {item.username}
                           </span>
@@ -430,16 +495,17 @@ export default function SystemNotificationsPage() {
                         <div className="flex items-center justify-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleMarkSingleRead(item.id)}
-                            className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-[#E2E8F0] flex items-center justify-center text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
-                            title="Đánh dấu đã đọc"
+                            onClick={() => handleViewNotification(item)}
+                            className="w-8 h-8 rounded-lg bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 border border-[#E2E8F0] flex items-center justify-center text-slate-500 transition-colors cursor-pointer"
+                            title="Xem chi tiết thông báo"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
+                            disabled={isDeleting}
                             onClick={() => handleDeleteSingle(item.id)}
-                            className="w-8 h-8 rounded-lg bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-600 border border-[#E2E8F0] flex items-center justify-center text-slate-500 transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-600 border border-[#E2E8F0] flex items-center justify-center text-slate-500 transition-colors cursor-pointer disabled:opacity-50"
                             title="Xóa thông báo"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -527,6 +593,131 @@ export default function SystemNotificationsPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal chi tiết thông báo */}
+      {viewingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-100/80 text-blue-600 flex items-center justify-center">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 leading-tight">
+                    Chi tiết thông báo
+                  </h3>
+                  <span className="text-xs text-slate-400">Mã thông báo #{viewingItem.id}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 flex flex-col gap-4 text-sm">
+              {/* Badges */}
+              <div className="flex flex-wrap items-center gap-2">
+                {viewingItem.type === "NEW_REGISTRATION" ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-rose-50 border border-rose-200 text-rose-600">
+                    <UserPlus className="w-3.5 h-3.5" />
+                    NEW_REGISTRATION
+                  </span>
+                ) : viewingItem.type.includes("HWID") ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-50 border border-emerald-200 text-emerald-700">
+                    <Cpu className="w-3.5 h-3.5" />
+                    RESET_HWID
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-blue-50 border border-blue-200 text-blue-700">
+                    <Bell className="w-3.5 h-3.5" />
+                    {viewingItem.type}
+                  </span>
+                )}
+
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-slate-100 border border-slate-200 text-slate-700">
+                  <CheckCheck className="w-3.5 h-3.5 text-blue-600" />
+                  Đã đọc
+                </span>
+              </div>
+
+              {/* User Info Box */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-blue-600/10 text-blue-600 flex items-center justify-center font-bold text-sm">
+                    {viewingItem.username ? viewingItem.username.charAt(0).toUpperCase() : "U"}
+                  </div>
+                  <div>
+                    <div className="font-semibold text-slate-900 flex items-center gap-2">
+                      <span>{viewingItem.username}</span>
+                      {viewingItem.user_id && (
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+                          UID: {viewingItem.user_id}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs text-slate-500">Tài khoản liên quan</span>
+                  </div>
+                </div>
+
+                {viewingItem.user_id && (
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/dashboard/users/${viewingItem.user_id}`)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors border border-blue-200 cursor-pointer"
+                  >
+                    <span>Xem hồ sơ</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Timestamp */}
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                <span>Thời gian: <strong className="text-slate-700 font-medium">{viewingItem.created_at}</strong></span>
+              </div>
+
+              {/* Notification Content Box */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Nội dung chi tiết
+                </label>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm whitespace-pre-wrap leading-relaxed select-text">
+                  {viewingItem.rawMessage || viewingItem.content}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => handleDeleteSingle(viewingItem.id)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 hover:border-red-200 rounded-xl border border-transparent transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa thông báo này</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
