@@ -19,10 +19,10 @@ export default function NotificationHeader({
   return (
     <div className="flex flex-row justify-between items-center pb-[4px] gap-4 w-full">
       {/* Left: Title, Badge, Subtitle */}
-      <div className="flex flex-col items-start gap-[2px]">
+      <div>
         {/* Title + Unread Badge Row */}
-        <div className="flex flex-row items-center gap-[8px]">
-          <h1 className="font-vietnam font-bold text-[22px] leading-[30px] tracking-[-0.55px] text-[#DDE2F3]">
+        <div className="flex flex-row items-center gap-[10px]">
+          <h1 className="text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
             Thông báo
           </h1>
 
@@ -37,7 +37,7 @@ export default function NotificationHeader({
         </div>
 
         {/* Subtitle */}
-        <p className="font-vietnam font-normal text-[12px] leading-[18px] text-[#C1C6D6]">
+        <p className="text-[14px] font-normal text-[#C1C6D6] mt-1 leading-[22px] font-vietnam">
           Cập nhật tiến trình chiến dịch, trạng thái tài khoản và thông báo hệ thống.
         </p>
       </div>
@@ -48,11 +48,11 @@ export default function NotificationHeader({
         <button
           type="button"
           onClick={onMarkAllRead}
-          className="flex flex-row items-center px-[12px] py-[6px] gap-[6px] h-[30px] rounded-[12px] bg-[#242A36] hover:bg-[#2B3547] transition-all shadow-[0px_1px_2px_rgba(0,0,0,0.05)] cursor-pointer text-[#DDE2F3] hover:text-white group"
+          className="flex flex-row items-center px-[14px] py-[8px] gap-[8px] h-[36px] rounded-[12px] bg-[#242A36] hover:bg-[#2B3547] transition-all shadow-[0px_1px_2px_rgba(0,0,0,0.05)] cursor-pointer text-[#DDE2F3] hover:text-white group"
           title="Đánh dấu tất cả là đã đọc"
         >
-          <CheckCheck className="w-[16.5px] h-[16.5px] text-[#7BD0FF] group-hover:brightness-110 shrink-0" />
-          <span className="font-inter font-medium text-[13px] leading-[18px] tracking-[0.13px] whitespace-nowrap">
+          <CheckCheck className="w-[16px] h-[16px] text-[#7BD0FF] group-hover:brightness-110 shrink-0" />
+          <span className="font-inter font-semibold text-[13px] leading-[18px] tracking-[0.13px] whitespace-nowrap">
             Đánh dấu đã đọc
           </span>
         </button>

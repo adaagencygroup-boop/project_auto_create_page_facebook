@@ -242,25 +242,25 @@ export default function HistoryTable({
             {/* Table Header */}
             <thead>
               <tr className="h-[64px] bg-[#1A202B]/60 border-b border-white/5">
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   TÊN FANPAGE
                 </th>
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   DANH MỤC
                 </th>
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   CREATOR UID
                 </th>
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   ADMIN UID
                 </th>
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">
                   TRẠNG THÁI
                 </th>
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   THỜI GIAN
                 </th>
-                <th className="px-[16px] py-[20px] font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-right">
+                <th className="px-[16px] py-[20px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-right">
                   THAO TÁC
                 </th>
               </tr>

@@ -199,7 +199,7 @@ export function ProfileSecurityAndLicense({
               type="button"
               onClick={onResetForm}
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-[12px] text-[13px] font-medium text-[#C1C6D6] hover:text-white hover:bg-white/10 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 bg-[#242A36] font-inter"
+              className="px-5 py-2.5 h-[38px] rounded-[12px] text-[13px] font-semibold text-[#C1C6D6] hover:text-white hover:bg-white/10 tracking-[0.13px] leading-[18px] transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 bg-[#242A36] font-inter"
             >
               Hủy
             </button>
@@ -207,7 +207,7 @@ export function ProfileSecurityAndLicense({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-[12px] text-[13px] font-semibold text-white flex items-center gap-1.5 transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] hover:shadow-[0px_8px_24px_rgba(24,119,242,0.5)] cursor-pointer shadow-[0px_4px_16px_rgba(75,142,255,0.3)] disabled:opacity-50 bg-[#1877F2] font-inter"
+              className="px-5 py-2.5 h-[38px] rounded-[12px] text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] flex items-center gap-[8px] transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] hover:shadow-[0px_8px_24px_rgba(24,119,242,0.5)] cursor-pointer shadow-[0px_4px_16px_rgba(75,142,255,0.3)] disabled:opacity-50 bg-[#1877F2] font-inter"
             >
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

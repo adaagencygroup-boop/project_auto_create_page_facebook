@@ -100,7 +100,8 @@ export default function ConfirmDialog({
 
   const content = (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 select-none animate-fadeIn bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 select-none animate-fadeIn bg-black/80 backdrop-blur-md w-screen h-screen overflow-y-auto"
+      style={{ top: 0, left: 0, right: 0, bottom: 0, margin: 0 }}
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) onClose();
       }}

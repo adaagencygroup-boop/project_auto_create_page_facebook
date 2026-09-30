@@ -77,7 +77,7 @@ export function DashboardFeatureCards({
           onClick={onNavigateAccounts}
           className="group flex flex-row justify-between items-center w-full h-[38px] px-[16px] py-[10px] rounded-[12px] cursor-pointer hover:bg-[#2B3445] transition-all duration-200 hover:scale-[1.01] active:scale-[0.98] mt-4 border border-transparent hover:border-white/10 bg-[#242A36]"
         >
-          <span className="text-[13px] font-medium text-[#DDE2F3] tracking-[0.13px] leading-[18px] group-hover:text-white transition-colors font-inter">
+          <span className="text-[13px] font-semibold text-[#DDE2F3] tracking-[0.13px] leading-[18px] group-hover:text-white transition-colors font-inter">
             Quản lý tài khoản
           </span>
           <ArrowRight className="w-[12px] h-[12px] text-[#DDE2F3] group-hover:text-white group-hover:translate-x-1 transition-transform" />
@@ -133,7 +133,7 @@ export function DashboardFeatureCards({
           onClick={onNavigateCreator}
           className="group flex flex-row justify-between items-center w-full h-[38px] px-[16px] py-[10px] rounded-[12px] cursor-pointer hover:bg-[#2B3445] transition-all duration-200 hover:scale-[1.01] active:scale-[0.98] mt-4 border border-transparent hover:border-white/10 bg-[#242A36]"
         >
-          <span className="text-[13px] font-medium text-[#DDE2F3] tracking-[0.13px] leading-[18px] group-hover:text-white transition-colors font-inter">
+          <span className="text-[13px] font-semibold text-[#DDE2F3] tracking-[0.13px] leading-[18px] group-hover:text-white transition-colors font-inter">
             Bắt đầu tạo ngay
           </span>
           <ArrowRight className="w-[12px] h-[12px] text-[#DDE2F3] group-hover:text-white group-hover:translate-x-1 transition-transform" />
@@ -195,7 +195,7 @@ export function DashboardFeatureCards({
           onClick={onNavigateHistory}
           className="group flex flex-row justify-between items-center w-full h-[38px] px-[16px] py-[10px] rounded-[12px] cursor-pointer hover:bg-[#2B3445] transition-all duration-200 hover:scale-[1.01] active:scale-[0.98] mt-4 border border-transparent hover:border-white/10 bg-[#242A36]"
         >
-          <span className="text-[13px] font-medium text-[#DDE2F3] tracking-[0.13px] leading-[18px] group-hover:text-white transition-colors font-inter">
+          <span className="text-[13px] font-semibold text-[#DDE2F3] tracking-[0.13px] leading-[18px] group-hover:text-white transition-colors font-inter">
             Xem lịch sử chi tiết
           </span>
           <ArrowRight className="w-[12px] h-[12px] text-[#DDE2F3] group-hover:text-white group-hover:translate-x-1 transition-transform" />

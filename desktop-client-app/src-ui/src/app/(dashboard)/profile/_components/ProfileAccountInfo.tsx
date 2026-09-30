@@ -32,7 +32,7 @@ export function ProfileAccountInfo({
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-[32px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
+        <h1 className="text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
           Hồ sơ cá nhân
         </h1>
         <p className="text-[14px] font-normal text-[#C1C6D6] mt-1 leading-[22px] font-vietnam">
@@ -47,7 +47,7 @@ export function ProfileAccountInfo({
             <h2 className="text-[18px] font-semibold text-[#DDE2F3] leading-[26px] font-vietnam">
               1. Thông tin tài khoản
             </h2>
-            <span className="text-[11px] font-semibold text-[#C1C6D6] tracking-[0.55px] uppercase block mt-0.5 font-inter">
+            <span className="text-[12px] font-semibold text-[#C1C6D6] tracking-[0.55px] uppercase block mt-0.5 font-inter">
               THÔNG TIN QUẢN TRỊ VIÊN & LIÊN HỆ
             </span>
           </div>

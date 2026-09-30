@@ -1344,20 +1344,20 @@ export default function CreatorRunningView({
 
             {/* Table */}
             <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-[#0b111a] text-gray-400 text-[11px] uppercase sticky top-0 border-b border-[#1b273a] z-10">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">TÀI KHOẢN</th>
-                    <th className="py-2.5 px-3 font-semibold text-center w-20">VÒNG</th>
-                    <th className="py-2.5 px-4 font-semibold">FANPAGE</th>
-                    <th className="py-2.5 px-4 font-semibold">TRẠNG THÁI</th>
-                    <th className="py-2.5 px-4 font-semibold text-center">HÀNH ĐỘNG</th>
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-[#1A202B]/90 text-[#C1C6D6] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase sticky top-0 border-b border-white/5 z-10">
+                  <tr className="h-[48px]">
+                    <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">TÀI KHOẢN</th>
+                    <th className="px-[12px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center w-24">VÒNG</th>
+                    <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">FANPAGE</th>
+                    <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">TRẠNG THÁI</th>
+                    <th className="px-[16px] py-[12px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">HÀNH ĐỘNG</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#162030]">
+                <tbody className="divide-y divide-white/5 font-inter">
                   {filteredTaskList.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-gray-500 text-xs">
+                      <td colSpan={5} className="py-12 text-center text-[#8B90A0] text-[13px] font-inter">
                         {tableSearch
                           ? `Không tìm thấy Fanpage nào khớp với từ khóa "${tableSearch}"`
                           : "Không có tác vụ nào trong danh mục này."}
@@ -1370,18 +1370,18 @@ export default function CreatorRunningView({
                       const initial = name.charAt(0).toUpperCase() || "F";
 
                       return (
-                        <tr key={idx} className="hover:bg-[#121c2e]/60 transition-colors">
+                        <tr key={idx} className="h-[60px] hover:bg-white/[0.02] transition-colors">
                           {/* Account Cell */}
-                          <td className="py-2.5 px-4">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow">
+                          <td className="px-[16px] py-[10px]">
+                            <div className="flex items-center gap-[10px]">
+                              <div className="w-[30px] h-[30px] rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow">
                                 {initial}
                               </div>
                               <div className="flex flex-col min-w-0">
-                                <span className="font-semibold text-white truncate max-w-[130px]">
+                                <span className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] truncate max-w-[140px]">
                                   {name}
                                 </span>
-                                <span className="text-[10px] text-gray-500 font-mono">
+                                <span className="text-[12px] text-[#7BD0FF] font-mono font-medium">
                                   UID: {item.uid}
                                 </span>
                               </div>
@@ -1389,16 +1389,16 @@ export default function CreatorRunningView({
                           </td>
 
                           {/* Loop Round Cell */}
-                          <td className="py-2.5 px-3 text-center">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono">
+                          <td className="px-[12px] py-[10px] text-center">
+                            <span className="inline-block px-[10px] py-[4px] rounded-[6px] bg-[#1A202B] text-[#7BD0FF] font-medium text-[11px] leading-[16px] tracking-[0.55px] text-center border border-white/5 font-mono">
                               Vòng {item.loop_round || 1}
                             </span>
                           </td>
 
                           {/* Page Name Cell */}
-                          <td className="py-2.5 px-4">
+                          <td className="px-[16px] py-[10px]">
                             <span
-                              className="font-medium text-gray-200 truncate block max-w-[160px]"
+                              className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] truncate block max-w-[170px]"
                               title={item.page_name}
                             >
                               {item.page_name}
@@ -1406,33 +1406,35 @@ export default function CreatorRunningView({
                           </td>
 
                           {/* Status Badge */}
-                          <td className="py-2.5 px-4">
+                          <td className="px-[16px] py-[10px] text-center">
                             {item.status === "running" && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 border border-sky-500/30 text-sky-400">
-                                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
+                              <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#7BD0FF]/15 text-[#7BD0FF]">
+                                <span className="w-[6px] h-[6px] rounded-full bg-[#7BD0FF] animate-ping" />
                                 Đang chạy
                               </span>
                             )}
                             {item.status === "completed" && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                                ✓ Đã chạy
+                              <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#4EDEA3]/15 text-[#4EDEA3]">
+                                <span className="w-[6px] h-[6px] rounded-full bg-[#4EDEA3] shadow-[0px_0px_8px_rgba(78,222,163,0.9)]" />
+                                Đã chạy
                               </span>
                             )}
                             {item.status === "failed" && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-400">
-                                ! Chạy lỗi
+                              <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#FFB4AB]/15 text-[#FFB4AB]">
+                                <span className="w-[6px] h-[6px] rounded-full bg-[#FFB4AB] shadow-[0px_0px_8px_rgba(255,180,171,0.9)]" />
+                                Chạy lỗi
                               </span>
                             )}
                             {item.status === "pending" && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400">
-                                <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+                              <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#303744]/60 text-[#AEB6C7]">
+                                <span className="w-[6px] h-[6px] rounded-full bg-[#8992A3]" />
                                 Chờ chạy
                               </span>
                             )}
                           </td>
 
                           {/* Action Cell */}
-                          <td className="py-2.5 px-4 text-center">
+                          <td className="px-[16px] py-[10px] text-center">
                             {(() => {
                               const validUrl =
                                 item.page_url && !item.page_url.includes("pages/creation")
@@ -1446,10 +1448,10 @@ export default function CreatorRunningView({
                                   <button
                                     type="button"
                                     onClick={() => setSelectedErrorTask(item)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold text-rose-300 hover:text-white bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-[10px] py-[4px] rounded-[8px] text-[11px] font-semibold text-[#FFB4AB] hover:text-white bg-[#FFB4AB]/15 hover:bg-[#FFB4AB]/25 border border-white/5 transition-colors cursor-pointer"
                                     title="Xem chi tiết nguyên nhân lỗi"
                                   >
-                                    <HelpCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                                    <HelpCircle className="w-[12px] h-[12px] text-[#FFB4AB] shrink-0" />
                                     <span>Chi tiết</span>
                                   </button>
                                 );
@@ -1461,15 +1463,16 @@ export default function CreatorRunningView({
                                     href={validUrl}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold text-xs hover:underline"
+                                    className="inline-flex items-center gap-1 px-[10px] py-[4px] rounded-[8px] text-[11px] font-semibold text-[#7BD0FF] hover:text-white bg-[#1A202B] hover:bg-[#242A36] border border-white/5 transition-colors cursor-pointer"
                                     title={`Mở Fanpage: ${validUrl}`}
                                   >
-                                    <span>↗ Mở</span>
+                                    <ExternalLink className="w-[12px] h-[12px] text-[#7BD0FF] shrink-0" />
+                                    <span>Mở</span>
                                   </a>
                                 );
                               }
 
-                              return <span className="text-gray-600 text-xs">-</span>;
+                              return <span className="text-[#8B90A0] text-[12px]">--</span>;
                             })()}
                           </td>
                         </tr>

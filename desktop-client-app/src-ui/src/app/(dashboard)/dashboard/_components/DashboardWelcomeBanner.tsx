@@ -34,7 +34,7 @@ export function DashboardWelcomeBanner({
 
           {/* Description Container */}
           <div>
-            <p className="text-[15px] font-normal text-[#C1C6D6] leading-[24px] font-vietnam">
+            <p className="text-justify text-[14px] font-normal text-[#C1C6D6] leading-[24px] font-vietnam">
               Chào mừng bạn quay trở lại! Động cơ vận hành đã ở trạng thái tối ưu. Hãy bắt đầu kích
               hoạt và tạo những Fanpage chuẩn hóa đầu tiên trong phiên làm việc hôm nay.
             </p>
@@ -47,7 +47,7 @@ export function DashboardWelcomeBanner({
           <button
             type="button"
             onClick={onNavigateCreator}
-            className="flex flex-row items-center justify-center px-[24px] py-[14px] gap-[8px] rounded-full cursor-pointer transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] hover:shadow-[0px_10px_28px_rgba(24,119,242,0.55)] group btn-blue-gradient"
+            className="flex flex-row items-center justify-center px-[20px] py-[10px] gap-[8px] rounded-[12px] cursor-pointer transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] hover:shadow-[0px_10px_28px_rgba(24,119,242,0.55)] group btn-blue-gradient"
           >
             <PlusCircle className="w-[15px] h-[15px] text-white shrink-0 group-hover:rotate-90 transition-transform duration-300" />
             <span className="text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] font-inter">
@@ -59,10 +59,10 @@ export function DashboardWelcomeBanner({
           <button
             type="button"
             onClick={onGuideClick}
-            className="flex flex-row items-center justify-center px-[20px] py-[12px] gap-[8px] rounded-full cursor-pointer transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] hover:bg-white/15 hover:text-white border border-white/5 hover:border-white/15 bg-[#2F3541]/60"
+            className="flex flex-row items-center justify-center px-[18px] py-[10px] gap-[8px] rounded-[12px] cursor-pointer transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] hover:bg-white/15 hover:text-white border border-white/5 hover:border-white/15 bg-[#2F3541]/60"
           >
-            <BookOpen className="w-[16.5px] h-[12px] text-[#C1C6D6] group-hover:text-white shrink-0 transition-colors" />
-            <span className="text-[13px] font-medium text-[#DDE2F3] tracking-[0.13px] leading-[18px] text-center font-inter">
+            <BookOpen className="w-[16px] h-[13px] text-[#C1C6D6] group-hover:text-white shrink-0 transition-colors" />
+            <span className="text-[13px] font-semibold text-[#DDE2F3] tracking-[0.13px] leading-[18px] text-center font-inter">
               Tài liệu hướng dẫn
             </span>
           </button>

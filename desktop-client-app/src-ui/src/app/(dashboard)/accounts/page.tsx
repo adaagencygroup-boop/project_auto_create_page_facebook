@@ -121,32 +121,87 @@ export default function AccountsPage() {
   const checked = active + dead;
   const availability = checked ? `${((active / checked) * 100).toFixed(1)}%` : "--";
   const metricCards = [
-    { label: "Tổng tài khoản", value: accounts.length, icon: Users, color: "#B9C8E4", iconBg: "#283449" },
-    { label: "Đang hoạt động", value: checked ? active : "--", icon: ShieldCheck, color: "#4EDEA3", iconBg: "#073F38" },
-    { label: "Die", value: checked ? dead : "--", icon: AlertTriangle, color: "#FFB4AB", iconBg: "#471D28" },
-    { label: "Tỷ lệ khả dụng", value: availability, icon: Gauge, color: "#66CFFF", iconBg: "#143A54" },
+    {
+      label: "TỔNG TÀI KHOẢN",
+      value: accounts.length.toLocaleString("en-US"),
+      icon: Users,
+      color: "#DDE2F3",
+      iconBg: "bg-[#ADC6FF]/10",
+      iconColor: "text-[#ADC6FF]",
+    },
+    {
+      label: "ĐANG HOẠT ĐỘNG",
+      value: checked ? active.toLocaleString("en-US") : "--",
+      icon: ShieldCheck,
+      color: "#4EDEA3",
+      iconBg: "bg-[#4EDEA3]/10",
+      iconColor: "text-[#4EDEA3]",
+    },
+    {
+      label: "DIE",
+      value: checked ? dead.toLocaleString("en-US") : "--",
+      icon: AlertTriangle,
+      color: "#FFB4AB",
+      iconBg: "bg-[#FFB4AB]/10",
+      iconColor: "text-[#FFB4AB]",
+    },
+    {
+      label: "TỶ LỆ KHẢ DỤNG",
+      value: availability,
+      icon: Gauge,
+      color: "#7BD0FF",
+      iconBg: "bg-[#7BD0FF]/10",
+      iconColor: "text-[#7BD0FF]",
+    },
   ];
   const visibleLogs = logs.slice(-100);
 
   return (
     <div className="space-y-5 font-inter">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div><h1 className="text-[26px] font-bold leading-8 tracking-[-.45px] text-[#DDE2F3]">Facebook Accounts</h1><p className="text-[12px] text-[#B8C1D0]">Quản lý tài khoản Facebook đã lưu trên máy</p></div>
+        <div>
+          <h1 className="text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
+            Facebook Accounts
+          </h1>
+          <p className="text-[14px] font-normal text-[#C1C6D6] mt-1 leading-[22px] font-vietnam">
+            Quản lý tài khoản Facebook đã lưu trên máy
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={handleOpenAddSingle} className="flex h-9 items-center gap-2 rounded-xl border border-[#4B8EFF] bg-transparent px-4 text-[12px] font-semibold text-white transition hover:bg-[#4B8EFF]/10"><PlusCircle className="h-4 w-4" />Thêm một tài khoản</button>
-          <button onClick={() => setIsDynamicImportOpen(true)} className="btn-blue-gradient flex h-9 items-center gap-2 rounded-xl px-4 text-[12px] font-semibold text-white"><Upload className="h-4 w-4" />Thêm nhiều tài khoản</button>
+          <button onClick={handleOpenAddSingle} className="flex h-[38px] items-center gap-[8px] rounded-[12px] border border-[#4B8EFF] bg-transparent px-4 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] transition hover:bg-[#4B8EFF]/10 cursor-pointer font-inter"><PlusCircle className="h-4 w-4" />Thêm một tài khoản</button>
+          <button onClick={() => setIsDynamicImportOpen(true)} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-4 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer font-inter"><Upload className="h-4 w-4" />Thêm nhiều tài khoản</button>
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        {metricCards.map(({ label, value, icon: Icon, color, iconBg }) => <div key={label} className="flex h-[80px] items-center justify-between rounded-xl bg-[#161D2A] px-4 shadow-[0_4px_8px_rgba(0,0,0,.15)]"><div><p className="text-[10px] font-semibold uppercase tracking-[.09em] text-[#AAB3C3]">{label}</p><p className="mt-1 text-[22px] font-bold leading-7" style={{ color }}>{value}</p></div><span className="flex h-9 w-9 items-center justify-center rounded-xl" style={{ backgroundColor: iconBg, color }}><Icon className="h-[18px] w-[18px]" /></span></div>)}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full select-none">
+        {metricCards.map(({ label, value, icon: Icon, color, iconBg, iconColor }) => (
+          <div
+            key={label}
+            className="w-full h-[104px] p-[16px] rounded-[12px] bg-[#161C27]/80 border border-white/5 shadow-[0px_1px_2px_rgba(0,0,0,0.05)] backdrop-blur-[6px] flex flex-row justify-between items-center"
+          >
+            <div className="flex flex-col justify-center">
+              <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                {label}
+              </span>
+              <span
+                className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] mt-1"
+                style={{ color }}
+              >
+                {value}
+              </span>
+            </div>
+            <div className={`w-[48px] h-[48px] rounded-[12px] ${iconBg} flex items-center justify-center shrink-0`}>
+              <Icon className={`w-[22px] h-[22px] ${iconColor}`} />
+            </div>
+          </div>
+        ))}
       </div>
 
       <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} />
 
       <div className="flex justify-end gap-3">
-        <label className="flex h-9 items-center gap-2 rounded-xl bg-[#202838] px-3 text-[12px] text-[#C9D1DF]"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={10} value={threads} onChange={(event) => setThreads(Math.max(1, Math.min(10, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
-        <button onClick={handleLogin} disabled={isLoggingIn || !accounts.length} className="btn-blue-gradient flex h-9 items-center gap-2 rounded-xl px-5 text-[12px] font-semibold text-white disabled:opacity-50"><LogIn className="h-4 w-4" />{isLoggingIn ? "Đang chạy..." : "Đăng nhập"}</button>
+        <label className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#202838] px-3 text-[13px] text-[#C9D1DF] font-inter"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={10} value={threads} onChange={(event) => setThreads(Math.max(1, Math.min(10, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
+        <button onClick={handleLogin} disabled={isLoggingIn || !accounts.length} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-5 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter"><LogIn className="h-4 w-4" />{isLoggingIn ? "Đang chạy..." : "Đăng nhập"}</button>
       </div>
 
       <section className={`flex w-full flex-col overflow-hidden rounded-xl border border-[#263247] bg-[#0B1220] shadow-[0_12px_32px_rgba(0,0,0,.35)] transition-[height] duration-200 ${isLogExpanded ? "h-[360px]" : "h-[190px]"}`}>
