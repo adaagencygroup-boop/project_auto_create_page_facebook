@@ -50,6 +50,9 @@ class UserResponse(BaseModel):
     # Login session info
     last_login_at: Optional[datetime] = None
     last_login_ip: Optional[str] = None
+
+    # HWID reset info
+    last_hwid_reset_at: Optional[datetime] = None
     
     class Config:
         from_attributes = True

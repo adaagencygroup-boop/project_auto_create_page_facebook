@@ -20,6 +20,8 @@ export interface User {
   // Login session info
   last_login_at: string | null;
   last_login_ip: string | null;
+  // HWID reset tracking
+  last_hwid_reset_at?: string | null;
 }
 
 export interface UserSession {

@@ -214,13 +214,13 @@ export default function UserDetailPage() {
           executor: "admin",
         }]
       : []),
-    ...(user.hwid
+    ...(user.last_hwid_reset_at
       ? [{
           id: 3,
-          time: formatUtcDateTime(new Date().toISOString()),
+          time: formatUtcDateTime(user.last_hwid_reset_at),
           action: "Reset HWID",
-          tone: "blue",
-          info: `HWID mới: ${user.hwid.slice(0, 6)}...`,
+          tone: "blue" as const,
+          info: "Đã reset HWID",
           executor: "admin",
         }]
       : []),
@@ -492,7 +492,11 @@ export default function UserDetailPage() {
             </p>
             <div className="ud-note-footer">
               <span className="ud-note-footer-label">Lần reset gần nhất:</span>
-              <span className="ud-note-date">10/12/2026</span>
+              <span className="ud-note-date">
+                {user.last_hwid_reset_at
+                  ? formatUtcDateTime(user.last_hwid_reset_at)
+                  : "Chưa reset lần nào"}
+              </span>
             </div>
           </div>
         </div>

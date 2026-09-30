@@ -47,6 +47,15 @@ if exist "app\migrations\add_notification_target.py" (
     echo.
 )
 
+REM Migration 3: Add HWID Reset Fields
+if exist "app\migrations\add_hwid_reset_fields.py" (
+    echo Running: add_hwid_reset_fields.py
+    echo -----------------------------------------------------------
+    %PYTHON_CMD% -m app.migrations.add_hwid_reset_fields
+    set MIGRATION3=%ERRORLEVEL%
+    echo.
+)
+
 echo ============================================================
 echo   Migration Summary
 echo ============================================================
@@ -55,6 +64,9 @@ if defined MIGRATION1 (
 )
 if defined MIGRATION2 (
     if "%MIGRATION2%"=="0" (echo [OK] add_notification_target.py) else (echo [FAIL] add_notification_target.py)
+)
+if defined MIGRATION3 (
+    if "%MIGRATION3%"=="0" (echo [OK] add_hwid_reset_fields.py) else (echo [FAIL] add_hwid_reset_fields.py)
 )
 echo.
 echo ============================================================
