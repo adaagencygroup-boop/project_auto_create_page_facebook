@@ -2,6 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { User, api } from "@/lib/api";
 import ApprovalModal from "./ApprovalModal";
@@ -135,6 +136,7 @@ export default function UserTable({
   onRefresh,
   pagination,
 }: Props) {
+  const router = useRouter();
   const [selectedUserForApprove, setSelectedUserForApprove] = useState<User | null>(null);
   const [selectedUserForExtend, setSelectedUserForExtend] = useState<User | null>(null);
   const [selectedUserForEdit, setSelectedUserForEdit] = useState<User | null>(null);
@@ -338,7 +340,24 @@ export default function UserTable({
                 users.map((u) => {
                   const checked = selectedIds.includes(u.id);
                   return (
-                    <tr key={u.id} className={`ut-row${checked ? " ut-row--selected" : ""}`}>
+                    <tr
+                      key={u.id}
+                      className={`ut-row${checked ? " ut-row--selected" : ""}`}
+                      onClick={(e) => {
+                        const target = e.target as HTMLElement;
+                        if (
+                          target.closest(".ut-td--check") ||
+                          target.closest(".ut-td--actions") ||
+                          target.closest(".ut-hwid-copy") ||
+                          target.closest("button") ||
+                          target.closest("a") ||
+                          target.closest("input")
+                        ) {
+                          return;
+                        }
+                        router.push(`/dashboard/users/${u.id}`);
+                      }}
+                    >
                       <td className="ut-td ut-td--check">
                         <button
                           type="button"
@@ -351,8 +370,10 @@ export default function UserTable({
                       </td>
 
                       <td className="ut-td">
-                        <div className="ut-user-name">{u.username}</div>
-                        <div className="ut-user-uid">UID: #{u.id}</div>
+                        <Link href={`/dashboard/users/${u.id}`} className="ut-user-link">
+                          <div className="ut-user-name">{u.username}</div>
+                          <div className="ut-user-uid">UID: #{u.id}</div>
+                        </Link>
                       </td>
 
                       <td className="ut-td ut-phone">{u.contact_info || "—"}</td>
