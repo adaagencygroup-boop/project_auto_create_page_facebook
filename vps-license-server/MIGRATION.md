@@ -8,20 +8,23 @@ File migration nằm trong thư mục `app/migrations/`. Mỗi migration là m�
 
 ## Chạy Migration
 
-### Cách 1: Chạy trực tiếp (Khuyến nghị)
+### Cách 1: Chạy toàn bộ migrations (Khuyến nghị)
 
 ```bash
 # Di chuyển vào thư mục project
 cd vps-license-server
 
-# Chạy với Python từ venv
-.\venv\Scripts\python.exe -m app.migrations.add_login_sessions
+# Kích hoạt venv (nếu chưa kích hoạt)
+# Windows:
+.\venv\Scripts\activate
+# Linux/macOS:
+source venv/bin/activate
 
-# Hoặc nếu dùng poetry/conda
-python -m app.migrations.add_login_sessions
+# Chạy toàn bộ migrations tự động:
+python -m app.migrations
 ```
 
-### Cách 2: Chạy qua script
+### Cách 2: Chạy qua file script tự động
 
 ```bash
 # Windows
@@ -31,46 +34,43 @@ python -m app.migrations.add_login_sessions
 ./run_migrations.sh
 ```
 
+### Cách 3: Chạy từng migration thủ công theo thứ tự
+
+```bash
+python -m app.migrations.add_login_sessions
+python -m app.migrations.add_notification_target
+python -m app.migrations.add_hwid_reset_fields
+python -m app.migrations.add_admin_activity_logs
+```
+
 ---
 
 ## Danh sách Migration
 
-### 1. add_login_sessions.py (2024-09-29)
-
+### 1. add_login_sessions.py
 **Mục đích:** Thêm tính năng tracking login sessions
-
 **Thay đổi:**
 - Thêm cột `last_login_at` vào bảng `users`
 - Thêm cột `last_login_ip` vào bảng `users`
-- Tạo bảng mới `user_sessions`
+- Tạo bảng mới `user_sessions` và indexes
 
-**Chạy thủ công:**
-```bash
-python -m app.migrations.add_login_sessions
-```
+### 2. add_notification_target.py
+**Mục đích:** Thêm cột target vào `system_notifications` để phân tách thông báo admin và user
+**Thay đổi:**
+- Thêm cột `target` (`VARCHAR(20)`, default `'admin'`) vào `system_notifications`
+- Tạo index `idx_notifications_target` và `idx_notifications_user_target`
+- Tự động map dữ liệu cũ `target='user'` cho các thông báo của user
 
-**Output kỳ vọng:**
-```
-============================================================
-  Migration: Add Login Sessions Tracking
-============================================================
-[OK] Added column: last_login_at
-[OK] Added column: last_login_ip
-[OK] Created table: user_sessions
-[OK] Created indexes on user_sessions
+### 3. add_hwid_reset_fields.py
+**Mục đích:** Theo dõi thời điểm reset mã máy HWID của người dùng
+**Thay đổi:**
+- Thêm cột `last_hwid_reset_at` (`DATETIME NULL`) vào bảng `users`
 
-Migration completed successfully!
-```
-
-**Nếu đã chạy rồi:**
-```
-[SKIP] Column last_login_at already exists
-[SKIP] Column last_login_ip already exists
-[OK] Created table: user_sessions
-[OK] Created indexes on user_sessions
-
-Migration completed successfully!
-```
+### 4. add_admin_activity_logs.py
+**Mục đích:** Bảng ghi nhật ký toàn bộ hoạt động của admin (duyệt, gia hạn, ban/unban, reset HWID...)
+**Thay đổi:**
+- Tạo bảng `admin_activity_logs`
+- Tạo indexes: `admin_username`, `action_type`, `created_at`
 
 ---
 
