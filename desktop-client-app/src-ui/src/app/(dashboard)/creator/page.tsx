@@ -32,6 +32,7 @@ import UploadDropzoneSvg from "@/components/UploadDropzoneSvg";
 import CreatorRunningView from "@/components/CreatorRunningView";
 import CustomSelect, { SelectOption } from "@/components/common/CustomSelect";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
 import { formatVietnamTime } from "@/lib/date-utils";
 
@@ -351,6 +352,7 @@ export default function PageCreatorRunnerPage() {
   const [showAdminDropdown, setShowAdminDropdown] = useState<boolean>(false);
   const [adminSearchTerm, setAdminSearchTerm] = useState<string>("");
   const adminDropdownRef = useRef<HTMLDivElement>(null);
+  const toast = useToast();
   const [maxThreads, setMaxThreads] = useState<number>(3);
   const [delayMin, setDelayMin] = useState<number | string>(120);
   const [delayMax, setDelayMax] = useState<number | string>(240);
@@ -1177,9 +1179,13 @@ export default function PageCreatorRunnerPage() {
             sessionStorage.removeItem("pageforge_creator_start_time");
           } catch (e) {}
 
-          // 7. Thông báo ngắn gọn và đơn giản nếu tất cả nick đã bị bỏ chọn
+          // 7. Thông báo chuẩn Desktop App khi tất cả nick đã bị bỏ chọn
           if (healthyUids.length === 0) {
-            alert("⚠️ Đã bỏ chọn nick bị lỗi. Vui lòng chọn nick khác để tiếp tục.");
+            toast.warning(
+              "Tất cả các tài khoản bị lỗi/die hoặc không còn tài khoản nào đáp ứng để chạy.",
+              "CẢNH BÁO TÀI KHOẢN",
+              5000
+            );
           }
         }}
       />

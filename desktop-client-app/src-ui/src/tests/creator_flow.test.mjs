@@ -1553,19 +1553,43 @@ describe("16. Batch Session Persistence & UI Action Optimization Suite", () => {
     assert.ok(rows[3].includes('"Đang chờ xử lý"'));
   });
 
-  it("Nhãn nút Xuất CSV thể hiện đúng tiến độ khi đang chạy và rút gọn khi kết thúc", () => {
-    const totalCount = 10;
-    const successCount = 4;
-    const failedCount = 1;
-    const isRunning = true;
+  it("Cấu trúc Header tinh giản: Loại bỏ nút mũi tên, nút Xuất CSV và Chạy lại ở Top Header", () => {
+    // Top header khi hoàn tất chỉ còn nút Copy Link (nếu có page thành công) và Quay lại Setup
+    const getTopHeaderButtons = ({ isProcessEnded, successCount }) => {
+      const buttons = [];
+      if (successCount > 0) buttons.push("Copy Link");
+      if (isProcessEnded) {
+        buttons.push("Quay lại Setup");
+      } else {
+        buttons.push("Tạm dừng");
+        buttons.push("Dừng khẩn cấp");
+      }
+      return buttons;
+    };
 
-    const runningLabel = isRunning
-      ? `Xuất CSV (${successCount + failedCount}/${totalCount})`
-      : "Xuất CSV";
-    assert.equal(runningLabel, "Xuất CSV (5/10)");
+    const endedButtonsWithSuccess = getTopHeaderButtons({ isProcessEnded: true, successCount: 5 });
+    assert.deepEqual(endedButtonsWithSuccess, ["Copy Link", "Quay lại Setup"]);
+    assert.ok(!endedButtonsWithSuccess.includes("Xuất CSV"));
+    assert.ok(!endedButtonsWithSuccess.includes("Chạy lại page lỗi"));
 
-    const endedLabel = false ? `Xuất CSV (5/10)` : "Xuất CSV";
-    assert.equal(endedLabel, "Xuất CSV");
+    const runningButtons = getTopHeaderButtons({ isProcessEnded: false, successCount: 0 });
+    assert.deepEqual(runningButtons, ["Tạm dừng", "Dừng khẩn cấp"]);
+    assert.ok(!runningButtons.includes("Xuất CSV"));
+  });
+
+  it("Nút Tải file CSV và Chạy lại page lỗi được bảo lưu tập trung trong Banner kết quả", () => {
+    const getBannerButtons = ({ isProcessEnded, failedCount }) => {
+      if (!isProcessEnded) return [];
+      const buttons = ["Tải file CSV"];
+      if (failedCount > 0) buttons.push("Chạy lại page lỗi");
+      return buttons;
+    };
+
+    const bannerWithFailures = getBannerButtons({ isProcessEnded: true, failedCount: 2 });
+    assert.deepEqual(bannerWithFailures, ["Tải file CSV", "Chạy lại page lỗi"]);
+
+    const bannerAllSuccess = getBannerButtons({ isProcessEnded: true, failedCount: 0 });
+    assert.deepEqual(bannerAllSuccess, ["Tải file CSV"]);
   });
 
   it("Bảo toàn phiên chạy: Khi backend chạy xong (running=false), viewMode vẫn giữ 'running' cho đến khi User bấm quay lại", () => {
@@ -1832,16 +1856,16 @@ describe("8. Back Navigation & Dual Banner State Suite", () => {
     assert.equal(recentCompletedRun.pagesCount, 5);
   });
 
-  it("Logic nút [←] trên Header: Chỉ cho phép quay lại trực tiếp khi tiến trình đã kết thúc, nếu đang chạy phải mở Modal xác nhận", () => {
-    const evaluateBackAction = (isProcessEnded) => {
+  it("Logic điều hướng: Không có nút quay lại khi đang chạy, chỉ xuất hiện nút 'Quay lại Setup' khi tiến trình đã kết thúc", () => {
+    const getNavigationControl = (isProcessEnded) => {
       if (isProcessEnded) {
-        return { action: "NAVIGATE_DIRECTLY", isEnded: true };
+        return { hasBackButton: true, buttonText: "Quay lại Setup" };
       }
-      return { action: "SHOW_CONFIRM_MODAL", isEnded: false };
+      return { hasBackButton: false, buttonText: null };
     };
 
-    assert.deepEqual(evaluateBackAction(true), { action: "NAVIGATE_DIRECTLY", isEnded: true });
-    assert.deepEqual(evaluateBackAction(false), { action: "SHOW_CONFIRM_MODAL", isEnded: false });
+    assert.deepEqual(getNavigationControl(false), { hasBackButton: false, buttonText: null });
+    assert.deepEqual(getNavigationControl(true), { hasBackButton: true, buttonText: "Quay lại Setup" });
   });
 });
 

@@ -83,7 +83,6 @@ export default function CreatorRunningView({
   const [stopping, setStopping] = useState(false);
   const [pausing, setPausing] = useState(false);
   const [showStopConfirm, setShowStopConfirm] = useState(false);
-  const [showRunningBackConfirm, setShowRunningBackConfirm] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const lastProcessedLogIndexRef = useRef(0);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -606,17 +605,6 @@ export default function CreatorRunningView({
     taskList.every((t) => t.status === "completed" || t.status === "failed");
   const isProcessEnded = isStopped || isAllFinished;
 
-  // Handle Back arrow click safely:
-  // If finished -> return to setup directly and mark completed
-  // If actively running -> prompt confirmation that process will continue in background
-  const handleBackClick = () => {
-    if (isProcessEnded) {
-      onBackToSetup(true);
-    } else {
-      setShowRunningBackConfirm(true);
-    }
-  };
-
   // Toggle Pause / Resume
   const handleTogglePause = async () => {
     if (isProcessEnded) return;
@@ -973,14 +961,6 @@ export default function CreatorRunningView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleBackClick}
-              className="p-1.5 rounded-lg bg-[#111927] hover:bg-[#1a2638] text-gray-400 hover:text-white border border-[#1f2d42] transition"
-              title="Quay lại bảng cấu hình"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
             <h1 className="text-2xl font-extrabold text-white tracking-tight">
               {isProcessEnded ? "Tiến trình đã kết thúc" : "Đang tạo Fanpage"}
             </h1>
@@ -991,7 +971,7 @@ export default function CreatorRunningView({
               </span>
             )}
           </div>
-          <p className="text-xs text-gray-400 mt-1 pl-9">
+          <p className="text-xs text-gray-400 mt-1">
             {isProcessEnded
               ? isStopped
                 ? "Tiến trình đã được dừng thủ công. Bấm Quay lại để cấu hình và chạy mới."
@@ -1000,7 +980,7 @@ export default function CreatorRunningView({
           </p>
 
           {/* Live Timer, ETR, and Audio Alert Toggle */}
-          <div className="flex items-center gap-2 mt-2.5 pl-9 flex-wrap text-xs">
+          <div className="flex items-center gap-2 mt-2.5 flex-wrap text-xs">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e1624] border border-[#1b273a] text-gray-300 font-mono text-[11px]">
               <Clock className="w-3.5 h-3.5 text-sky-400" />
               <span>{isProcessEnded ? "Tổng thời gian:" : "Thời gian chạy:"}</span>
@@ -1049,21 +1029,6 @@ export default function CreatorRunningView({
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          {/* Nút Xuất CSV */}
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#0e241b] border border-[#1b5e3d] hover:bg-[#133827] text-emerald-300 shadow-sm cursor-pointer"
-            title="Tải xuống toàn bộ kết quả dạng file CSV"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-            <span>
-              {isProcessEnded
-                ? "Xuất CSV"
-                : `Xuất CSV (${successCount + failedCount}/${totalCount})`}
-            </span>
-          </button>
-
           {/* Nút Sao chép Link */}
           {successCount > 0 && (
             <button
@@ -1078,30 +1043,15 @@ export default function CreatorRunningView({
           )}
 
           {isProcessEnded ? (
-            <>
-              {/* Nút Chạy lại Page lỗi */}
-              {failedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleRetryFailedPages}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all bg-[#3B1A1E] border border-[#78262E] hover:bg-[#4E2228] text-rose-300 shadow-sm cursor-pointer"
-                  title="Đưa danh sách các page lỗi về màn hình Setup để chạy lại"
-                >
-                  <RotateCw className="w-3.5 h-3.5 text-rose-400" />
-                  <span>Chạy lại {failedCount} page lỗi</span>
-                </button>
-              )}
-
-              {/* Nút Quay lại Setup */}
-              <button
-                type="button"
-                onClick={() => onBackToSetup(true)}
-                className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] text-white shadow-sm cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Quay lại Setup</span>
-              </button>
-            </>
+            /* Nút Quay lại Setup */
+            <button
+              type="button"
+              onClick={() => onBackToSetup(true)}
+              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all bg-[#1c293d] border border-[#2e4363] hover:bg-[#253752] text-white shadow-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Quay lại Setup</span>
+            </button>
           ) : (
             <>
               {/* Pause / Resume Button */}
@@ -1754,21 +1704,6 @@ export default function CreatorRunningView({
         confirmText="Dừng ngay"
         cancelText="Tiếp tục chạy"
         variant="danger"
-      />
-
-      {/* Confirm Background Running when Navigating Back */}
-      <ConfirmDialog
-        isOpen={showRunningBackConfirm}
-        onClose={() => setShowRunningBackConfirm(false)}
-        onConfirm={() => {
-          setShowRunningBackConfirm(false);
-          onBackToSetup(false);
-        }}
-        title="Tiến trình tạo Fanpage đang chạy"
-        description="Hệ thống đang tự động xử lý các luồng tạo Fanpage trong nền. Bạn có muốn quay lại giao diện thiết lập không? Tiến trình sẽ tiếp tục chạy ngầm trong hệ thống."
-        confirmText="Tiếp tục chạy ngầm & Quay lại"
-        cancelText="Ở lại theo dõi"
-        variant="primary"
       />
     </div>
   );
