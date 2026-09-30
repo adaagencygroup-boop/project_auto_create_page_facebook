@@ -51,6 +51,13 @@ export default function LockAccountPage() {
           setTimeout(() => {
             router.push("/dashboard");
           }, 1000);
+        } else if (data.action === "pending" || (data as any)?.status === "pending") {
+          localStorage.setItem("pending_username", savedUser);
+          localStorage.removeItem("locked_username");
+          toast.info("Tài khoản của bạn đã được chuyển về trạng thái chờ duyệt! Đang chuyển hướng...", "CHỜ DUYỆT");
+          setTimeout(() => {
+            router.push("/pending");
+          }, 1000);
         }
       } catch (e) {
         console.error("SSE parse error", e);
@@ -76,12 +83,46 @@ export default function LockAccountPage() {
     setTimeout(() => setCopiedTele(false), 2000);
   };
 
-  const handleManualRefresh = () => {
+  const handleManualRefresh = async () => {
     setRefreshing(true);
-    toast.info("Đang kiểm tra lại trạng thái tài khoản trên máy chủ...", "KIỂM TRA");
-    setTimeout(() => {
+    const targetUser = username || localStorage.getItem("locked_username") || "";
+    if (!targetUser) {
+      toast.info("Không tìm thấy thông tin tài khoản cần kiểm tra.", "KIỂM TRA");
       setRefreshing(false);
-    }, 1200);
+      return;
+    }
+
+    try {
+      const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
+      const res = await fetch(`${VPS_BASE}/api/v1/auth/me?username=${encodeURIComponent(targetUser)}`);
+      if (res.ok) {
+        const profile = await res.json();
+        if (profile.status === "approved") {
+          toast.success("Tài khoản của bạn đã được mở khóa! Đang chuyển đến trang đăng nhập...", "ĐÃ MỞ KHÓA");
+          localStorage.removeItem("locked_username");
+          setTimeout(() => {
+            router.push("/login");
+          }, 1000);
+          return;
+        } else if (profile.status === "pending") {
+          toast.info("Tài khoản của bạn đã được chuyển về trạng thái chờ duyệt! Đang chuyển hướng...", "CHỜ DUYỆT");
+          localStorage.setItem("pending_username", targetUser);
+          localStorage.removeItem("locked_username");
+          setTimeout(() => {
+            router.push("/pending");
+          }, 1000);
+          return;
+        } else {
+          toast.error("Tài khoản vẫn đang bị khóa bởi Quản trị viên hệ thống.", "TÀI KHOẢN KHÓA");
+        }
+      } else {
+        toast.error("Đã kiểm tra máy chủ, tài khoản vẫn đang bị khóa.", "TÀI KHOẢN KHÓA");
+      }
+    } catch {
+      toast.error("Không thể kết nối tới máy chủ bản quyền VPS.", "LỖI KẾT NỐI");
+    } finally {
+      setTimeout(() => setRefreshing(false), 600);
+    }
   };
 
   return (
