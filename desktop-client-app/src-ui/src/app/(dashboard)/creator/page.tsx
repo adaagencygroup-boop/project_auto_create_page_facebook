@@ -404,7 +404,24 @@ export default function PageCreatorRunnerPage() {
   const [showStopConfirm, setShowStopConfirm] = useState<boolean>(false);
   const [refreshingProxy, setRefreshingProxy] = useState<boolean>(false);
   const [isCustomThreads, setIsCustomThreads] = useState<boolean>(false);
-  const [isCustomRepeat, setIsCustomRepeat] = useState<boolean>(false);
+  const [repeatMode, setRepeatMode] = useState<"preset" | "auto" | "custom">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_repeat_mode");
+        if (saved === "auto" || saved === "custom" || saved === "preset") return saved;
+      } catch (e) {}
+    }
+    return "preset";
+  });
+  const [isCustomRepeat, setIsCustomRepeat] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("pageforge_creator_repeat_mode");
+        return saved === "custom";
+      } catch (e) {}
+    }
+    return false;
+  });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [uploadedFile, setUploadedFile] = useState<{
     name: string;
@@ -820,17 +837,39 @@ export default function PageCreatorRunnerPage() {
     );
   }, [maxAllowedThreads]);
 
-  const repeatOptions = useMemo<SelectOption<string>[]>(
-    () => [
+  const parsedItems = useMemo(
+    () => parsePageLines(pageNamesText, effectiveDelimiter),
+    [pageNamesText, effectiveDelimiter]
+  );
+
+  // Tính số vòng tự động cần thiết để tạo hết tất cả page đã nhập
+  const autoCalculatedRounds = useMemo(() => {
+    if (parsedItems.length === 0 || selectedUids.length === 0) return 1;
+    return Math.min(100, Math.max(1, Math.ceil(parsedItems.length / selectedUids.length)));
+  }, [parsedItems.length, selectedUids.length]);
+
+  const effectiveRepeatCount = repeatMode === "auto" ? autoCalculatedRounds : repeatCount;
+
+  const repeatOptions = useMemo<SelectOption<string>[]>(() => {
+    const autoLabel =
+      parsedItems.length > 0 && selectedUids.length > 0
+        ? `Tự động tính theo số page (${autoCalculatedRounds} vòng)`
+        : "Tự động tính theo số page";
+
+    return [
+      {
+        value: "auto",
+        label: autoLabel,
+        badge: "Thông minh",
+      },
       { value: "1", label: "1 vòng (Mặc định)" },
       { value: "2", label: "2 vòng lặp" },
       { value: "3", label: "3 vòng lặp" },
       { value: "5", label: "5 vòng lặp" },
       { value: "10", label: "10 vòng lặp" },
       { value: "custom", label: "Tùy chỉnh khác..." },
-    ],
-    []
-  );
+    ];
+  }, [autoCalculatedRounds, parsedItems.length, selectedUids.length]);
 
   const countryOptions = useMemo<SelectOption<string>[]>(
     () =>
@@ -852,15 +891,10 @@ export default function PageCreatorRunnerPage() {
     []
   );
 
-  const parsedItems = useMemo(
-    () => parsePageLines(pageNamesText, effectiveDelimiter),
-    [pageNamesText, effectiveDelimiter]
-  );
-
-  // Build pages[] with round-robin mapping to selected UIDs according to repeatCount rounds
+  // Build pages[] with round-robin mapping to selected UIDs according to effectiveRepeatCount rounds
   const buildPages = (): CreatePageItem[] => {
     if (parsedItems.length === 0 || selectedUids.length === 0) return [];
-    const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, repeatCount));
+    const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, effectiveRepeatCount));
     return parsedItems.slice(0, maxPages).map((item, idx) => ({
       uid: selectedUids[idx % selectedUids.length],
       page_name: item.page_name,
@@ -871,7 +905,7 @@ export default function PageCreatorRunnerPage() {
     }));
   };
 
-  const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, repeatCount]);
+  const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, effectiveRepeatCount]);
 
   // Handle template download
   const handleDownloadTemplate = () => {
@@ -1030,7 +1064,7 @@ export default function PageCreatorRunnerPage() {
         localApi.saveSetting("gemini_model", geminiModel),
         localApi.saveSetting("target_admin_uid", adminUid),
         localApi.saveSetting("threads", String(maxThreads)),
-        localApi.saveSetting("repeat_count", String(repeatCount)),
+        localApi.saveSetting("repeat_count", String(effectiveRepeatCount)),
         localApi.saveSetting("country_code", countryCode),
         localApi.saveSetting("delay_min", String(delayMinNum)),
         localApi.saveSetting("delay_max", String(delayMaxNum)),
@@ -1042,7 +1076,7 @@ export default function PageCreatorRunnerPage() {
         threads: maxThreads,
         delay_min: delayMinNum,
         delay_max: delayMaxNum,
-        repeat_count: repeatCount,
+        repeat_count: effectiveRepeatCount,
         country_code: countryCode,
       });
 
@@ -1584,12 +1618,17 @@ export default function PageCreatorRunnerPage() {
                           Sẽ tạo: {previewPages.length} / {parsedItems.length} page
                         </span>
                         <span className="text-gray-500">
-                          ({selectedUids.length} nick × {repeatCount} vòng lặp)
+                          ({selectedUids.length} nick × {effectiveRepeatCount} vòng lặp{repeatMode === "auto" ? " • Tự động" : ""})
                         </span>
                       </div>
                       {previewPages.length < parsedItems.length && (
                         <span className="text-amber-400/90 text-[10px]">
                           {parsedItems.length - previewPages.length} page còn lại giữ nguyên cho đợt sau
+                        </span>
+                      )}
+                      {previewPages.length === parsedItems.length && repeatMode === "auto" && (
+                        <span className="text-emerald-400 text-[10px] font-semibold flex items-center gap-1">
+                          ✓ Chạy hết 100% {parsedItems.length} page
                         </span>
                       )}
                     </div>
@@ -1908,13 +1947,27 @@ export default function PageCreatorRunnerPage() {
                 <div className="flex items-center gap-1.5">
                   <div className="flex-1 min-w-0">
                     <CustomSelect
-                      value={isCustomRepeat ? "custom" : String(repeatCount)}
+                      value={repeatMode === "auto" ? "auto" : isCustomRepeat ? "custom" : String(repeatCount)}
                       onChange={(val) => {
-                        if (val === "custom") {
+                        if (val === "auto") {
+                          setRepeatMode("auto");
+                          setIsCustomRepeat(false);
+                          try {
+                            localStorage.setItem("pageforge_creator_repeat_mode", "auto");
+                          } catch (e) {}
+                        } else if (val === "custom") {
+                          setRepeatMode("custom");
                           setIsCustomRepeat(true);
+                          try {
+                            localStorage.setItem("pageforge_creator_repeat_mode", "custom");
+                          } catch (e) {}
                         } else {
+                          setRepeatMode("preset");
                           setIsCustomRepeat(false);
                           handleUpdateRepeatCount(Number(val));
+                          try {
+                            localStorage.setItem("pageforge_creator_repeat_mode", "preset");
+                          } catch (e) {}
                         }
                       }}
                       options={repeatOptions}
@@ -1939,6 +1992,21 @@ export default function PageCreatorRunnerPage() {
                     </div>
                   )}
                 </div>
+
+                {repeatMode === "auto" && (
+                  <div className="text-[11px] text-sky-400/90 font-medium px-0.5 pt-0.5 animate-in fade-in flex items-center justify-between">
+                    <span>
+                      💡 Tự động: {parsedItems.length > 0 && selectedUids.length > 0
+                        ? `${parsedItems.length} page / ${selectedUids.length} nick = ${autoCalculatedRounds} vòng`
+                        : "Sẽ tính khi có page & nick"}
+                    </span>
+                    {autoCalculatedRounds >= 100 && parsedItems.length > 100 * selectedUids.length && (
+                      <span className="text-amber-400 font-semibold text-[10px]">
+                        (Tối đa 100 vòng)
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2341,12 +2409,14 @@ export default function PageCreatorRunnerPage() {
               <span className="text-white font-medium whitespace-nowrap">{maxThreads} Luồng</span>
             </div>
 
-            {repeatCount > 1 && (
+            {(effectiveRepeatCount > 1 || repeatMode === "auto") && (
               <>
                 <div className="w-[1.2px] h-[13px] bg-[#8B90A0] shrink-0 opacity-70" />
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#C1C6D6] font-medium whitespace-nowrap">Lặp:</span>
-                  <span className="text-amber-400 font-medium whitespace-nowrap">{repeatCount} vòng</span>
+                  <span className="text-amber-400 font-medium whitespace-nowrap">
+                    {effectiveRepeatCount} vòng {repeatMode === "auto" ? "(Tự động)" : ""}
+                  </span>
                 </div>
               </>
             )}

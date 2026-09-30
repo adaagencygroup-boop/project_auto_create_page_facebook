@@ -2068,6 +2068,120 @@ describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
       assert.equal(cleanUrl("https://www.facebook.com/pages/Gia-Dung-Thong-Minh/10928301923"), "https://www.facebook.com/pages/Gia-Dung-Thong-Minh/10928301923");
     });
   });
+
+  describe("Tự động tính số vòng lặp theo số page (Auto Repeat Count)", () => {
+    const calcAutoRounds = (pageCount, accountCount) => {
+      if (pageCount === 0 || accountCount === 0) return 1;
+      return Math.min(100, Math.max(1, Math.ceil(pageCount / accountCount)));
+    };
+
+    it("Tính chuẩn số vòng lặp khi số page chia hết cho số nick", () => {
+      // 10 page, 5 nick -> 2 vòng
+      assert.equal(calcAutoRounds(10, 5), 2);
+      // 20 page, 4 nick -> 5 vòng
+      assert.equal(calcAutoRounds(20, 4), 5);
+      // 6 page, 2 nick -> 3 vòng
+      assert.equal(calcAutoRounds(6, 2), 3);
+    });
+
+    it("Tính chuẩn số vòng lặp khi số page KHÔNG chia hết cho số nick (làm tròn lên ceil)", () => {
+      // 7 page, 3 nick -> 3 vòng (2 vòng đầu mỗi nick 1 page = 6, vòng 3 thêm 1 page = 7)
+      assert.equal(calcAutoRounds(7, 3), 3);
+      // 15 page, 4 nick -> 4 vòng
+      assert.equal(calcAutoRounds(15, 4), 4);
+      // 11 page, 10 nick -> 2 vòng
+      assert.equal(calcAutoRounds(11, 10), 2);
+    });
+
+    it("Số page ít hơn hoặc bằng số nick: trả về đúng 1 vòng lặp", () => {
+      // 2 page, 5 nick -> 1 vòng
+      assert.equal(calcAutoRounds(2, 5), 1);
+      // 5 page, 5 nick -> 1 vòng
+      assert.equal(calcAutoRounds(5, 5), 1);
+    });
+
+    it("Giới hạn an toàn cận biên: 0 page hoặc 0 nick fallback về 1 vòng, tối đa 100 vòng", () => {
+      assert.equal(calcAutoRounds(0, 5), 1);
+      assert.equal(calcAutoRounds(10, 0), 1);
+      assert.equal(calcAutoRounds(0, 0), 1);
+      // Vượt 100 vòng (500 page, 2 nick -> 250 bị chặn ở 100)
+      assert.equal(calcAutoRounds(500, 2), 100);
+    });
+
+    it("effectiveRepeatCount chuyển đổi chính xác theo repeatMode", () => {
+      const pageCount = 15;
+      const accountCount = 4;
+      const autoRounds = calcAutoRounds(pageCount, accountCount); // 4
+      const manualRepeatCount = 2;
+
+      // Khi ở chế độ Auto
+      let repeatMode = "auto";
+      let effective = repeatMode === "auto" ? autoRounds : manualRepeatCount;
+      assert.equal(effective, 4);
+
+      // Khi ở chế độ Preset (thủ công)
+      repeatMode = "preset";
+      effective = repeatMode === "auto" ? autoRounds : manualRepeatCount;
+      assert.equal(effective, 2);
+
+      // Khi ở chế độ Custom
+      repeatMode = "custom";
+      effective = repeatMode === "auto" ? autoRounds : manualRepeatCount;
+      assert.equal(effective, 2);
+    });
+
+    it("buildPages phân bổ 100% số page vào các vòng lặp theo round-robin chính xác", () => {
+      const uids = ["UID_A", "UID_B", "UID_C"];
+      const pages = [
+        { page_name: "Page 1" },
+        { page_name: "Page 2" },
+        { page_name: "Page 3" },
+        { page_name: "Page 4" },
+        { page_name: "Page 5" },
+        { page_name: "Page 6" },
+        { page_name: "Page 7" },
+      ];
+
+      // Auto tính: 7 page / 3 nick = 3 vòng
+      const autoRounds = calcAutoRounds(pages.length, uids.length);
+      assert.equal(autoRounds, 3);
+
+      const buildPages = (items, selected, repeat) => {
+        const maxPages = Math.min(items.length, selected.length * Math.max(1, repeat));
+        return items.slice(0, maxPages).map((item, idx) => ({
+          uid: selected[idx % selected.length],
+          page_name: item.page_name,
+          loop_round: Math.floor(idx / selected.length) + 1,
+        }));
+      };
+
+      const scheduled = buildPages(pages, uids, autoRounds);
+
+      // 100% 7 page đều được xếp lịch
+      assert.equal(scheduled.length, 7);
+
+      // Vòng 1: 3 page
+      assert.equal(scheduled[0].uid, "UID_A");
+      assert.equal(scheduled[0].loop_round, 1);
+      assert.equal(scheduled[1].uid, "UID_B");
+      assert.equal(scheduled[1].loop_round, 1);
+      assert.equal(scheduled[2].uid, "UID_C");
+      assert.equal(scheduled[2].loop_round, 1);
+
+      // Vòng 2: 3 page
+      assert.equal(scheduled[3].uid, "UID_A");
+      assert.equal(scheduled[3].loop_round, 2);
+      assert.equal(scheduled[4].uid, "UID_B");
+      assert.equal(scheduled[4].loop_round, 2);
+      assert.equal(scheduled[5].uid, "UID_C");
+      assert.equal(scheduled[5].loop_round, 2);
+
+      // Vòng 3: 1 page còn lại cho nick UID_A
+      assert.equal(scheduled[6].uid, "UID_A");
+      assert.equal(scheduled[6].loop_round, 3);
+      assert.equal(scheduled[6].page_name, "Page 7");
+    });
+  });
 });
 
 
