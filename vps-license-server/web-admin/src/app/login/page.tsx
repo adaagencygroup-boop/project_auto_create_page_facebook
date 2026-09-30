@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,7 +43,7 @@ export default function LoginPage() {
       localStorage.setItem("admin_token", data.access_token);
       if (remember) localStorage.setItem(REMEMBER_KEY, username);
       else localStorage.removeItem(REMEMBER_KEY);
-      router.push("/dashboard");
+      router.push("/dashboard/users");
     } catch (err: any) {
       setError(err.message || "Tài khoản hoặc mật khẩu không chính xác");
     } finally {
