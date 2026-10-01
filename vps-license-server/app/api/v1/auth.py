@@ -265,11 +265,18 @@ async def verify_license(
     """
     user = db.query(User).filter(User.username == req.username).first()
 
-    # Kiểm tra tài khoản tồn tại + mật khẩu
-    if not user or not verify_password(req.password, user.password_hash):
+    # Kiểm tra tài khoản tồn tại
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials"
+            detail="ACCOUNT_NOT_FOUND"
+        )
+
+    # Kiểm tra mật khẩu
+    if not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="INVALID_PASSWORD"
         )
 
     # Kiểm tra trạng thái

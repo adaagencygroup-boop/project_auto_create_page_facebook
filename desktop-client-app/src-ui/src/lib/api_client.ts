@@ -60,7 +60,10 @@ export const vpsApi = {
       if (!r.ok) {
         const detailStr = formatApiError(data);
         if (detailStr.includes("ACCOUNT_PENDING")) return { status: "pending" };
-        if (detailStr.includes("ACCOUNT_BANNED") || detailStr.includes("ACCOUNT_REJECTED")) return { status: "banned" };
+        if (detailStr.includes("ACCOUNT_REJECTED")) return { status: "rejected" };
+        if (detailStr.includes("ACCOUNT_BANNED")) return { status: "banned" };
+        if (detailStr.includes("ACCOUNT_NOT_FOUND")) throw new Error("Tài khoản không tồn tại trên hệ thống.");
+        if (detailStr.includes("INVALID_PASSWORD")) throw new Error("Mật khẩu không chính xác.");
         if (detailStr.includes("LICENSE_EXPIRED")) throw new Error("Bản quyền của bạn đã hết hạn. Vui lòng liên hệ Admin gia hạn.");
         if (detailStr.includes("ERR_HWID_MISMATCH")) throw new Error("Tài khoản đang được liên kết với máy trạm khác (HWID không khớp).");
         if (detailStr.includes("Invalid credentials")) throw new Error("Tài khoản hoặc mật khẩu không chính xác.");

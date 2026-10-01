@@ -17,7 +17,7 @@ export default function DesktopLoginPage() {
   const [password, setPassword] = useState("");
   const [hwid, setHwid] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -30,6 +30,7 @@ export default function DesktopLoginPage() {
     const savedUser = localStorage.getItem("remembered_username");
     if (savedUser) {
       setUsername(savedUser);
+      setRememberMe(true);
     }
 
     // Collect HWID from Local Python Engine
@@ -110,6 +111,15 @@ export default function DesktopLoginPage() {
         return;
       }
 
+      if (res.status === "rejected") {
+        localStorage.setItem("rejected_username", trimmedUser);
+        toast.error("Tài khoản đã bị từ chối kích hoạt! Đang chuyển hướng...", "TÀI KHOẢN TỪ CHỐI");
+        setTimeout(() => {
+          router.push("/rejected");
+        }, 400);
+        return;
+      }
+
       if (res.status === "banned" || res.status === "locked") {
         localStorage.setItem("locked_username", trimmedUser);
         toast.error("Tài khoản đang bị khóa! Đang chuyển hướng...", "TÀI KHOẢN KHÓA");
@@ -159,8 +169,19 @@ export default function DesktopLoginPage() {
       }
 
       if (
-        errorMsg.includes("ACCOUNT_BANNED") ||
         errorMsg.includes("ACCOUNT_REJECTED") ||
+        errorMsg.toLowerCase().includes("từ chối")
+      ) {
+        localStorage.setItem("rejected_username", username.trim());
+        toast.error("Tài khoản đã bị từ chối kích hoạt! Đang chuyển hướng...", "TÀI KHOẢN TỪ CHỐI");
+        setTimeout(() => {
+          router.push("/rejected");
+        }, 400);
+        return;
+      }
+
+      if (
+        errorMsg.includes("ACCOUNT_BANNED") ||
         errorMsg.includes("ERR_HWID_MISMATCH") ||
         errorMsg.toLowerCase().includes("bị khóa")
       ) {
@@ -169,6 +190,30 @@ export default function DesktopLoginPage() {
         setTimeout(() => {
           router.push("/lock-account");
         }, 400);
+        return;
+      }
+
+      if (
+        errorMsg.includes("Tài khoản không tồn tại") ||
+        errorMsg.includes("ACCOUNT_NOT_FOUND")
+      ) {
+        const notFoundMsg = "Tài khoản không tồn tại trên hệ thống.";
+        setFieldErrors((prev) => ({ ...prev, username: notFoundMsg }));
+        setServerError(notFoundMsg);
+        toast.error(notFoundMsg, "ĐĂNG NHẬP THẤT BẠI");
+        setLoading(false);
+        return;
+      }
+
+      if (
+        errorMsg.includes("Mật khẩu không chính xác") ||
+        errorMsg.includes("INVALID_PASSWORD")
+      ) {
+        const pwdMsg = "Mật khẩu không chính xác.";
+        setFieldErrors((prev) => ({ ...prev, password: pwdMsg }));
+        setServerError(pwdMsg);
+        toast.error(pwdMsg, "ĐĂNG NHẬP THẤT BẠI");
+        setLoading(false);
         return;
       }
 
