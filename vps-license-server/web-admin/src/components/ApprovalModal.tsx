@@ -20,7 +20,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
   const [copiedHwid, setCopiedHwid] = useState(false);
   const datePickerRef = useRef<HTMLInputElement>(null);
 
-  const isExtend = mode === "extend" || (user && user.status === "approved");
+  const isExtend = mode === "extend" || (user && (user.status === "approved" || user.status === "expired"));
 
   useEffect(() => {
     if (user) {
@@ -177,6 +177,8 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
       ? "Đã duyệt"
       : user.status === "banned"
       ? "Đã khóa"
+      : user.status === "expired"
+      ? "Hết hạn"
       : user.status;
 
   return (

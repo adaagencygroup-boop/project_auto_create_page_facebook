@@ -80,7 +80,7 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
       </span>
     );
   }
-  if (daysRemaining !== null && daysRemaining <= 0) {
+  if (status === "expired" || (daysRemaining !== null && daysRemaining <= 0)) {
     return (
       <span className="ut-pill ut-pill--expired">
         <StatusDot tone="red" />
@@ -117,7 +117,7 @@ function ActivityCell({ status, createdAt }: { status: string; createdAt: string
       </span>
     );
   }
-  if (status === "pending" || status === "banned" || status === "rejected") {
+  if (status === "pending" || status === "banned" || status === "rejected" || status === "expired") {
     const label = relativeActivityLabel(createdAt);
     if (label) {
       return (

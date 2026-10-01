@@ -226,7 +226,7 @@ function UsersPageContent() {
       if (st === "pending") return "Chờ duyệt";
       if (st === "banned") return "Đã khoá";
       if (st === "rejected") return "Đã từ chối";
-      if (days !== null && days <= 0) return "Hết hạn";
+      if (st === "expired" || (days !== null && days <= 0)) return "Hết hạn";
       return "Đã duyệt";
     };
 
@@ -465,6 +465,7 @@ function UsersPageContent() {
               <option value="all">Tất cả trạng thái</option>
               <option value="pending">Chờ duyệt</option>
               <option value="approved">Đã duyệt</option>
+              <option value="expired">Hết hạn</option>
               <option value="banned">Đã khoá</option>
             </select>
             <img

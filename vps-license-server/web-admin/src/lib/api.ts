@@ -78,6 +78,7 @@ export interface Stats {
   pending: number;
   approved: number;
   banned: number;
+  expired?: number;
   expiring_soon: number;
   unread_notifications: number;
 }

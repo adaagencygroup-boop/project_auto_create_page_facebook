@@ -16,7 +16,7 @@ class User(Base):
     contact_info = Column(String(100), nullable=False)
     hwid = Column(String(64), nullable=True)
     role = Column(String(20), default="user")
-    status = Column(String(20), default="pending")  # pending|approved|rejected|banned
+    status = Column(String(20), default="pending")  # pending|approved|rejected|banned|expired
     expired_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     

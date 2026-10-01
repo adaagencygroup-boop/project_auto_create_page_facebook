@@ -315,6 +315,16 @@
   background: #64748B;
 }
 
+.ud-status-pill--expired {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #DC2626;
+}
+
+.ud-status-pill--expired .ud-status-dot {
+  background: #EF4444;
+}
+
 .ud-status-dot {
   width: 6px;
   height: 6px;

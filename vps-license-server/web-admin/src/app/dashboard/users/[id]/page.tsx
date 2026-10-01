@@ -176,11 +176,12 @@ export default function UserDetailPage() {
 
   const expiryFormatted = formatUtcDateOnly(user.expired_at);
 
+  const isExpired = user.status === "expired" || (user.days_remaining !== null && user.days_remaining <= 0);
   const daysRemainingText =
-    user.days_remaining !== null
-      ? user.days_remaining > 0
-        ? `(Còn ${user.days_remaining} ngày)`
-        : "(Đã hết hạn)"
+    isExpired
+      ? "(Đã hết hạn)"
+      : user.days_remaining !== null && user.days_remaining > 0
+      ? `(Còn ${user.days_remaining} ngày)`
       : "";
 
   const createdAtFormatted = user.created_at
@@ -193,6 +194,7 @@ export default function UserDetailPage() {
     user.status === "approved" ? "Đã duyệt"
     : user.status === "pending" ? "Chờ duyệt"
     : user.status === "banned" ? "Đã khoá"
+    : user.status === "expired" ? "Hết hạn"
     : user.status;
 
   const getTimestamp = (dateStr?: string | null): number => {
