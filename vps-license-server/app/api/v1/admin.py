@@ -745,8 +745,9 @@ async def delete_user(
     uid = user.id
     role = user.role
 
-    # Xoa cac thong bao he thong lien quan den user nay truoc de tranh khoa ForeignKey
+    # Xoa cac thong bao he thong va session lien quan den user nay truoc de tranh khoa ForeignKey
     db.query(SystemNotification).filter(SystemNotification.user_id == user_id).delete(synchronize_session=False)
+    db.query(UserSession).filter(UserSession.user_id == user_id).delete(synchronize_session=False)
 
     db.delete(user)
     db.commit()
