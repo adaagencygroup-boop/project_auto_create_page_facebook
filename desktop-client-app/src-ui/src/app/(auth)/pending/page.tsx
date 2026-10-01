@@ -51,6 +51,13 @@ export default function PendingPage() {
           setTimeout(() => {
             router.push("/dashboard");
           }, 1000);
+        } else if (data.action === "rejected" || (data as any)?.status === "rejected") {
+          localStorage.setItem("rejected_username", savedUser);
+          localStorage.removeItem("pending_username");
+          toast.error("Tài khoản của bạn đã bị từ chối! Đang chuyển hướng...", "TÀI KHOẢN TỪ CHỐI");
+          setTimeout(() => {
+            router.push("/rejected");
+          }, 1000);
         } else if (data.action === "banned" || (data as any)?.status === "banned") {
           localStorage.setItem("locked_username", savedUser);
           localStorage.removeItem("pending_username");
@@ -104,7 +111,15 @@ export default function PendingPage() {
             router.push("/login");
           }, 1000);
           return;
-        } else if (profile.status === "banned" || profile.status === "rejected" || profile.status === "locked") {
+        } else if (profile.status === "rejected") {
+          toast.error("Tài khoản của bạn đã bị từ chối! Đang chuyển hướng...", "TÀI KHOẢN TỪ CHỐI");
+          localStorage.setItem("rejected_username", targetUser);
+          localStorage.removeItem("pending_username");
+          setTimeout(() => {
+            router.push("/rejected");
+          }, 1000);
+          return;
+        } else if (profile.status === "banned" || profile.status === "locked") {
           toast.error("Tài khoản của bạn đã bị khóa! Đang chuyển hướng...", "TÀI KHOẢN KHÓA");
           localStorage.setItem("locked_username", targetUser);
           localStorage.removeItem("pending_username");

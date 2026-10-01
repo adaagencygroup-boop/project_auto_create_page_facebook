@@ -18,7 +18,7 @@ export default function DesktopRegisterPage() {
   const [hwid, setHwid] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -58,42 +58,174 @@ export default function DesktopRegisterPage() {
     if (serverError) setServerError("");
   };
 
+  const validateUsername = (val: string): string | undefined => {
+    const trimmed = val.trim();
+    if (!trimmed) {
+      return "Vui lòng nhập tên đăng nhập.";
+    }
+    if (val.length > 25) {
+      return "Tên đăng nhập không được vượt quá 25 ký tự.";
+    }
+    if (!/[a-zA-Z0-9]/.test(val)) {
+      return "Tên đăng nhập phải chứa chữ cái hoặc chữ số.";
+    }
+    if (/[^a-zA-Z0-9]/.test(val)) {
+      return "Tên đăng nhập không được chứa ký tự đặc biệt.";
+    }
+    if (!/^[a-zA-Z]/.test(val)) {
+      return "Tên đăng nhập phải bắt đầu bằng chữ cái.";
+    }
+    if (trimmed.length < 3) {
+      return "Tên đăng nhập phải có tối thiểu 3 ký tự.";
+    }
+    return undefined;
+  };
+
+  const validatePassword = (val: string): string | undefined => {
+    if (!val || val.trim().length === 0) {
+      return "Mật khẩu không được để trống hoặc chỉ chứa khoảng trắng.";
+    }
+    if (val.length > 12) {
+      return "Mật khẩu không được vượt quá 12 ký tự.";
+    }
+    const hasUpper = /[A-Z]/.test(val);
+    const hasLower = /[a-z]/.test(val);
+    const hasDigit = /[0-9]/.test(val);
+    const hasSpecial = /[^a-zA-Z0-9]/.test(val);
+
+    if (val.length < 8 || !hasUpper || !hasLower || !hasDigit || !hasSpecial) {
+      return "Mật khẩu phải từ 8 đến 12 ký tự, bao gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt.";
+    }
+    return undefined;
+  };
+
+  const validateConfirmPassword = (confirmVal: string, passwordVal: string): string | undefined => {
+    if (!confirmVal) {
+      return "Vui lòng xác nhận lại mật khẩu.";
+    }
+    if (confirmVal !== passwordVal) {
+      return "Mật khẩu xác nhận không trùng khớp.";
+    }
+    return undefined;
+  };
+
+  const validateContactInfo = (val: string): string | undefined => {
+    const trimmed = val.trim();
+    if (!trimmed) {
+      return "Vui lòng nhập số điện thoại liên hệ.";
+    }
+    if (!/^[0-9]+$/.test(trimmed)) {
+      return "Số điện thoại chỉ được chứa các chữ số.";
+    }
+    if (trimmed.length > 10) {
+      return "Số điện thoại không được vượt quá 10 chữ số.";
+    }
+    if (!trimmed.startsWith("0")) {
+      return "Số điện thoại phải bắt đầu bằng số 0.";
+    }
+    if (trimmed.length < 10) {
+      return "Số điện thoại phải có đủ 10 chữ số.";
+    }
+    return undefined;
+  };
+
+  const handleUsernameChange = (val: string) => {
+    setUsername(val);
+    const err = validateUsername(val);
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      if (err) {
+        updated.username = err;
+      } else {
+        delete updated.username;
+      }
+      return updated;
+    });
+    if (serverError) setServerError("");
+  };
+
+  const handlePasswordChange = (val: string) => {
+    setPassword(val);
+    const err = validatePassword(val);
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      if (err) {
+        updated.password = err;
+      } else {
+        delete updated.password;
+      }
+      // Đồng thời cập nhật lại validate xác nhận mật khẩu nếu đã nhập
+      if (confirmPassword) {
+        const cpErr = validateConfirmPassword(confirmPassword, val);
+        if (cpErr) {
+          updated.confirmPassword = cpErr;
+        } else {
+          delete updated.confirmPassword;
+        }
+      }
+      return updated;
+    });
+    if (serverError) setServerError("");
+  };
+
+  const handleConfirmPasswordChange = (val: string) => {
+    setConfirmPassword(val);
+    const err = validateConfirmPassword(val, password);
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      if (err) {
+        updated.confirmPassword = err;
+      } else {
+        delete updated.confirmPassword;
+      }
+      return updated;
+    });
+    if (serverError) setServerError("");
+  };
+
+  const handleContactInfoChange = (val: string) => {
+    setContactInfo(val);
+    const err = validateContactInfo(val);
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      if (err) {
+        updated.contactInfo = err;
+      } else {
+        delete updated.contactInfo;
+      }
+      return updated;
+    });
+    if (serverError) setServerError("");
+  };
+
+  const handleAgreedChange = (val: boolean) => {
+    setAgreed(val);
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      if (val) {
+        delete updated.agreed;
+      } else {
+        updated.agreed = "Bạn cần đồng ý với Điều khoản dịch vụ và bảo mật HWID.";
+      }
+      return updated;
+    });
+  };
+
   const validate = (): boolean => {
     const errors: RegisterFieldErrors = {};
 
-    // Validate Username
-    const trimmedUsername = username.trim();
-    if (!trimmedUsername) {
-      errors.username = "Vui lòng nhập tên đăng nhập.";
-    } else if (trimmedUsername.length < 3) {
-      errors.username = "Tên đăng nhập phải có tối thiểu 3 ký tự.";
-    } else if (!/^[a-zA-Z0-9_.-]+$/.test(trimmedUsername)) {
-      errors.username = "Tên đăng nhập không được chứa dấu cách hoặc ký tự đặc biệt.";
-    }
+    const uErr = validateUsername(username);
+    if (uErr) errors.username = uErr;
 
-    // Validate Password
-    if (!password) {
-      errors.password = "Vui lòng nhập mật khẩu.";
-    } else if (password.length < 6) {
-      errors.password = "Mật khẩu phải có độ dài tối thiểu 6 ký tự.";
-    }
+    const pErr = validatePassword(password);
+    if (pErr) errors.password = pErr;
 
-    // Validate Confirm Password
-    if (!confirmPassword) {
-      errors.confirmPassword = "Vui lòng xác nhận lại mật khẩu.";
-    } else if (password !== confirmPassword) {
-      errors.confirmPassword = "Mật khẩu xác nhận không trùng khớp.";
-    }
+    const cpErr = validateConfirmPassword(confirmPassword, password);
+    if (cpErr) errors.confirmPassword = cpErr;
 
-    // Validate Contact Info
-    const trimmedContact = contactInfo.trim();
-    if (!trimmedContact) {
-      errors.contactInfo = "Vui lòng nhập SĐT, Zalo hoặc Telegram liên hệ.";
-    } else if (trimmedContact.length < 3) {
-      errors.contactInfo = "Thông tin liên hệ quá ngắn.";
-    }
+    const cErr = validateContactInfo(contactInfo);
+    if (cErr) errors.contactInfo = cErr;
 
-    // Validate Terms Agreement
     if (!agreed) {
       errors.agreed = "Bạn cần đồng ý với Điều khoản dịch vụ và bảo mật HWID.";
     }
@@ -162,20 +294,20 @@ export default function DesktopRegisterPage() {
         {/* Right Section - Registration Form Card */}
         <RegisterForm
           username={username}
-          setUsername={setUsername}
+          setUsername={handleUsernameChange}
           password={password}
-          setPassword={setPassword}
+          setPassword={handlePasswordChange}
           confirmPassword={confirmPassword}
-          setConfirmPassword={setConfirmPassword}
+          setConfirmPassword={handleConfirmPasswordChange}
           contactInfo={contactInfo}
-          setContactInfo={setContactInfo}
+          setContactInfo={handleContactInfoChange}
           hwid={hwid}
           showPassword={showPassword}
           setShowPassword={setShowPassword}
           showConfirmPassword={showConfirmPassword}
           setShowConfirmPassword={setShowConfirmPassword}
           agreed={agreed}
-          setAgreed={setAgreed}
+          setAgreed={handleAgreedChange}
           copied={copied}
           onCopyHwid={handleCopyHwid}
           loading={loading}

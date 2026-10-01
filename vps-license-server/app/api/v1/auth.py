@@ -2,6 +2,7 @@
 auth.py — Endpoints xác thực bản quyền và HWID.
 """
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import Optional, List
 
@@ -118,7 +119,89 @@ def _calculate_days_remaining(user: User, now: Optional[datetime] = None) -> int
 @router.post("/register", status_code=201)
 async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     """Đăng ký tài khoản mới. Status mặc định là 'pending'."""
-    existing = db.query(User).filter(User.username == req.username).first()
+    # ─── Validate Username ───
+    trimmed_username = req.username.strip() if req.username else ""
+    if not trimmed_username:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng nhập tên đăng nhập."
+        )
+    if len(req.username) > 25:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập không được vượt quá 25 ký tự."
+        )
+    if not re.search(r"[a-zA-Z0-9]", req.username):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập phải chứa chữ cái hoặc chữ số."
+        )
+    if re.search(r"[^a-zA-Z0-9]", req.username):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập không được chứa ký tự đặc biệt."
+        )
+    if not re.match(r"^[a-zA-Z]", req.username):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập phải bắt đầu bằng chữ cái."
+        )
+    if len(trimmed_username) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập phải có tối thiểu 3 ký tự."
+        )
+
+    # ─── Validate Password ───
+    if not req.password or not req.password.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu không được để trống hoặc chỉ chứa khoảng trắng."
+        )
+    if len(req.password) > 12:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu không được vượt quá 12 ký tự."
+        )
+    has_upper = bool(re.search(r"[A-Z]", req.password))
+    has_lower = bool(re.search(r"[a-z]", req.password))
+    has_digit = bool(re.search(r"[0-9]", req.password))
+    has_special = bool(re.search(r"[^a-zA-Z0-9]", req.password))
+    if len(req.password) < 8 or not (has_upper and has_lower and has_digit and has_special):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu phải từ 8 đến 12 ký tự, bao gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt."
+        )
+
+    # ─── Validate Contact Info (Số điện thoại) ───
+    trimmed_contact = req.contact_info.strip() if req.contact_info else ""
+    if not trimmed_contact:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng nhập số điện thoại liên hệ."
+        )
+    if not re.match(r"^[0-9]+$", trimmed_contact):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Số điện thoại chỉ được chứa các chữ số."
+        )
+    if len(trimmed_contact) > 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Số điện thoại không được vượt quá 10 chữ số."
+        )
+    if not trimmed_contact.startswith("0"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Số điện thoại phải bắt đầu bằng số 0."
+        )
+    if len(trimmed_contact) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Số điện thoại phải có đủ 10 chữ số."
+        )
+
+    existing = db.query(User).filter(User.username == trimmed_username).first()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -126,7 +209,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
         )
 
     user = User(
-        username=req.username,
+        username=trimmed_username,
         password_hash=hash_password(req.password),
         contact_info=req.contact_info,
         hwid=req.hwid,
@@ -182,11 +265,18 @@ async def verify_license(
     """
     user = db.query(User).filter(User.username == req.username).first()
 
-    # Kiểm tra tài khoản tồn tại + mật khẩu
-    if not user or not verify_password(req.password, user.password_hash):
+    # Kiểm tra tài khoản tồn tại
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials"
+            detail="ACCOUNT_NOT_FOUND"
+        )
+
+    # Kiểm tra mật khẩu
+    if not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="INVALID_PASSWORD"
         )
 
     # Kiểm tra trạng thái

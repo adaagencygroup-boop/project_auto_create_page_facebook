@@ -49,7 +49,7 @@ export function isTokenValid(token: string | null | undefined): boolean {
 //Lấy Access Token hiện tại từ Storage
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
-  const token = localStorage.getItem("user_token");
+  const token = sessionStorage.getItem("user_token") || localStorage.getItem("user_token");
   if (!isTokenValid(token)) {
     return null;
   }
@@ -59,7 +59,7 @@ export function getAuthToken(): string | null {
 //Lấy Username hiện tại
 export function getAuthUser(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("username");
+  return sessionStorage.getItem("username") || localStorage.getItem("username");
 }
 
 //Lưu phiên đăng nhập mới
@@ -80,16 +80,24 @@ export function clearUserWorkspaceState() {
   }
 }
 
-export function saveAuthSession(token: string, username: string, rememberUsername = false) {
+export function saveAuthSession(token: string, username: string, rememberSession = false) {
   if (typeof window === "undefined") return;
-  const oldUser = localStorage.getItem("username");
+  const oldUser = getAuthUser();
   if (oldUser && oldUser !== username) {
     clearUserWorkspaceState();
   }
-  localStorage.setItem("user_token", token);
-  localStorage.setItem("username", username);
-  if (rememberUsername) {
+  if (rememberSession) {
+    localStorage.setItem("user_token", token);
+    localStorage.setItem("username", username);
     localStorage.setItem("remembered_username", username);
+    sessionStorage.removeItem("user_token");
+    sessionStorage.removeItem("username");
+  } else {
+    sessionStorage.setItem("user_token", token);
+    sessionStorage.setItem("username", username);
+    localStorage.removeItem("user_token");
+    localStorage.removeItem("username");
+    localStorage.removeItem("remembered_username");
   }
 }
 
@@ -97,11 +105,14 @@ export function saveAuthSession(token: string, username: string, rememberUsernam
 export function clearAuthSession(redirectToLogin = true) {
   if (typeof window === "undefined") return;
 
-  // Xóa sạch token và thông tin phiên đăng nhập
+  // Xóa sạch token và thông tin phiên đăng nhập ở cả localStorage và sessionStorage
   localStorage.removeItem("user_token");
   localStorage.removeItem("username");
   localStorage.removeItem("pending_username");
   localStorage.removeItem("locked_username");
+  localStorage.removeItem("rejected_username");
+  sessionStorage.removeItem("user_token");
+  sessionStorage.removeItem("username");
   clearUserWorkspaceState();
 
   if (redirectToLogin) {

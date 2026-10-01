@@ -11,6 +11,7 @@ import {
   Check,
   AlertCircle,
   Loader2,
+  Phone,
 } from "lucide-react";
 
 export interface RegisterFieldErrors {
@@ -101,9 +102,8 @@ export function RegisterForm({
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value);
-                  clearFieldError("username");
                 }}
-                placeholder="Nhập tên đăng nhập"
+                placeholder="username123"
                 className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
               />
               <User
@@ -139,7 +139,6 @@ export function RegisterForm({
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    clearFieldError("password");
                   }}
                   placeholder="Nhập mật khẩu"
                   className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
@@ -181,7 +180,6 @@ export function RegisterForm({
                   value={confirmPassword}
                   onChange={(e) => {
                     setConfirmPassword(e.target.value);
-                    clearFieldError("confirmPassword");
                   }}
                   placeholder="Xác nhận lại mật khẩu"
                   className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
@@ -215,7 +213,7 @@ export function RegisterForm({
               Thông tin liên hệ (Zalo/Telegram) <span className="text-[#1B8DFD]">*</span>
             </label>
             <div
-              className={`h-[50px] px-5 rounded-2xl bg-[#14233E] border flex items-center transition-all ${
+              className={`h-[50px] px-5 rounded-2xl bg-[#14233E] border flex items-center justify-between transition-all ${
                 fieldErrors.contactInfo
                   ? "border-red-500 bg-red-950/20 focus-within:border-red-400 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
                   : "border-[#1E345B] focus-within:border-[#1B8DFD]"
@@ -226,10 +224,14 @@ export function RegisterForm({
                 value={contactInfo}
                 onChange={(e) => {
                   setContactInfo(e.target.value);
-                  clearFieldError("contactInfo");
                 }}
-                placeholder="Nhập thông tin liên hệ"
+                placeholder="0987654321"
                 className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
+              />
+              <Phone
+                className={`w-5 h-5 flex-shrink-0 ml-3 transition-colors ${
+                  fieldErrors.contactInfo ? "text-red-400" : "text-[#8B9CB6]"
+                }`}
               />
             </div>
             {fieldErrors.contactInfo && (
@@ -290,7 +292,6 @@ export function RegisterForm({
                 checked={agreed}
                 onChange={(e) => {
                   setAgreed(e.target.checked);
-                  clearFieldError("agreed");
                 }}
                 className="w-4 h-4 mt-0.5 sm:mt-0 rounded-[4px] accent-[#1B8DFD] bg-[#14233E] border-[#1E345B] cursor-pointer flex-shrink-0"
               />
