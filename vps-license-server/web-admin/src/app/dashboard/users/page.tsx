@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { api, User, Stats } from "@/lib/api";
 import UserTable, { VisibleColumns, DEFAULT_VISIBLE_COLUMNS } from "@/components/UserTable";
 import AdminUserModal from "@/components/AdminUserModal";
+import { AlertCircle } from "lucide-react";
 import "./users.css";
 
 type DateFilterType = "all" | "today" | "7d" | "30d" | "custom";
@@ -38,6 +39,13 @@ function UsersPageContent() {
   const [customEndDate, setCustomEndDate] = useState<string>("");
   const [isDateOpen, setIsDateOpen] = useState(false);
   const dateRef = useRef<HTMLDivElement | null>(null);
+
+  const isDateRangeInvalid = Boolean(
+    dateFilter === "custom" &&
+    customStartDate &&
+    customEndDate &&
+    customEndDate < customStartDate
+  );
 
   // 3. Column Customization State
   const [visibleColumns, setVisibleColumns] = useState<VisibleColumns>(DEFAULT_VISIBLE_COLUMNS);
@@ -100,6 +108,9 @@ function UsersPageContent() {
       case "30d":
         return "30 ngày qua";
       case "custom":
+        if (isDateRangeInvalid) {
+          return "Khoảng ngày không hợp lệ";
+        }
         return customStartDate || customEndDate ? "Tùy chỉnh (Đang lọc)" : "Tùy chỉnh";
       default:
         return "Thời gian";
@@ -185,6 +196,10 @@ function UsersPageContent() {
             const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
             if (createdTime < thirtyDaysAgo) return false;
           } else if (dateFilter === "custom") {
+            // Không áp dụng lọc khi khoảng ngày không hợp lệ (Đến ngày < Từ ngày)
+            if (isDateRangeInvalid) {
+              return true;
+            }
             if (customStartDate) {
               const start = new Date(`${customStartDate}T00:00:00`).getTime();
               if (createdTime < start) return false;
@@ -224,8 +239,8 @@ function UsersPageContent() {
 
     const getStatusText = (st: string, days: number | null) => {
       if (st === "pending") return "Chờ duyệt";
-      if (st === "banned") return "Đã khoá";
-      if (st === "rejected") return "Đã từ chối";
+      if (st === "banned") return "Bị khóa";
+      if (st === "rejected") return "Bị từ chối";
       if (st === "expired" || (days !== null && days <= 0)) return "Hết hạn";
       return "Đã duyệt";
     };
@@ -349,21 +364,62 @@ function UsersPageContent() {
   const rangeStart = filteredUsers.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const rangeEnd = Math.min(safePage * pageSize, filteredUsers.length);
 
+  const selectedUsers = useMemo(
+    () => users.filter((u) => selectedIds.includes(u.id)),
+    [users, selectedIds]
+  );
+  const allSelectedCannotBan =
+    selectedUsers.length > 0 && selectedUsers.every((u) => u.status === "banned" || u.status === "rejected");
+  const isBulkBanDisabled = selectedIds.length === 0 || allSelectedCannotBan;
+  const bulkBanTitle =
+    selectedIds.length === 0
+      ? "Chọn ít nhất một người dùng để khóa"
+      : allSelectedCannotBan
+      ? "Tài khoản được chọn đã ở trạng thái bị khóa hoặc bị từ chối"
+      : "Khóa các tài khoản đã chọn";
+
   const handleBulkBan = async () => {
     if (selectedIds.length === 0) {
-      alert("Chọn ít nhất một người dùng để khóa.");
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: "Chọn ít nhất một người dùng để khóa.", type: "error" },
+        })
+      );
       return;
     }
-    if (!confirm(`Khóa ${selectedIds.length} tài khoản đã chọn?`)) return;
-    for (const id of selectedIds) {
+
+    const activeToBan = selectedUsers.filter((u) => u.status !== "banned" && u.status !== "rejected");
+    if (activeToBan.length === 0) {
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: "Tài khoản được chọn đã ở trạng thái bị khóa hoặc bị từ chối", type: "error" },
+        })
+      );
+      return;
+    }
+
+    const skippedCount = selectedUsers.length - activeToBan.length;
+    const confirmMsg =
+      skippedCount > 0
+        ? `Khóa ${activeToBan.length} tài khoản hợp lệ? (${skippedCount} tài khoản đã bị khóa hoặc bị từ chối trước đó sẽ được bỏ qua).`
+        : `Khóa ${activeToBan.length} tài khoản đã chọn?`;
+
+    if (!confirm(confirmMsg)) return;
+
+    for (const u of activeToBan) {
       try {
-        await api.banUser(id);
+        await api.banUser(u.id);
       } catch (e) {
         console.error(e);
       }
     }
     setSelectedIds([]);
     loadUsers(true);
+    window.dispatchEvent(
+      new CustomEvent("app_toast", {
+        detail: { msg: `Đã khóa thành công ${activeToBan.length} tài khoản`, type: "success" },
+      })
+    );
   };
 
   const handleBulkDelete = async () => {
@@ -465,8 +521,9 @@ function UsersPageContent() {
               <option value="all">Tất cả trạng thái</option>
               <option value="pending">Chờ duyệt</option>
               <option value="approved">Đã duyệt</option>
+              <option value="rejected">Bị từ chối</option>
+              <option value="banned">Bị khóa</option>
               <option value="expired">Hết hạn</option>
-              <option value="banned">Đã khoá</option>
             </select>
             <img
               src="/icons/users-select-chevron.svg"
@@ -543,11 +600,12 @@ function UsersPageContent() {
                       <input
                         type="date"
                         value={customStartDate}
+                        max={customEndDate || undefined}
                         onChange={(e) => {
                           setCustomStartDate(e.target.value);
                           setPage(1);
                         }}
-                        className="users-date-input"
+                        className={`users-date-input ${isDateRangeInvalid ? "has-error" : ""}`}
                       />
                     </div>
                     <div className="users-custom-field">
@@ -555,13 +613,20 @@ function UsersPageContent() {
                       <input
                         type="date"
                         value={customEndDate}
+                        min={customStartDate || undefined}
                         onChange={(e) => {
                           setCustomEndDate(e.target.value);
                           setPage(1);
                         }}
-                        className="users-date-input"
+                        className={`users-date-input ${isDateRangeInvalid ? "has-error" : ""}`}
                       />
                     </div>
+                    {isDateRangeInvalid && (
+                      <div className="users-custom-date-error" role="alert">
+                        <AlertCircle size={13} className="shrink-0" />
+                        <span>Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu</span>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -582,7 +647,21 @@ function UsersPageContent() {
                   <button
                     type="button"
                     className="users-popover-btn-apply"
-                    onClick={() => setIsDateOpen(false)}
+                    disabled={isDateRangeInvalid}
+                    onClick={() => {
+                      if (isDateRangeInvalid) {
+                        window.dispatchEvent(
+                          new CustomEvent("app_toast", {
+                            detail: {
+                              msg: "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu",
+                              type: "error",
+                            },
+                          })
+                        );
+                        return;
+                      }
+                      setIsDateOpen(false);
+                    }}
                   >
                     Xong
                   </button>
@@ -656,7 +735,13 @@ function UsersPageContent() {
         </div>
 
         <div className="users-toolbar-right">
-          <button type="button" onClick={handleBulkBan} className="users-btn-lock">
+          <button
+            type="button"
+            onClick={handleBulkBan}
+            disabled={isBulkBanDisabled}
+            title={bulkBanTitle}
+            className={`users-btn-lock ${isBulkBanDisabled ? "users-btn-lock--disabled" : ""}`}
+          >
             <img src="/icons/users-lock.svg" alt="" width={14} height={14} />
             Khóa tài khoản
           </button>

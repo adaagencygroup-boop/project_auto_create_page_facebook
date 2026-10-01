@@ -16,6 +16,7 @@ import {
   Info,
   ShieldCheck,
   User as UserIcon,
+  CheckCircle2,
 } from "lucide-react";
 import ApprovalModal from "@/components/ApprovalModal";
 import "./user-detail.css";
@@ -53,6 +54,7 @@ export default function UserDetailPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [isExtendModalOpen, setIsExtendModalOpen] = useState(false);
+  const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
 
   const loadUserDetail = async () => {
     if (!userId) return;
@@ -193,7 +195,8 @@ export default function UserDetailPage() {
   const statusLabel =
     user.status === "approved" ? "Đã duyệt"
     : user.status === "pending" ? "Chờ duyệt"
-    : user.status === "banned" ? "Đã khoá"
+    : user.status === "rejected" ? "Bị từ chối"
+    : user.status === "banned" ? "Bị khóa"
     : user.status === "expired" ? "Hết hạn"
     : user.status;
 
@@ -452,8 +455,17 @@ export default function UserDetailPage() {
               <button
                 type="button"
                 onClick={() => setIsExtendModalOpen(true)}
-                disabled={actionLoading}
-                className="ud-btn ud-btn--renew"
+                disabled={actionLoading || user.status === "banned" || user.status === "rejected"}
+                title={
+                  user.status === "banned"
+                    ? "Tài khoản đang bị khóa"
+                    : user.status === "rejected"
+                    ? "Tài khoản đang bị từ chối"
+                    : undefined
+                }
+                className={`ud-btn ud-btn--renew ${
+                  user.status === "banned" || user.status === "rejected" ? "opacity-50 cursor-not-allowed" : ""
+                }`}
               >
                 <Zap className="w-4 h-4 fill-white stroke-none" />
                 <span>Gia hạn</span>
@@ -461,8 +473,17 @@ export default function UserDetailPage() {
               <button
                 type="button"
                 onClick={handleResetHwid}
-                disabled={actionLoading}
-                className="ud-btn ud-btn--reset"
+                disabled={actionLoading || user.status === "banned" || user.status === "rejected"}
+                title={
+                  user.status === "banned"
+                    ? "Tài khoản đang bị khóa"
+                    : user.status === "rejected"
+                    ? "Tài khoản đang bị từ chối"
+                    : undefined
+                }
+                className={`ud-btn ud-btn--reset ${
+                  user.status === "banned" || user.status === "rejected" ? "opacity-50 cursor-not-allowed" : ""
+                }`}
               >
                 <RotateCw className="w-4 h-4 text-blue-600" />
                 <span>Reset HWID</span>
@@ -477,16 +498,39 @@ export default function UserDetailPage() {
                   <Unlock className="w-4 h-4" />
                   <span>Mở khóa người dùng</span>
                 </button>
-              ) : (
+              ) : user.status === "rejected" ? (
                 <button
                   type="button"
-                  onClick={handleBan}
+                  onClick={() => setIsApproveModalOpen(true)}
                   disabled={actionLoading}
-                  className="ud-btn ud-btn--lock"
+                  className="ud-btn ud-btn--approve"
                 >
-                  <Lock className="w-4 h-4" />
-                  <span>Khóa người dùng</span>
+                  <CheckCircle2 className="w-4 h-4 text-green-600" />
+                  <span>Phê duyệt lại</span>
                 </button>
+              ) : (
+                <>
+                  {user.status === "pending" && (
+                    <button
+                      type="button"
+                      onClick={() => setIsApproveModalOpen(true)}
+                      disabled={actionLoading}
+                      className="ud-btn ud-btn--approve"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-green-600" />
+                      <span>Phê duyệt người dùng</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleBan}
+                    disabled={actionLoading}
+                    className="ud-btn ud-btn--lock"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>Khóa người dùng</span>
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -522,9 +566,12 @@ export default function UserDetailPage() {
       </div>
 
       <ApprovalModal
-        user={isExtendModalOpen ? user : null}
-        mode="extend"
-        onClose={() => setIsExtendModalOpen(false)}
+        user={isExtendModalOpen || isApproveModalOpen ? user : null}
+        mode={isExtendModalOpen ? "extend" : "approve"}
+        onClose={() => {
+          setIsExtendModalOpen(false);
+          setIsApproveModalOpen(false);
+        }}
         onSuccess={loadUserDetail}
       />
     </div>

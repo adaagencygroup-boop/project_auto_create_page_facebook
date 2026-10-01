@@ -294,6 +294,25 @@
   font-weight: 500;
   color: #b45309;
   cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.users-btn-lock:hover:not(:disabled) {
+  background: #fef3c7;
+}
+
+.users-btn-lock:disabled,
+.users-btn-lock--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+
+.users-btn-lock:disabled img,
+.users-btn-lock--disabled img {
+  opacity: 0.45;
 }
 
 .users-btn-delete {
@@ -542,7 +561,50 @@
   transition: background 0.15s;
 }
 
-.users-popover-btn-apply:hover {
+.users-popover-btn-apply:hover:not(:disabled) {
   background: #1d4ed8;
 }
+
+.users-popover-btn-apply:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.users-date-input.has-error {
+  border-color: #ef4444;
+  background-color: #fffafa;
+}
+
+.users-date-input.has-error:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.15);
+}
+
+.users-custom-date-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #dc2626;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  animation: usersDateErrorIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes usersDateErrorIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 
