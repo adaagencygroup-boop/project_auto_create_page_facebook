@@ -478,6 +478,7 @@
           line-height: 17px;
           color: #0f172a;
           outline: none;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
         }
 .admin-login-input-wrap input.admin-login-input--password {
           padding-right: 48px;
@@ -485,6 +486,40 @@
 .admin-login-input-wrap input:focus {
           border-color: #2563eb;
           box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+.admin-login-input-wrap.has-error input {
+          border-color: #f87171;
+          background-color: #fffafa;
+        }
+.admin-login-input-wrap.has-error input:focus {
+          border-color: #ef4444;
+          box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+        }
+.admin-login-field-error {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          margin-top: 5px;
+          font-family: var(--font-admin-sans), Inter, sans-serif;
+          font-size: 12px;
+          font-weight: 500;
+          line-height: 16px;
+          color: #dc2626;
+          animation: adminLoginErrorIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+.admin-login-field-error-icon {
+          flex-shrink: 0;
+          color: #ef4444;
+        }
+@keyframes adminLoginErrorIn {
+          from {
+            opacity: 0;
+            transform: translateY(-4px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
         }
 .admin-login-input-wrap input::placeholder {
           color: #94a3b8;
@@ -561,18 +596,6 @@
           border-radius: 4px;
           cursor: pointer;
         }
-.admin-login-hwid {
-          display: flex;
-          flex-direction: row;
-          align-items: center;
-          gap: 3.99px;
-          font-family: var(--font-admin-sans), Inter, sans-serif;
-          font-weight: 600;
-          font-size: 11px;
-          line-height: 14px;
-          letter-spacing: 0.33px;
-          color: #0284c7;
-        }
 
 .admin-login-cta-wrap {
           display: flex;
@@ -620,12 +643,14 @@
           display: flex;
           flex-direction: row;
           align-items: center;
-          padding: 14px;
+          padding: 12px 14px;
           gap: 12px;
           width: 100%;
-          background: rgba(255, 218, 214, 0.6);
-          border: 1px solid #ffb4ab;
+          background: #fef2f2;
+          border: 1px solid #fecaca;
           border-radius: 12px;
+          box-shadow: 0 4px 12px -2px rgba(239, 68, 68, 0.08);
+          animation: adminLoginErrorIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
 .admin-login-error-icon {
           display: flex;
@@ -634,9 +659,10 @@
           width: 32px;
           height: 32px;
           flex-shrink: 0;
-          background: #ba1a1a;
+          background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
           border-radius: 9999px;
           color: #ffffff;
+          box-shadow: 0 2px 4px rgba(220, 38, 38, 0.25);
         }
 .admin-login-error-text {
           flex: 1;
@@ -645,29 +671,36 @@
 .admin-login-error-title {
           margin: 0;
           font-family: var(--font-admin-sans), Inter, sans-serif;
-          font-weight: 700;
-          font-size: 12px;
-          line-height: 16px;
-          color: #ba1a1a;
+          font-weight: 600;
+          font-size: 13px;
+          line-height: 17px;
+          color: #991b1b;
         }
 .admin-login-error-msg {
-          margin: 0;
+          margin: 2px 0 0 0;
           font-family: var(--font-admin-sans), Inter, sans-serif;
           font-weight: 400;
           font-size: 12px;
-          line-height: 15px;
-          color: #93000a;
+          line-height: 16px;
+          color: #b91c1c;
         }
 .admin-login-error-close {
           display: flex;
           justify-content: center;
           align-items: center;
-          padding: 4px 4px 9px;
+          width: 24px;
+          height: 24px;
+          padding: 0;
           border: none;
           background: transparent;
-          border-radius: 4px;
-          color: rgba(186, 26, 26, 0.7);
+          border-radius: 6px;
+          color: #dc2626;
           cursor: pointer;
+          transition: all 0.15s ease;
+        }
+.admin-login-error-close:hover {
+          background: rgba(239, 68, 68, 0.12);
+          color: #991b1b;
         }
 
 .admin-login-copy {
