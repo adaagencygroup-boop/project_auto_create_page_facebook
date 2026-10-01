@@ -101,6 +101,11 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     e.preventDefault();
     setError("");
 
+    if (user && user.status === "rejected") {
+      setError("Tài khoản bị từ chối chỉ được phép xem, không thể chỉnh sửa.");
+      return;
+    }
+
     // Custom Validation
     const errors: { username?: boolean; contactInfo?: boolean; password?: boolean } = {};
 

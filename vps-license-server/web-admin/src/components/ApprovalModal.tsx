@@ -21,6 +21,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
   const datePickerRef = useRef<HTMLInputElement>(null);
 
   const isExtend = mode === "extend" || (user && (user.status === "approved" || user.status === "expired"));
+  const isRejected = user?.status === "rejected";
 
   useEffect(() => {
     if (user) {
@@ -88,7 +89,9 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
             : `Đã trừ thành công ${Math.abs(days)} ngày của tài khoản ${user.username}!`;
       } else {
         await api.approveUser(user.id, days);
-        successMsg = `Phê duyệt tài khoản ${user.username} thành công (+${days} ngày)!`;
+        successMsg = isRejected
+          ? `Phê duyệt lại tài khoản ${user.username} thành công (+${days} ngày)!`
+          : `Phê duyệt tài khoản ${user.username} thành công (+${days} ngày)!`;
       }
 
       window.dispatchEvent(
@@ -172,9 +175,11 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
   const displayUid = `UID: #USR-${String(user.id).padStart(5, "0")}-VN`;
   const displayStatus =
     user.status === "pending"
-      ? "Pending"
+      ? "Chờ duyệt"
       : user.status === "approved"
       ? "Đã duyệt"
+      : user.status === "rejected"
+      ? "Bị từ chối"
       : user.status === "banned"
       ? "Đã khóa"
       : user.status === "expired"
@@ -330,7 +335,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                     </svg>
                   </div>
                   <h3 className="font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[18px] leading-[26px] text-[#0B1C30] m-0">
-                    {isExtend ? "Gia hạn license" : "Cấp license"}
+                    {isExtend ? "Gia hạn license" : isRejected ? "Phê duyệt lại & Cấp license" : "Cấp license"}
                   </h3>
                 </div>
                 <span className="px-[8px] py-[4px] bg-[#EFF6FF] border border-[#DBEAFE] rounded-[4px] font-['Inter',sans-serif] font-bold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#2563EB]">
@@ -505,16 +510,20 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
                       ? days < 0
                         ? "Đang trừ ngày..."
                         : "Đang gia hạn..."
+                      : isRejected
+                      ? "Đang duyệt lại..."
                       : "Đang duyệt..."
                     : isExtend
                     ? days < 0
                       ? "Trừ ngày"
                       : "Gia hạn"
+                    : isRejected
+                    ? "Phê duyệt lại"
                     : "Duyệt"}
                 </span>
               </button>
 
-              {isExtend ? (
+              {isExtend || isRejected ? (
                 <button
                   type="button"
                   onClick={onClose}
