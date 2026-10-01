@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import Sidebar from "@/components/layouts/Sidebar";
 import { isTokenValid, clearAuthSession, getAuthToken, getAuthUser } from "@/lib/auth";
@@ -15,6 +15,7 @@ export default function DesktopDashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const toast = useToast();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
@@ -58,6 +59,12 @@ export default function DesktopDashboardLayout({
           }, 300);
         } else {
           setIsAuthenticated(true);
+          const isExpired = profile.status === "expired" || (profile.expired_at && new Date(profile.expired_at).getTime() < Date.now());
+          if (isExpired) {
+            localStorage.setItem("user_status", "expired");
+          } else {
+            localStorage.setItem("user_status", profile.status || "approved");
+          }
         }
       })
       .catch((err) => {
@@ -73,7 +80,7 @@ export default function DesktopDashboardLayout({
           localStorage.removeItem("user_token");
           localStorage.removeItem("username");
           window.location.replace("/lock-account");
-        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized") || errMsg.includes("hết hạn")) {
+        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized")) {
           clearAuthSession(true);
         } else {
           // If offline/network issue, still permit based on valid local token
@@ -155,7 +162,16 @@ export default function DesktopDashboardLayout({
           setTimeout(() => {
             window.location.replace("/lock-account");
           }, 2000);
+        } else if (data.action === "expired" || newStatus === "expired") {
+          localStorage.setItem("user_status", "expired");
+          toast.warning(
+            data.message || "Tài khoản của bạn đã hết hạn bản quyền! Vui lòng liên hệ Quản trị viên để gia hạn.",
+            "BẢN QUYỀN HẾT HẠN",
+            6000
+          );
         } else if (data.action === "approved" || data.action === "extended") {
+          const s = newStatus || "approved";
+          localStorage.setItem("user_status", s);
           toast.success(
             data.message || "Tài khoản của bạn đã được gia hạn thành công!",
             "BẢN QUYỀN HỆ THỐNG",
@@ -165,6 +181,9 @@ export default function DesktopDashboardLayout({
           data.action === "unbanned" ||
           data.action === "updated"
         ) {
+          if (newStatus) {
+            localStorage.setItem("user_status", newStatus);
+          }
           toast.info(
             data.message || "Tài khoản của bạn đã được cập nhật bởi Admin!",
             "THÔNG BÁO HỆ THỐNG",

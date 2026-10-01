@@ -51,6 +51,21 @@ export default function ProfilePage() {
         if (data) setSupportInfo(data);
       })
       .catch(() => {});
+
+    // Listen to realtime VPS events
+    const handleRealtimeEvent = () => {
+      vpsApi
+        .getMyProfile(storedUser)
+        .then((data) => {
+          if (data) setProfile(data);
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener("vps_realtime_event", handleRealtimeEvent);
+    return () => {
+      window.removeEventListener("vps_realtime_event", handleRealtimeEvent);
+    };
   }, []);
 
   const handleCopyUsername = () => {
@@ -129,6 +144,7 @@ export default function ProfilePage() {
       <ProfileSecurityAndLicense
         expiredAt={profile?.expired_at}
         daysRemaining={profile?.days_remaining}
+        status={profile?.status}
         currentPassword={currentPassword}
         setCurrentPassword={setCurrentPassword}
         newPassword={newPassword}

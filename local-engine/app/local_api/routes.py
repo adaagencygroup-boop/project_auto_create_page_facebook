@@ -82,6 +82,57 @@ def get_owner_username(request: Optional[Request] = None, explicit_owner: Option
     return None
 
 
+_license_cache = {}
+_license_cache_lock = threading.Lock()
+
+def check_user_license_valid(owner: Optional[str]) -> bool:
+    """
+    Kiểm tra nhanh tính hợp lệ của bản quyền user qua VPS server.
+    Trả về True nếu còn hạn (hoặc dev mode), False nếu đã hết hạn hoặc bị khóa.
+    Có TTL cache 10s để tối ưu hiệu năng không làm nghẽn mạng khi nhiều luồng cùng gọi.
+    """
+    if not owner or not str(owner).strip():
+        return True
+    owner_str = str(owner).strip()
+    now_ts = time.time()
+    with _license_cache_lock:
+        if owner_str in _license_cache:
+            res, expire_time = _license_cache[owner_str]
+            if now_ts < expire_time:
+                return res
+
+    try:
+        import urllib.request, urllib.parse
+        from datetime import datetime
+        vps_url = os.getenv("VPS_LICENSE_URL", "http://localhost:8000")
+        url = f"{vps_url}/api/v1/auth/me?username={urllib.parse.quote(owner_str)}"
+        req = urllib.request.Request(url)
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode())
+            status = data.get("status")
+            if status in ("expired", "banned", "locked", "rejected"):
+                with _license_cache_lock:
+                    _license_cache[owner_str] = (False, now_ts + 5)
+                return False
+            exp = data.get("expired_at")
+            if exp:
+                try:
+                    exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+                    now_dt = datetime.now(timezone.utc)
+                    if now_dt > exp_dt:
+                        with _license_cache_lock:
+                            _license_cache[owner_str] = (False, now_ts + 5)
+                        return False
+                except Exception:
+                    pass
+            with _license_cache_lock:
+                _license_cache[owner_str] = (True, now_ts + 10)
+            return True
+    except Exception as e:
+        logger.debug(f"VPS license verification bypassed for {owner}: {e}")
+        return True
+
+
 # ─────────────────────── SCHEMAS ────────────────────────────
 
 class AccountImportItem(BaseModel):
@@ -707,8 +758,14 @@ def _login_worker(uid: str, db_session):
 
 
 @router.post("/tasks/login")
-async def login_accounts(req: LoginRequest, background_tasks: BackgroundTasks):
+async def login_accounts(req: LoginRequest, background_tasks: BackgroundTasks, request: Request = None):
     """Bắt đầu login hàng loạt trong background thread pool."""
+    owner = get_owner_username(request)
+    if owner and not check_user_license_valid(owner):
+        raise HTTPException(
+            status_code=403,
+            detail="Tài khoản của bạn đã hết hạn bản quyền! Vui lòng liên hệ Quản trị viên để gia hạn tiếp tục sử dụng."
+        )
     broadcast("info", f"🚀 Bắt đầu đăng nhập {len(req.uids)} tài khoản ({req.threads} luồng)...")
 
     async def run():
@@ -717,6 +774,14 @@ async def login_accounts(req: LoginRequest, background_tasks: BackgroundTasks):
         semaphore = asyncio.Semaphore(req.threads)
 
         async def login_with_semaphore(uid):
+            if stop_task_requested:
+                return
+            if owner and not check_user_license_valid(owner):
+                broadcast(
+                    "warning",
+                    f"🛑 Bản quyền tài khoản [{owner}] đã hết hạn! Dừng tiến trình đăng nhập để bảo vệ nick Facebook."
+                )
+                return
             async with semaphore:
                 await loop.run_in_executor(executor, _login_worker, uid, None)
 
@@ -1170,6 +1235,11 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
     pause_task_requested = False
 
     owner = get_owner_username(request, req.owner_username)
+    if owner and not check_user_license_valid(owner):
+        raise HTTPException(
+            status_code=403,
+            detail="Tài khoản của bạn đã hết hạn bản quyền! Vui lòng liên hệ Quản trị viên để gia hạn tiếp tục sử dụng."
+        )
     req.threads = max(1, min(10, req.threads))
     total_pages_per_run = len(req.pages)
     now_ts = int(time.time() * 1000)
@@ -1214,6 +1284,7 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
         uids = list(dict.fromkeys(p.uid for p in req.pages))
 
         async def account_worker(uid):
+            global stop_task_requested
             for r in range(1, max_rounds + 1):
                 if stop_task_requested:
                     break
@@ -1223,6 +1294,16 @@ async def start_create_pages(req: CreatePageRequest, background_tasks: Backgroun
                     break
 
                 if r not in pages_by_round:
+                    break
+
+                # ── KIỂM TRA BẢN QUYỀN TRƯỚC KHI BỐC PAGE MỚI: DỪNG AN TOÀN NẾU HẾT HẠN ──
+                if owner and not check_user_license_valid(owner):
+                    broadcast(
+                        "warning",
+                        f"🛑 Bản quyền tài khoản [{owner}] đã hết hạn! Dừng an toàn hàng đợi tạo Page để bảo vệ nick Facebook không bị Checkpoint.",
+                        extra={"action": "license_expired_drain"}
+                    )
+                    stop_task_requested = True
                     break
 
                 # Bốc page tiếp theo trong hàng đợi của vòng r

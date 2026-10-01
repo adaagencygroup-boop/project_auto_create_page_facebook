@@ -98,6 +98,23 @@ def _create_session(db: Session, user: User, request: Request, token: str) -> Us
     return session
 
 
+def _calculate_days_remaining(user: User, now: Optional[datetime] = None) -> int:
+    """
+    Tính số ngày sử dụng còn lại, làm tròn lên theo ngày (math.ceil).
+    Đồng bộ chuẩn 100% với hàm _days_remaining bên Admin Web.
+    """
+    if not user.expired_at:
+        return 0
+    if now is None:
+        now = datetime.utcnow()
+    delta = user.expired_at - now
+    total_seconds = delta.total_seconds()
+    if total_seconds <= 0:
+        return 0
+    import math
+    return max(1, math.ceil(total_seconds / 86400))
+
+
 @router.post("/register", status_code=201)
 async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     """Đăng ký tài khoản mới. Status mặc định là 'pending'."""
@@ -184,12 +201,19 @@ async def verify_license(
             detail=f"ACCOUNT_{user.status.upper()}"
         )
 
-    # Kiểm tra hạn bản quyền
-    if user.expired_at and datetime.utcnow() > user.expired_at:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="LICENSE_EXPIRED"
-        )
+    # Kiểm tra và cập nhật trạng thái nếu hết hạn bản quyền
+    now = datetime.utcnow()
+    is_expired = False
+    if user.expired_at and now > user.expired_at:
+        is_expired = True
+        if user.status != "expired":
+            user.status = "expired"
+            db.commit()
+            db.refresh(user)
+    elif user.status == "expired" and user.expired_at and now <= user.expired_at:
+        user.status = "approved"
+        db.commit()
+        db.refresh(user)
 
     # Kiểm tra HWID
     if user.hwid and user.hwid != req.hwid:
@@ -203,11 +227,10 @@ async def verify_license(
         user.hwid = req.hwid
         db.commit()
 
-    # Tính số ngày còn lại
+    # Tính số ngày còn lại (đồng bộ chuẩn làm tròn theo Admin)
     days_remaining = 0
-    if user.expired_at:
-        delta = user.expired_at - datetime.utcnow()
-        days_remaining = max(0, delta.days)
+    if user.expired_at and not is_expired and user.status != "expired":
+        days_remaining = _calculate_days_remaining(user, now)
 
     token = create_access_token(
         data={"sub": user.username, "role": user.role, "uid": user.id}
@@ -216,7 +239,7 @@ async def verify_license(
     # ── Ghi nhận Session đăng nhập ──
     _create_session(db, user, request, token)
 
-    logger.info(f"License verified for: {user.username}, days_remaining={days_remaining}")
+    logger.info(f"License verified for: {user.username}, status={user.status}, days_remaining={days_remaining}")
     return TokenResponse(
         access_token=token,
         days_remaining=days_remaining,
@@ -240,7 +263,7 @@ async def get_my_profile(
     Lấy thông tin chi tiết tài khoản hiện tại cho trang Profile & Dashboard.
     """
     target_username = username
-    if authorization and authorization.startswith("Bearer "):
+    if authorization and isinstance(authorization, str) and authorization.startswith("Bearer "):
         token_str = authorization.split(" ")[1]
         try:
             payload = decode_token(token_str)
@@ -255,22 +278,41 @@ async def get_my_profile(
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
+    # Tự động đồng bộ trạng thái hết hạn
+    now = datetime.utcnow()
+    is_expired = False
+    if user.expired_at and now > user.expired_at:
+        is_expired = True
+        if user.status != "expired":
+            user.status = "expired"
+            db.commit()
+            db.refresh(user)
+    elif user.status == "expired" and user.expired_at and now <= user.expired_at:
+        user.status = "approved"
+        db.commit()
+        db.refresh(user)
+
     # Tính toán số ngày và tiến độ chu kỳ gói cước
     days_remaining = 0
     total_days = 60
     used_days = 0
     used_percent = 0
 
-    now = datetime.utcnow()
-    if user.expired_at:
-        delta = user.expired_at - now
-        days_remaining = max(0, delta.days)
+    if user.expired_at and not is_expired and user.status != "expired":
+        days_remaining = _calculate_days_remaining(user, now)
 
         if user.created_at:
             total_duration = (user.expired_at - user.created_at).days
             total_days = max(1, total_duration)
             used_days = max(0, total_days - days_remaining)
             used_percent = min(100, max(0, int((used_days / total_days) * 100)))
+    elif is_expired or user.status == "expired":
+        days_remaining = 0
+        used_percent = 100
+        if user.created_at and user.expired_at:
+            total_duration = (user.expired_at - user.created_at).days
+            total_days = max(1, total_duration)
+            used_days = total_days
 
     return UserProfileResponse(
         id=user.id,
@@ -344,16 +386,26 @@ async def change_password(
 async def heartbeat(req: LicenseVerifyRequest, db: Session = Depends(get_db)):
     """Kiểm tra bản quyền định kỳ (gọi mỗi 30 phút từ Desktop App)."""
     user = db.query(User).filter(User.username == req.username).first()
-    if not user or user.status != "approved":
+    if not user or user.status in ("pending", "rejected", "banned"):
         raise HTTPException(status_code=403, detail="License invalid")
 
-    if user.expired_at and datetime.utcnow() > user.expired_at:
-        raise HTTPException(status_code=403, detail="LICENSE_EXPIRED")
+    now = datetime.utcnow()
+    is_expired = False
+    if user.expired_at and now > user.expired_at:
+        is_expired = True
+        if user.status != "expired":
+            user.status = "expired"
+            db.commit()
+            db.refresh(user)
+    elif user.status == "expired" and user.expired_at and now <= user.expired_at:
+        user.status = "approved"
+        db.commit()
+        db.refresh(user)
 
     if user.hwid and user.hwid != req.hwid:
         raise HTTPException(status_code=403, detail="ERR_HWID_MISMATCH")
 
-    return {"valid": True}
+    return {"valid": True, "status": user.status, "is_expired": is_expired or user.status == "expired"}
 
 
 @router.get("/user-sessions/{user_id}", response_model=UserSessionSummary)

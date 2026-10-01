@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { localApi, Account, CreatePageItem } from "@/lib/api_client";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { localApi, vpsApi, Account, CreatePageItem } from "@/lib/api_client";
 import {
   Rocket,
   Shield,
@@ -36,7 +38,8 @@ import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
 import { formatVietnamTime, formatNotificationRelativeTime } from "@/lib/date-utils";
-import { getAuthUser, clearUserWorkspaceState } from "@/lib/auth";
+import { getAuthUser, getAuthToken, clearUserWorkspaceState } from "@/lib/auth";
+import ExpiredFeatureView from "@/components/common/ExpiredFeatureView";
 
 const COUNTRY_LIST = [
   {
@@ -353,6 +356,30 @@ function getLoginBadge(account: Account) {
 }
 
 export default function PageCreatorRunnerPage() {
+  const router = useRouter();
+  const [isExpired, setIsExpired] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("user_status") === "expired";
+    }
+    return false;
+  });
+  const [daysRemaining, setDaysRemaining] = useState<number | null>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("user_days_remaining");
+      if (saved !== null) {
+        const n = parseInt(saved, 10);
+        if (!isNaN(n)) return n;
+      }
+    }
+    return null;
+  });
+  const [expiredAtStr, setExpiredAtStr] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("user_expired_at") || "";
+    }
+    return "";
+  });
+
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -450,6 +477,65 @@ export default function PageCreatorRunnerPage() {
     }, 30000);
     return () => clearInterval(interval);
   }, [recentCompletedRun]);
+
+  useEffect(() => {
+    const user = getAuthUser() || (typeof window !== "undefined" ? localStorage.getItem("username") || "" : "");
+    const token = getAuthToken();
+    if (user && token) {
+      vpsApi.getMyProfile(user, token).then((profile) => {
+        if (typeof profile?.days_remaining === "number") {
+          setDaysRemaining(profile.days_remaining);
+          localStorage.setItem("user_days_remaining", String(profile.days_remaining));
+        }
+        if (profile?.expired_at) {
+          setExpiredAtStr(profile.expired_at);
+          localStorage.setItem("user_expired_at", profile.expired_at);
+        }
+      }).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleVpsEvent = (event: Event) => {
+      const customEvent = event as CustomEvent<any>;
+      const data = customEvent.detail;
+      if (!data) return;
+      const newStatus = data.status || data.extra?.status;
+      if (data.action === "expired" || newStatus === "expired") {
+        setIsExpired(true);
+        setDaysRemaining(0);
+        localStorage.setItem("user_days_remaining", "0");
+        // Dừng an toàn tiến trình tạo Page đang chạy trong Local Engine
+        localApi.stopPageCreation().catch(() => {});
+      } else if (
+        data.action === "approved" ||
+        (data.action === "extended" && newStatus !== "expired") ||
+        data.action === "unbanned" ||
+        newStatus === "approved"
+      ) {
+        setIsExpired(false);
+        const user = getAuthUser() || (typeof window !== "undefined" ? localStorage.getItem("username") || "" : "");
+        const token = getAuthToken();
+        if (user && token) {
+          vpsApi.getMyProfile(user, token).then((profile) => {
+            if (typeof profile?.days_remaining === "number") {
+              setDaysRemaining(profile.days_remaining);
+              localStorage.setItem("user_days_remaining", String(profile.days_remaining));
+            }
+            if (profile?.expired_at) {
+              setExpiredAtStr(profile.expired_at);
+              localStorage.setItem("user_expired_at", profile.expired_at);
+            }
+          }).catch(() => {});
+        }
+      }
+    };
+
+    window.addEventListener("vps_realtime_event", handleVpsEvent);
+    return () => {
+      window.removeEventListener("vps_realtime_event", handleVpsEvent);
+    };
+  }, []);
   const [taskStartTime, setTaskStartTime] = useState<number>(0);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
@@ -1432,6 +1518,17 @@ export default function PageCreatorRunnerPage() {
     }
   };
 
+  if (isExpired) {
+    return (
+      <ExpiredFeatureView
+        featureName="Tạo Fanpage tự động"
+        onRenewed={() => {
+          setIsExpired(false);
+        }}
+      />
+    );
+  }
+
   if (viewMode === "running") {
     return (
       <CreatorRunningView
@@ -1588,6 +1685,39 @@ export default function PageCreatorRunnerPage() {
           </button>
         </div>
       </div>
+
+      {/* ── Cảnh báo bản quyền sắp hết hạn (<= 3 ngày) ── */}
+      {daysRemaining !== null && daysRemaining <= 3 && daysRemaining > 0 && (
+        <div className="w-full bg-[#20180B] border border-[#F59E0B]/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg shadow-[#F59E0B]/10 animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#F59E0B]/20 border border-[#F59E0B]/40 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4 text-[#FBBF24]" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-bold text-[#FDE68A]">
+                  Bản quyền tài khoản sắp hết hạn ({daysRemaining} ngày còn lại)
+                </p>
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-[#FBBF24] bg-[#F59E0B]/20 border border-[#F59E0B]/30 px-2 py-0.5 rounded-full">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FBBF24] shrink-0" />
+                  Sắp hết hạn
+                </span>
+              </div>
+              <p className="text-[11px] text-[#D1D5DB] mt-0.5">
+                Thời hạn bản quyền sẽ kết thúc vào {expiredAtStr ? new Date(expiredAtStr).toLocaleDateString("vi-VN") : "sắp tới"}. Vui lòng liên hệ Quản trị viên để gia hạn sớm, tránh làm gián đoạn các chiến dịch tạo Fanpage.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <Link
+              href="/profile"
+              className="px-3.5 py-1.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer"
+            >
+              Xem thông tin gia hạn
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* ── Smart Banner: Tiến trình đang chạy ngầm HOẶC Mẻ tạo gần nhất đã hoàn tất ── */}
       {running ? (

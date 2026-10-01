@@ -120,8 +120,15 @@ export default function DesktopLoginPage() {
       }
 
       if (res.access_token) {
-        setSuccessMsg("Đăng nhập thành công! Đang vào phần mềm...");
-        toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", "XÁC THỰC THÀNH CÔNG");
+        if (res.status === "expired") {
+          localStorage.setItem("user_status", "expired");
+          setSuccessMsg("Đăng nhập thành công (Bản quyền đã hết hạn).");
+          toast.warning("Bản quyền của bạn đã hết hạn! Vui lòng gia hạn để sử dụng đầy đủ tính năng.", "BẢN QUYỀN HẾT HẠN");
+        } else {
+          localStorage.setItem("user_status", res.status || "approved");
+          setSuccessMsg("Đăng nhập thành công! Đang vào phần mềm...");
+          toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", "XÁC THỰC THÀNH CÔNG");
+        }
         saveAuthSession(res.access_token, trimmedUser, rememberMe);
         setTimeout(() => {
           router.push("/dashboard");

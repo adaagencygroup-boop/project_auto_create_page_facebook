@@ -355,6 +355,12 @@ async def edit_user_by_admin(
         user.password_hash = hash_password(payload.password)
     if payload.days is not None:
         user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
+        now = datetime.utcnow()
+        if user.status != "banned":
+            if user.expired_at <= now:
+                user.status = "expired"
+            elif user.status == "expired" and user.expired_at > now:
+                user.status = "approved"
 
     db.commit()
     db.refresh(user)
@@ -440,6 +446,27 @@ async def edit_user_by_admin(
                 "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
                 "expired_at": user.expired_at.isoformat() if user.expired_at else None,
                 "access_token": token
+            }
+        )
+    elif user.status == "expired":
+        notif = SystemNotification(
+            user_id=user.id,
+            type="ACCOUNT_ALERT",
+            target="user",
+            message="Tài khoản của bạn đã hết hạn bản quyền! Vui lòng liên hệ Quản trị viên để gia hạn."
+        )
+        db.add(notif)
+        db.commit()
+        broadcast_client_event(
+            user.username,
+            action="expired",
+            message="Tài khoản của bạn đã hết hạn bản quyền! Vui lòng liên hệ Quản trị viên để gia hạn.",
+            extra={
+                "id": notif.id,
+                "type": notif.type,
+                "status": "expired",
+                "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
+                "expired_at": user.expired_at.isoformat() if user.expired_at else None
             }
         )
     else:
@@ -554,18 +581,25 @@ async def extend_user(
         elif user.status == "expired" and user.expired_at and user.expired_at > now:
             user.status = "approved"
 
-    if payload.days >= 0:
+    if user.status == "expired":
+        action = "expired"
+        notif_msg = f"Thời hạn tài khoản của bạn đã hết hạn do bị trừ {abs(payload.days)} ngày bởi Admin." if payload.days < 0 else "Thời hạn tài khoản của bạn đã hết hạn."
+        action_msg = notif_msg
+        action_text = f"Expired user {user.username}"
+    elif payload.days >= 0:
+        action = "extended"
         notif_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày sử dụng!"
         action_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!"
         action_text = f"Extended {payload.days} days"
     else:
+        action = "extended"
         notif_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
         action_msg = f"Thời hạn tài khoản của bạn đã bị trừ {abs(payload.days)} ngày bởi Admin."
         action_text = f"Deducted {abs(payload.days)} days"
 
     notif = SystemNotification(
         user_id=user.id,
-        type="LICENSE_EXTENDED",
+        type="ACCOUNT_ALERT" if user.status == "expired" else "LICENSE_EXTENDED",
         target="user",
         message=notif_msg
     )
@@ -580,7 +614,7 @@ async def extend_user(
         action_type="extend_license",
         target_username=user.username,
         target_uid=user.id,
-        change_detail=f"+{payload.days} ngay (het han: {user.expired_at.strftime('%d/%m/%Y') if user.expired_at else '?'})",
+        change_detail=f"{'+' if payload.days >= 0 else ''}{payload.days} ngay (het han: {user.expired_at.strftime('%d/%m/%Y') if user.expired_at else '?'})",
         result="success",
         ip_address=ip_address,
         user_agent=ua,
@@ -588,7 +622,7 @@ async def extend_user(
 
     broadcast_client_event(
         user.username,
-        action="extended",
+        action=action,
         message=action_msg,
         extra={
             "id": notif.id,

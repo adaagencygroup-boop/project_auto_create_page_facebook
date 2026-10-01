@@ -6,6 +6,7 @@ import { Eye, EyeOff, Check, CheckCircle2, AlertCircle, Loader2 } from "lucide-r
 export interface ProfileSecurityAndLicenseProps {
   expiredAt?: string | null;
   daysRemaining?: number;
+  status?: string;
   currentPassword: string;
   setCurrentPassword: (val: string) => void;
   newPassword: string;
@@ -27,6 +28,7 @@ export interface ProfileSecurityAndLicenseProps {
 export function ProfileSecurityAndLicense({
   expiredAt,
   daysRemaining = 0,
+  status = "approved",
   currentPassword,
   setCurrentPassword,
   newPassword,
@@ -82,13 +84,23 @@ export function ProfileSecurityAndLicense({
             <span className="text-[11px] font-semibold text-[#C1C6D6] tracking-[0.55px] uppercase block font-inter">
               THỜI HẠN CÒN LẠI
             </span>
-            <span
-              className={`text-[24px] font-bold block mt-1 transition-colors font-vietnam ${
-                daysRemaining > 0 ? "text-[#4EDEA3]" : "text-rose-400"
-              }`}
-            >
-              {daysRemaining > 0 ? `~ ${daysRemaining} ngày` : "Đã hết hạn"}
-            </span>
+            {(() => {
+              const isExpired = status === "expired" || daysRemaining <= 0;
+              const isWarning = daysRemaining > 0 && daysRemaining <= 3 && !isExpired;
+              return (
+                <span
+                  className={`text-[24px] font-bold block mt-1 transition-colors font-vietnam ${
+                    isExpired
+                      ? "text-rose-400"
+                      : isWarning
+                      ? "text-[#FCD34D]"
+                      : "text-[#4EDEA3]"
+                  }`}
+                >
+                  {daysRemaining > 0 && !isExpired ? `Còn ${daysRemaining} ngày` : "Đã hết hạn"}
+                </span>
+              );
+            })()}
           </div>
         </div>
       </div>

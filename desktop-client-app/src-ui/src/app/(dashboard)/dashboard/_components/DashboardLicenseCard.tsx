@@ -173,9 +173,23 @@ export function DashboardLicenseCard({
             <span className="text-[#8B90A0] font-inter">
               Thời hạn còn lại:
             </span>
-            <span className={`font-semibold font-vietnam ${daysRemaining > 0 ? "text-[#4EDEA3]" : "text-rose-400"}`}>
-              {daysRemaining > 0 ? `${daysRemaining} ngày` : "Đã hết hạn"}
-            </span>
+            {(() => {
+              const isExp = profile?.status === "expired" || daysRemaining <= 0;
+              const isWarn = daysRemaining > 0 && daysRemaining <= 3 && !isExp;
+              return (
+                <span
+                  className={`font-semibold font-vietnam ${
+                    isExp
+                      ? "text-rose-400"
+                      : isWarn
+                      ? "text-[#FCD34D]"
+                      : "text-[#4EDEA3]"
+                  }`}
+                >
+                  {daysRemaining > 0 && !isExp ? `Còn ${daysRemaining} ngày` : "Đã hết hạn"}
+                </span>
+              );
+            })()}
           </div>
         </div>
 

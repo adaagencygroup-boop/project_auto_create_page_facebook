@@ -20,7 +20,7 @@ export default function AuthLayout({
     // Guest Guard: Nếu người dùng đã có token hợp lệ trên máy
     // Tự động chuyển thẳng vào Dashboard, chặn mở lại trang Login/Register
     if (token && user && isTokenValid(token)) {
-      if (pathname !== "/pending" && pathname !== "/lock-account") {
+      if (pathname !== "/pending" && pathname !== "/lock-account" && pathname !== "/expired") {
         window.location.replace("/dashboard");
         return;
       }

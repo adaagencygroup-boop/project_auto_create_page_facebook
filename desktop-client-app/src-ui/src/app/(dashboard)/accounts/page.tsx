@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Account, localApi } from "@/lib/api_client";
 import { useLocalSSE, type LogMessage } from "@/hooks/useLocalSSE";
 import AccountTable from "@/components/AccountTable";
@@ -8,12 +9,20 @@ import DynamicImportModal from "@/components/DynamicImportModal";
 import SingleAccountModal from "@/components/SingleAccountModal";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
+import ExpiredFeatureView from "@/components/common/ExpiredFeatureView";
 import { AlertTriangle, ChevronDown, Gauge, Loader2, LogIn, Maximize2, Minimize2, PlusCircle, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
 
 type DeleteTarget = { kind: "single"; uid: string } | { kind: "bulk"; uids: string[] };
 
 export default function AccountsPage() {
+  const router = useRouter();
   const toast = useToast();
+  const [isExpired, setIsExpired] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("user_status") === "expired";
+    }
+    return false;
+  });
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [isDynamicImportOpen, setIsDynamicImportOpen] = useState(false);
@@ -41,7 +50,36 @@ export default function AccountsPage() {
     try { setAccounts(await localApi.getAccounts()); } catch (error) { console.error(error); }
   };
 
-  useEffect(() => { fetchAccounts(); }, []);
+  useEffect(() => {
+    if (!isExpired) {
+      fetchAccounts();
+    }
+  }, [isExpired]);
+
+  useEffect(() => {
+    const handleVpsEvent = (event: Event) => {
+      const customEvent = event as CustomEvent<any>;
+      const data = customEvent.detail;
+      if (!data) return;
+      const newStatus = data.status || data.extra?.status;
+      if (data.action === "expired" || newStatus === "expired") {
+        setIsExpired(true);
+      } else if (
+        data.action === "approved" ||
+        (data.action === "extended" && newStatus !== "expired") ||
+        data.action === "unbanned" ||
+        newStatus === "approved"
+      ) {
+        setIsExpired(false);
+        fetchAccounts();
+      }
+    };
+
+    window.addEventListener("vps_realtime_event", handleVpsEvent);
+    return () => {
+      window.removeEventListener("vps_realtime_event", handleVpsEvent);
+    };
+  }, []);
 
   useEffect(() => {
     const latestLog = logs[logs.length - 1];
@@ -193,6 +231,18 @@ export default function AccountsPage() {
     },
   ];
   const visibleLogs = logs.slice(-100);
+
+  if (isExpired) {
+    return (
+      <ExpiredFeatureView
+        featureName="Quản lý Tài khoản Facebook"
+        onRenewed={() => {
+          setIsExpired(false);
+          fetchAccounts();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5 font-inter">
