@@ -376,6 +376,8 @@ export default function UserEditPage() {
                           ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
                           : status === "pending"
                           ? "bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]"
+                          : status === "expired"
+                          ? "bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]"
                           : "bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]"
                       }`}
                     >
@@ -385,6 +387,8 @@ export default function UserEditPage() {
                             ? "bg-[#10B981]"
                             : status === "pending"
                             ? "bg-[#F59E0B]"
+                            : status === "expired"
+                            ? "bg-[#EF4444]"
                             : "bg-[#64748B]"
                         }`}
                       />
@@ -392,6 +396,8 @@ export default function UserEditPage() {
                         ? "Đã duyệt"
                         : status === "pending"
                         ? "Chờ duyệt"
+                        : status === "expired"
+                        ? "Hết hạn"
                         : "Đã khoá"}
                     </span>
                   </div>
@@ -414,6 +420,7 @@ export default function UserEditPage() {
                   >
                     <option value="approved">● Đã duyệt</option>
                     <option value="pending">● Chờ duyệt</option>
+                    <option value="expired">● Hết hạn</option>
                     <option value="banned">● Đã khoá</option>
                   </select>
                   <ChevronDown className="absolute right-2.5 pointer-events-none text-slate-400 w-3.5 h-3.5" />

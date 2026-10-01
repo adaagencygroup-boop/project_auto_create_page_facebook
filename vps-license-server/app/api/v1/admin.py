@@ -164,7 +164,11 @@ def _days_remaining(user: User) -> Optional[int]:
     if not user.expired_at:
         return None
     delta = user.expired_at - datetime.utcnow()
-    return max(0, delta.days)
+    total_seconds = delta.total_seconds()
+    if total_seconds <= 0:
+        return 0
+    import math
+    return max(1, math.ceil(total_seconds / 86400))
 
 
 # ─────────────── USER MANAGEMENT ───────────────
@@ -175,6 +179,14 @@ async def list_users(
     db: Session = Depends(get_db)
 ):
     """Lấy danh sách user người dùng thường (loại trừ admin/superadmin), tùy chọn lọc theo status."""
+    now = datetime.utcnow()
+    db.query(User).filter(
+        User.status == "approved",
+        User.expired_at != None,
+        User.expired_at <= now
+    ).update({"status": "expired"}, synchronize_session=False)
+    db.commit()
+
     query = db.query(User).filter(
         (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
     )
@@ -535,6 +547,13 @@ async def extend_user(
     old_expired = user.expired_at.isoformat() if user.expired_at else None
     user.expired_at = base + timedelta(days=payload.days)
 
+    now = datetime.utcnow()
+    if user.status != "banned":
+        if user.expired_at and user.expired_at <= now:
+            user.status = "expired"
+        elif user.status == "expired" and user.expired_at and user.expired_at > now:
+            user.status = "approved"
+
     if payload.days >= 0:
         notif_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày sử dụng!"
         action_msg = f"Tài khoản của bạn đã được gia hạn thêm +{payload.days} ngày!"
@@ -574,6 +593,7 @@ async def extend_user(
         extra={
             "id": notif.id,
             "type": notif.type,
+            "status": user.status,
             "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
             "days_added": payload.days,
             "new_expired_at": user.expired_at.isoformat()
@@ -583,7 +603,8 @@ async def extend_user(
     logger.info(f"{action_text} for user {user.username}")
     return {
         "message": f"{action_text} for {user.username}",
-        "new_expired_at": user.expired_at.isoformat()
+        "new_expired_at": user.expired_at.isoformat(),
+        "status": user.status
     }
 
 
@@ -884,6 +905,7 @@ async def dashboard_stats(db: Session = Depends(get_db)):
     pending = user_q.filter(User.status == "pending").count()
     approved = user_q.filter(User.status == "approved").count()
     banned = user_q.filter(User.status == "banned").count()
+    expired = user_q.filter(User.status == "expired").count()
 
     soon_expire = user_q.filter(
         User.status == "approved",
@@ -901,6 +923,7 @@ async def dashboard_stats(db: Session = Depends(get_db)):
         "pending": pending,
         "approved": approved,
         "banned": banned,
+        "expired": expired,
         "expiring_soon": soon_expire,
         "unread_notifications": unread_notif,
     }
