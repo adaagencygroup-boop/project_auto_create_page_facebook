@@ -38,13 +38,15 @@ export default function DesktopDashboardLayout({
         if (!isMounted) return;
         if (profile.status === "pending") {
           localStorage.setItem("pending_username", user);
-          localStorage.removeItem("user_token");
-          localStorage.removeItem("username");
+          clearAuthSession(false);
           window.location.replace("/pending");
-        } else if (profile.status === "banned" || profile.status === "rejected" || profile.status === "locked") {
+        } else if (profile.status === "rejected") {
+          localStorage.setItem("rejected_username", user);
+          clearAuthSession(false);
+          window.location.replace("/rejected");
+        } else if (profile.status === "banned" || profile.status === "locked") {
           localStorage.setItem("locked_username", user);
-          localStorage.removeItem("user_token");
-          localStorage.removeItem("username");
+          clearAuthSession(false);
           window.location.replace("/lock-account");
         } else if (!profile.hwid || !profile.hwid.trim()) {
           // Khi cột HWID là null/rỗng -> Đăng xuất người dùng về màn hình đăng nhập
@@ -72,13 +74,15 @@ export default function DesktopDashboardLayout({
         const errMsg = String(err?.message || "");
         if (errMsg.includes("ACCOUNT_PENDING") || errMsg.toLowerCase().includes("pending") || errMsg.toLowerCase().includes("chờ duyệt")) {
           localStorage.setItem("pending_username", user);
-          localStorage.removeItem("user_token");
-          localStorage.removeItem("username");
+          clearAuthSession(false);
           window.location.replace("/pending");
-        } else if (errMsg.includes("ACCOUNT_BANNED") || errMsg.includes("ACCOUNT_REJECTED") || errMsg.toLowerCase().includes("bị khóa")) {
+        } else if (errMsg.includes("ACCOUNT_REJECTED") || errMsg.toLowerCase().includes("từ chối")) {
+          localStorage.setItem("rejected_username", user);
+          clearAuthSession(false);
+          window.location.replace("/rejected");
+        } else if (errMsg.includes("ACCOUNT_BANNED") || errMsg.toLowerCase().includes("bị khóa")) {
           localStorage.setItem("locked_username", user);
-          localStorage.removeItem("user_token");
-          localStorage.removeItem("username");
+          clearAuthSession(false);
           window.location.replace("/lock-account");
         } else if (errMsg.includes("401") || errMsg.includes("Unauthorized")) {
           clearAuthSession(true);
@@ -90,14 +94,14 @@ export default function DesktopDashboardLayout({
 
     // 3. Back-Forward Cache (bfcache) & History Navigation Protection
     const handlePageShow = (event: PageTransitionEvent) => {
-      const currentToken = localStorage.getItem("user_token");
+      const currentToken = getAuthToken();
       if (!isTokenValid(currentToken)) {
         clearAuthSession(true);
       }
     };
 
     const handlePopState = () => {
-      const currentToken = localStorage.getItem("user_token");
+      const currentToken = getAuthToken();
       if (!isTokenValid(currentToken)) {
         clearAuthSession(true);
       }
@@ -139,15 +143,24 @@ export default function DesktopDashboardLayout({
             6000
           );
           localStorage.setItem("pending_username", user);
-          localStorage.removeItem("user_token");
-          localStorage.removeItem("username");
+          clearAuthSession(false);
           setTimeout(() => {
             window.location.replace("/pending");
+          }, 2000);
+        } else if (data.action === "rejected" || newStatus === "rejected") {
+          toast.error(
+            data.message || "Tài khoản của bạn đã bị TỪ CHỐI duyệt bởi Quản trị viên hệ thống!",
+            "TÀI KHOẢN BỊ TỪ CHỐI",
+            6000
+          );
+          localStorage.setItem("rejected_username", user);
+          clearAuthSession(false);
+          setTimeout(() => {
+            window.location.replace("/rejected");
           }, 2000);
         } else if (
           data.action === "banned" ||
           data.action === "deleted" ||
-          data.action === "rejected" ||
           newStatus === "banned" ||
           newStatus === "locked"
         ) {
@@ -157,8 +170,7 @@ export default function DesktopDashboardLayout({
             6000
           );
           localStorage.setItem("locked_username", user);
-          localStorage.removeItem("user_token");
-          localStorage.removeItem("username");
+          clearAuthSession(false);
           setTimeout(() => {
             window.location.replace("/lock-account");
           }, 2000);

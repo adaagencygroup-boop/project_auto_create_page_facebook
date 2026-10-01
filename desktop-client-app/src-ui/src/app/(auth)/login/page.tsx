@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { vpsApi, localApi } from "@/lib/api_client";
-import { saveAuthSession } from "@/lib/auth";
+import { saveAuthSession, getAuthToken, isTokenValid } from "@/lib/auth";
 import { useToast } from "@/components/common/Alert";
 import { ForgotPasswordModal } from "@/app/(auth)/forgot-password/page";
 import { LoginHeader } from "./_components/LoginHeader";
@@ -26,6 +26,13 @@ export default function DesktopLoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
+    // If user already has valid session, redirect directly to dashboard
+    const existingToken = getAuthToken();
+    if (existingToken && isTokenValid(existingToken)) {
+      router.replace("/dashboard");
+      return;
+    }
+
     // Load remembered username if available
     const savedUser = localStorage.getItem("remembered_username");
     if (savedUser) {
