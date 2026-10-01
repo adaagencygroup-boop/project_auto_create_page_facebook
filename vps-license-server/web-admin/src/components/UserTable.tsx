@@ -68,7 +68,7 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
     return (
       <span className="ut-pill ut-pill--banned">
         <StatusDot tone="slate" />
-        Đã khoá
+        Bị khóa
       </span>
     );
   }
@@ -76,7 +76,7 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
     return (
       <span className="ut-pill ut-pill--rejected">
         <StatusDot tone="red" />
-        Đã từ chối
+        Bị từ chối
       </span>
     );
   }
@@ -96,39 +96,60 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
   );
 }
 
-function relativeActivityLabel(createdAt: string): string | null {
-  const diffMs = Date.now() - new Date(createdAt).getTime();
-  if (Number.isNaN(diffMs) || diffMs < 0) return null;
+function formatRelativeActivity(lastLoginAt: string): { label: string; tone: "green" | "amber" | "slate" } {
+  const s = lastLoginAt.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(lastLoginAt) ? lastLoginAt : `${lastLoginAt}Z`;
+  const time = new Date(s).getTime();
+  const diffMs = Date.now() - (isNaN(time) ? new Date(lastLoginAt).getTime() : time);
+  if (Number.isNaN(diffMs) || diffMs < 0) return { label: "Online", tone: "green" };
+
   const mins = Math.floor(diffMs / 60000);
-  if (mins < 60) return mins <= 1 ? "Vừa xong" : `${mins} phút trước`;
+  if (mins < 5) return { label: "Online", tone: "green" };
+  if (mins < 60) return { label: mins <= 1 ? "Vừa xong" : `${mins} phút trước`, tone: "green" };
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return hours === 1 ? "1 giờ trước" : `${hours} giờ trước`;
+  if (hours < 24) return { label: hours === 1 ? "1 giờ trước" : `${hours} giờ trước`, tone: "amber" };
   const days = Math.floor(hours / 24);
-  if (days < 7) return days === 1 ? "1 ngày trước" : `${days} ngày trước`;
-  return null;
+  if (days < 7) return { label: days === 1 ? "1 ngày trước" : `${days} ngày trước`, tone: "slate" };
+  return { label: new Date(s).toLocaleDateString("vi-VN"), tone: "slate" };
 }
 
-function ActivityCell({ status, createdAt }: { status: string; createdAt: string }) {
-  if (status === "approved") {
+function ActivityCell({ status, lastLoginAt }: { status: string; lastLoginAt?: string | null }) {
+  // Với tài khoản Chờ duyệt hoặc chưa từng đăng nhập: hiển thị dấu gạch ngang (—)
+  if (status === "pending" || !lastLoginAt) {
+    return <span className="ut-dash" title="Chưa đăng nhập">—</span>;
+  }
+
+  const { label, tone } = formatRelativeActivity(lastLoginAt);
+
+  if (label === "Online") {
     return (
-      <span className="ut-pill ut-pill--activity ut-pill--approved">
+      <span
+        className="ut-pill ut-pill--activity ut-pill--approved"
+        title={`Đăng nhập gần nhất: ${new Date(lastLoginAt).toLocaleString("vi-VN")}`}
+      >
         <StatusDot tone="green" />
         Online
       </span>
     );
   }
-  if (status === "pending" || status === "banned" || status === "rejected" || status === "expired") {
-    const label = relativeActivityLabel(createdAt);
-    if (label) {
-      return (
-        <span className="ut-pill ut-pill--activity ut-pill--pending">
-          <StatusDot tone="amber" />
-          {label}
-        </span>
-      );
-    }
-  }
-  return <span className="ut-dash">—</span>;
+
+  const pillClass =
+    status === "banned"
+      ? "ut-pill--banned"
+      : tone === "green"
+      ? "ut-pill--approved"
+      : tone === "amber"
+      ? "ut-pill--pending"
+      : "ut-pill--banned";
+
+  return (
+    <span
+      className={`ut-pill ut-pill--activity ${pillClass}`}
+      title={`Đăng nhập gần nhất: ${new Date(lastLoginAt).toLocaleString("vi-VN")}`}
+    >
+      <StatusDot tone={tone} />
+      {label}
+    </span>
+  );
 }
 
 function truncateHwid(hwid: string) {
@@ -274,6 +295,24 @@ export default function UserTable({
   };
 
   const handleBan = async (user: User) => {
+    if (user.status === "banned") {
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: "Tài khoản được chọn đã ở trạng thái bị khóa", type: "error" },
+        })
+      );
+      closeMenu();
+      return;
+    }
+    if (user.status === "rejected") {
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: "Tài khoản được chọn đã ở trạng thái bị từ chối", type: "error" },
+        })
+      );
+      closeMenu();
+      return;
+    }
     if (!confirm(`Bạn có chắc chắn muốn KHÓA tài khoản ${user.username}?`)) return;
     setActionLoading(user.id);
     try {
@@ -454,7 +493,7 @@ export default function UserTable({
 
                           {visibleColumns.activity && (
                             <td className="ut-td ut-td--center">
-                              <ActivityCell status={u.status} createdAt={u.created_at} />
+                              <ActivityCell status={u.status} lastLoginAt={u.last_login_at} />
                             </td>
                           )}
 
@@ -474,13 +513,24 @@ export default function UserTable({
                             <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
                           </Link>
 
-                          <Link
-                            href={`/dashboard/users/${u.id}/edit`}
-                            className="ut-action-btn"
-                            title="Sửa"
-                          >
-                            <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                          </Link>
+                          {u.status === "rejected" ? (
+                            <button
+                              type="button"
+                              className="ut-action-btn opacity-35 cursor-not-allowed pointer-events-auto"
+                              title="Tài khoản bị từ chối chỉ được phép xem"
+                              disabled
+                            >
+                              <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                            </button>
+                          ) : (
+                            <Link
+                              href={`/dashboard/users/${u.id}/edit`}
+                              className="ut-action-btn"
+                              title="Sửa"
+                            >
+                              <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                            </Link>
+                          )}
 
                           <div className="ut-action-menu-wrap">
                             <button
@@ -597,46 +647,6 @@ export default function UserTable({
             <div className="ut-menu-title">
               THAO TÁC • {menuUser.username.toUpperCase()}
             </div>
-            {menuUser.status === "pending" && (
-              <button
-                type="button"
-                className="ut-menu-item ut-menu-item--approve"
-                onClick={() => {
-                  setSelectedUserForApprove(menuUser);
-                  closeMenu();
-                }}
-              >
-                <span className="ut-menu-icon ut-menu-icon--approve" aria-hidden />
-                Phê duyệt người dùng
-              </button>
-            )}
-            <button
-              type="button"
-              className="ut-menu-item"
-              onClick={() => {
-                setSelectedUserForExtend(menuUser);
-                closeMenu();
-              }}
-            >
-              <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
-              Gia hạn
-            </button>
-            <button
-              type="button"
-              className="ut-menu-item"
-              onClick={() => handleResetHwid(menuUser)}
-            >
-              <span className="ut-menu-icon ut-menu-icon--hwid" aria-hidden />
-              Đặt lại HWID
-            </button>
-            <button
-              type="button"
-              className="ut-menu-item"
-              onClick={() => handleDelete(menuUser)}
-            >
-              <span className="ut-menu-icon ut-menu-icon--delete" aria-hidden />
-              Xoá người dùng
-            </button>
             {menuUser.status === "banned" ? (
               <button
                 type="button"
@@ -646,16 +656,70 @@ export default function UserTable({
                 <span className="ut-menu-icon ut-menu-icon--unlock" aria-hidden />
                 Mở khóa
               </button>
-            ) : (
+            ) : menuUser.status === "rejected" ? (
               <button
                 type="button"
-                className="ut-menu-item"
-                onClick={() => handleBan(menuUser)}
+                className="ut-menu-item ut-menu-item--approve"
+                onClick={() => {
+                  setSelectedUserForApprove(menuUser);
+                  closeMenu();
+                }}
               >
-                <span className="ut-menu-icon ut-menu-icon--lock" aria-hidden />
-                Khoá tài khoản
+                <span className="ut-menu-icon ut-menu-icon--approve" aria-hidden />
+                Phê duyệt lại
               </button>
+            ) : (
+              <>
+                {menuUser.status === "pending" && (
+                  <button
+                    type="button"
+                    className="ut-menu-item ut-menu-item--approve"
+                    onClick={() => {
+                      setSelectedUserForApprove(menuUser);
+                      closeMenu();
+                    }}
+                  >
+                    <span className="ut-menu-icon ut-menu-icon--approve" aria-hidden />
+                    Phê duyệt người dùng
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ut-menu-item"
+                  onClick={() => {
+                    setSelectedUserForExtend(menuUser);
+                    closeMenu();
+                  }}
+                >
+                  <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
+                  Gia hạn
+                </button>
+                <button
+                  type="button"
+                  className="ut-menu-item"
+                  onClick={() => handleResetHwid(menuUser)}
+                >
+                  <span className="ut-menu-icon ut-menu-icon--hwid" aria-hidden />
+                  Đặt lại HWID
+                </button>
+                <button
+                  type="button"
+                  className="ut-menu-item"
+                  onClick={() => handleBan(menuUser)}
+                >
+                  <span className="ut-menu-icon ut-menu-icon--lock" aria-hidden />
+                  Khoá tài khoản
+                </button>
+              </>
             )}
+            <button
+              type="button"
+              className="ut-menu-item"
+              onClick={() => handleDelete(menuUser)}
+            >
+              <span className="ut-menu-icon ut-menu-icon--delete" aria-hidden />
+              Xoá người dùng
+            </button>
           </div>,
           document.body
         )}

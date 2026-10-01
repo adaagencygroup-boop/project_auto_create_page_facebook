@@ -85,6 +85,15 @@ export default function UserEditPage() {
       const users = await api.getUsers();
       const found = users.find((u) => u.id === userId);
       if (found) {
+        if (found.status === "rejected") {
+          window.dispatchEvent(
+            new CustomEvent("app_toast", {
+              detail: { msg: "Tài khoản bị từ chối chỉ được phép xem, không thể chỉnh sửa", type: "error" },
+            })
+          );
+          router.replace(`/dashboard/users/${found.id}`);
+          return;
+        }
         setUser(found);
         setStatus(found.status || "approved");
         setContactInfo(found.contact_info || "");
@@ -154,6 +163,10 @@ export default function UserEditPage() {
 
   const handleBanToggle = async () => {
     if (!user) return;
+    if (user.status === "rejected") {
+      alert("Tài khoản đang ở trạng thái bị từ chối");
+      return;
+    }
     const isCurrentlyBanned = user.status === "banned";
     if (isCurrentlyBanned) {
       if (!confirm(`Mở khóa tài khoản ${user.username}?`)) return;
@@ -198,6 +211,11 @@ export default function UserEditPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (user.status === "rejected") {
+      alert("Tài khoản đang bị từ chối chỉ được phép xem, không thể chỉnh sửa.");
+      router.replace(`/dashboard/users/${user.id}`);
+      return;
+    }
 
     setActionLoading(true);
     try {
@@ -396,9 +414,11 @@ export default function UserEditPage() {
                         ? "Đã duyệt"
                         : status === "pending"
                         ? "Chờ duyệt"
+                        : status === "rejected"
+                        ? "Bị từ chối"
                         : status === "expired"
                         ? "Hết hạn"
-                        : "Đã khoá"}
+                        : "Bị khóa"}
                     </span>
                   </div>
                   <p className="text-[13px] text-[#64748B]">
@@ -420,8 +440,9 @@ export default function UserEditPage() {
                   >
                     <option value="approved">● Đã duyệt</option>
                     <option value="pending">● Chờ duyệt</option>
+                    <option value="rejected">● Bị từ chối</option>
+                    <option value="banned">● Bị khóa</option>
                     <option value="expired">● Hết hạn</option>
-                    <option value="banned">● Đã khoá</option>
                   </select>
                   <ChevronDown className="absolute right-2.5 pointer-events-none text-slate-400 w-3.5 h-3.5" />
                 </div>
@@ -679,8 +700,9 @@ export default function UserEditPage() {
               <button
                 type="button"
                 onClick={handleBanToggle}
-                disabled={actionLoading}
-                className="w-full h-11 bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-[0.98] border border-[#FECACA] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-[#DC2626] transition-all cursor-pointer disabled:opacity-50"
+                disabled={actionLoading || user.status === "rejected"}
+                title={user.status === "rejected" ? "Tài khoản đang bị từ chối" : undefined}
+                className="w-full h-11 bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-[0.98] border border-[#FECACA] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-[#DC2626] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {user.status === "banned" ? (
                   <>
