@@ -86,15 +86,18 @@ function getAuthUser() {
 }
 
 function clearUserWorkspaceState() {
-  const keysToRemove = [];
-  for (let i = 0; i < mockLocalStorage.length; i++) {
-    const key = mockLocalStorage.key(i);
-    if (key && key.startsWith("pageforge_")) {
-      keysToRemove.push(key);
+  const clearWorkspaceKeys = (storage) => {
+    const keysToRemove = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key && key.startsWith("pageforge_")) {
+        keysToRemove.push(key);
+      }
     }
-  }
-  keysToRemove.forEach((k) => mockLocalStorage.removeItem(k));
-  mockSessionStorage.clear();
+    keysToRemove.forEach((key) => storage.removeItem(key));
+  };
+  clearWorkspaceKeys(mockLocalStorage);
+  clearWorkspaceKeys(mockSessionStorage);
 }
 
 function saveAuthSession(token, username, rememberSession = false) {
@@ -327,6 +330,23 @@ describe("3. Logout & Security Cleanup Suite", () => {
     assert.equal(mockSessionStorage.getItem("user_token"), null);
     assert.equal(mockSessionStorage.getItem("username"), null);
     assert.equal(getAuthToken(), null);
+  });
+
+  it("Dọn workspace không xóa phiên đăng nhập không ghi nhớ", () => {
+    const token = createTestToken({ sub: "session_user", exp: Math.floor(Date.now() / 1000) + 3600 });
+    mockSessionStorage.setItem("user_token", token);
+    mockSessionStorage.setItem("username", "session_user");
+    mockSessionStorage.setItem("pageforge_creator_task_list", "[]");
+    mockLocalStorage.setItem("pageforge_creator_page_names", "[]");
+    mockSessionStorage.setItem("unrelated_session_data", "keep");
+
+    clearUserWorkspaceState();
+
+    assert.equal(getAuthToken(), token);
+    assert.equal(getAuthUser(), "session_user");
+    assert.equal(mockSessionStorage.getItem("pageforge_creator_task_list"), null);
+    assert.equal(mockLocalStorage.getItem("pageforge_creator_page_names"), null);
+    assert.equal(mockSessionStorage.getItem("unrelated_session_data"), "keep");
   });
 });
 

@@ -66,15 +66,19 @@ export function getAuthUser(): string | null {
 export function clearUserWorkspaceState() {
   if (typeof window === "undefined") return;
   try {
-    const keysToRemove: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith("pageforge_")) {
-        keysToRemove.push(key);
+    const clearWorkspaceKeys = (storage: Storage) => {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key && key.startsWith("pageforge_")) {
+          keysToRemove.push(key);
+        }
       }
-    }
-    keysToRemove.forEach((k) => localStorage.removeItem(k));
-    sessionStorage.clear();
+      keysToRemove.forEach((key) => storage.removeItem(key));
+    };
+
+    clearWorkspaceKeys(localStorage);
+    clearWorkspaceKeys(sessionStorage);
   } catch (e) {
     console.error("Error clearing user workspace state:", e);
   }
