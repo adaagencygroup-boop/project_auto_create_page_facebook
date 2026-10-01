@@ -536,93 +536,119 @@ def _open_live_browser_worker(uid: str):
     from app.database.local_db import SessionLocal, AccountRepo
 
     profile_lock = get_profile_lock(uid)
-    with profile_lock:
-        db = SessionLocal()
-        try:
-            account = AccountRepo.get_by_uid(db, uid)
-            if not account:
-                broadcast("error", f"❌ Không tìm thấy thông tin tài khoản UID: {uid}")
-                return
+    acquired = profile_lock.acquire(timeout=5)
+    if not acquired:
+        broadcast("warning", f"⚠️ Tài khoản {uid} đang bận xử lý bởi tiến trình khác (Tạo Page / Đăng nhập), vui lòng chờ!", uid=uid)
+        with _open_browser_pending_lock:
+            _open_browser_pending.discard(uid)
+        return
 
-            broadcast("info", f"🌐 Đang mở trình duyệt Chrome cho nick: {uid}...")
+    db = SessionLocal()
+    try:
+        account = AccountRepo.get_by_uid(db, uid)
+        if not account:
+            broadcast("error", f"❌ Không tìm thấy thông tin tài khoản UID: {uid}")
+            return
 
-            # Gọi run_login hoặc tạo driver và đăng nhập với detach=True để giữ trình duyệt mở trên màn hình
-            driver = create_driver(uid, detach=True, proxy=account.proxy if account else None, scope="live")
-            driver.get("https://www.facebook.com")
-            human_sleep(2.0, 3.0)
+        broadcast("info", f"🌐 Đang mở trình duyệt Chrome cho nick: {uid}...")
 
-            # Nếu chưa login, thực hiện login
-            from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, _handle_post_login_popups, is_checkpoint_url, _get_profile_name
-            from app.automation.locators import LOGIN
-            from app.automation.browser_manager import wait_and_find, human_type
+        # Gọi run_login hoặc tạo driver và đăng nhập với detach=True để giữ trình duyệt mở trên màn hình
+        driver = create_driver(uid, detach=True, proxy=account.proxy if account else None, scope="live")
+        driver.get("https://www.facebook.com")
+        human_sleep(2.0, 3.0)
 
-            attempted_login = False
-            if not _check_logged_in(driver):
-                if account.cookie:
-                    attempted_login = True
+        # Nếu chưa login, thực hiện login
+        from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, _handle_post_login_popups, is_checkpoint_url, _get_profile_name
+        from app.automation.locators import LOGIN
+        from app.automation.browser_manager import wait_and_find, human_type
+
+        attempted_login = False
+        if not _check_logged_in(driver):
+            if account.cookie:
+                attempted_login = True
+                try:
+                    _try_cookie_login(driver, account.cookie)
+                except Exception as cookie_error:
+                    logger.warning(f"[{uid}] Cookie login attempt failed: {cookie_error}")
+
+            if not _check_logged_in(driver) and account.password and not is_checkpoint_url(driver.current_url or ""):
+                attempted_login = True
+                try:
+                    password_plain = decrypt(account.password, HWID)
+                    email_el = wait_and_find(driver, LOGIN["email_input"], timeout=5)
+                    human_type(email_el, uid)
+                    pass_el = wait_and_find(driver, LOGIN["password_input"], timeout=5)
+                    human_type(pass_el, password_plain)
+                    human_sleep(0.5, 1.0)
+
+                    clicked = False
                     try:
-                        _try_cookie_login(driver, account.cookie)
-                    except Exception as cookie_error:
-                        logger.warning(f"[{uid}] Cookie login attempt failed: {cookie_error}")
-
-                if not _check_logged_in(driver) and account.password and not is_checkpoint_url(driver.current_url or ""):
-                    attempted_login = True
-                    try:
-                        password_plain = decrypt(account.password, HWID)
-                        email_el = wait_and_find(driver, LOGIN["email_input"], timeout=5)
-                        human_type(email_el, uid)
-                        pass_el = wait_and_find(driver, LOGIN["password_input"], timeout=5)
-                        human_type(pass_el, password_plain)
-                        human_sleep(0.5, 1.0)
-
-                        clicked = False
+                        login_btn = wait_and_find(driver, LOGIN["login_button"], timeout=5)
                         try:
-                            login_btn = wait_and_find(driver, LOGIN["login_button"], timeout=5)
-                            try:
-                                login_btn.click()
-                                clicked = True
-                            except Exception:
-                                driver.execute_script("arguments[0].click();", login_btn)
-                                clicked = True
-                        except Exception as err:
-                            logger.info(f"[{uid}] Live browser login button click note: {err}")
+                            login_btn.click()
+                            clicked = True
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", login_btn)
+                            clicked = True
+                    except Exception as err:
+                        logger.info(f"[{uid}] Live browser login button click note: {err}")
 
-                        if not clicked:
-                            from selenium.webdriver.common.keys import Keys
-                            pass_el.send_keys(Keys.ENTER)
+                    if not clicked:
+                        from selenium.webdriver.common.keys import Keys
+                        pass_el.send_keys(Keys.ENTER)
 
-                        human_sleep(4.0, 6.0)
+                    human_sleep(4.0, 6.0)
 
-                        if _is_2fa_required(driver) and account.two_fa:
-                            _handle_2fa(driver, decrypt(account.two_fa, HWID))
-                    except Exception as e:
-                        logger.warning(f"Auto-login form attempt note: {e}")
+                    if _is_2fa_required(driver) and account.two_fa:
+                        _handle_2fa(driver, decrypt(account.two_fa, HWID))
+                except Exception as e:
+                    logger.warning(f"Auto-login form attempt note: {e}")
 
-                # Tự động đóng popup Dismiss nếu xuất hiện sau khi mở trình duyệt
-                _handle_post_login_popups(driver)
+            # Tự động đóng popup Dismiss nếu xuất hiện sau khi mở trình duyệt
+            _handle_post_login_popups(driver)
 
-            if _check_logged_in(driver):
-                profile_name = _get_profile_name(driver)
-                AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
-                display_name = f" — {profile_name}" if profile_name else ""
-                broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
-            else:
-                login_status = "failed" if attempted_login or is_checkpoint_url(driver.current_url or "") else "not_logged_in"
-                AccountRepo.update_login_status(db, uid, login_status)
-                broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở nhưng chưa đăng nhập thành công.")
-                if not is_checkpoint_url(driver.current_url or ""):
-                    _watch_open_browser_login(driver, db, uid)
+        if _check_logged_in(driver):
+            profile_name = _get_profile_name(driver)
+            AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
+            display_name = f" — {profile_name}" if profile_name else ""
+            broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+        else:
+            login_status = "failed" if attempted_login or is_checkpoint_url(driver.current_url or "") else "not_logged_in"
+            AccountRepo.update_login_status(db, uid, login_status)
+            broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở nhưng chưa đăng nhập thành công.")
+            if not is_checkpoint_url(driver.current_url or ""):
+                _watch_open_browser_login(driver, db, uid)
 
-        except Exception as e:
-            logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")
-            broadcast("error", f"❌ Không thể mở trình duyệt cho {uid}: {e}")
-        finally:
-            db.close()
+    except Exception as e:
+        logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")
+        broadcast("error", f"❌ Không thể mở trình duyệt cho {uid}: {e}")
+    finally:
+        db.close()
+        profile_lock.release()
+        with _open_browser_pending_lock:
+            _open_browser_pending.discard(uid)
 
 
 @router.post("/tasks/open-browser")
 async def open_live_browser(req: OpenBrowserRequest, background_tasks: BackgroundTasks):
     """API kích hoạt nút Auto-Login mở Chrome live cho nick."""
+    uid = req.uid
+
+    # Chống spam: Từ chối nếu nick đang bận hoặc đã có trong hàng đợi
+    profile_lock = get_profile_lock(uid)
+    if profile_lock.locked():
+        raise HTTPException(
+            status_code=409,
+            detail=f"Tài khoản {uid} đang bận xử lý bởi tiến trình khác, vui lòng chờ vài giây!"
+        )
+    with _open_browser_pending_lock:
+        if uid in _open_browser_pending:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Tài khoản {uid} đang trong hàng đợi mở trình duyệt!"
+            )
+        _open_browser_pending.add(uid)
+
     background_tasks.add_task(executor.submit, _open_live_browser_worker, req.uid)
     return {"started": True, "uid": req.uid}
 
@@ -704,6 +730,8 @@ async def login_accounts(req: LoginRequest, background_tasks: BackgroundTasks):
 # ── Bù biến cờ dừng & tạm dừng tác vụ toàn cục & Quản lý Webdriver ──
 stop_task_requested = False
 pause_task_requested = False
+_open_browser_pending = set()
+_open_browser_pending_lock = threading.Lock()
 active_creator_task: Optional[asyncio.Task] = None
 
 from app.automation.browser_manager import (
@@ -770,7 +798,7 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         # ── Bước AI: Gọi Gemini ──
         gemini_key = SettingRepo.get(db, "gemini_api_key")
-        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-3.8-flash"
+        gemini_model = SettingRepo.get(db, "gemini_model") or "gemini-2.5-flash"
         ai_data = {}
         if gemini_key and not stop_task_requested:
             try:
@@ -778,6 +806,16 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
                 client = GeminiClient(gemini_key)
                 ai_data = client.generate_page_content(page_name, preferred_model=gemini_model)
                 used_model = ai_data.get("_used_model", gemini_model)
+                if ai_data.get("_fallback_from"):
+                    fb_from = ai_data.get("_fallback_from")
+                    fb_reason = str(ai_data.get("_fallback_reason", "Quá tải hoặc không phản hồi"))
+                    if "429" in fb_reason or "ResourceExhausted" in fb_reason:
+                        short_reason = "Đạt giới hạn Quota / Rate limit (429)"
+                    elif "404" in fb_reason or "NotFound" in fb_reason:
+                        short_reason = "Model không tồn tại hoặc đã ngừng phục vụ (404)"
+                    else:
+                        short_reason = fb_reason[:70]
+                    broadcast("warning", f"⚠️ [{uid}] Model '{fb_from}' gặp sự cố ({short_reason}). Đã tự động chuyển sang '{used_model}' thành công!", uid=uid)
                 broadcast("success", f"✨ [{uid}] Gemini AI ({used_model}) đã sinh thành công các trường:", uid=uid)
                 broadcast("info", f"   ├── 📌 Hạng mục (Category): {ai_data.get('category')}", uid=uid)
                 broadcast("info", f"   ├── 📝 Tiểu sử (Bio): {ai_data.get('bio')}", uid=uid)
@@ -1119,7 +1157,7 @@ async def stop_tasks():
         active_creator_task.cancel()
 
     # 2. Đóng CHỈ các trình duyệt thuộc tiến trình Tạo Page (không đóng trình duyệt live bên Accounts)
-    close_scoped_active_drivers(scope="creator")
+    close_scoped_active_drivers(scope="creator", force=True)
 
     return {"stopped": True}
 

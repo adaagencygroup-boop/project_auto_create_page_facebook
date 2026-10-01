@@ -370,7 +370,7 @@ class PageCreatorFlowTests(unittest.TestCase):
         self.assertTrue(res["stopped"])
         self.assertTrue(routes.stop_task_requested)
         self.assertFalse(routes.pause_task_requested)
-        mock_close_scoped.assert_called_once_with(scope="creator")
+        mock_close_scoped.assert_called_once_with(scope="creator", force=True)
 
     # ── Test Case 9: Tạm dừng (Pause) và Tiếp tục (Resume) ──
     @patch("app.local_api.sse_broadcaster.broadcast")

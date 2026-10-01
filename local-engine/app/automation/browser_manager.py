@@ -6,6 +6,7 @@ Tích hợp các tùy chọn stealth để giảm nguy cơ bị Facebook phát h
 import os
 import time
 import random
+import subprocess
 import logging
 import threading
 from pathlib import Path
@@ -61,19 +62,34 @@ def close_driver_for_uid(uid: str):
                 logger.warning(f"Lỗi khi đóng driver cũ cho UID {uid}: {e}")
             _active_drivers.pop(d, None)
 
-def close_scoped_active_drivers(scope: str = "creator"):
+def close_scoped_active_drivers(scope: str = "creator", force: bool = False):
     """Đóng tất cả driver thuộc scope chỉ định (ví dụ khi dừng khẩn cấp Tạo Page)."""
     with _active_drivers_lock:
         to_close = [
-            d for d, info in _active_drivers.items()
+            (d, info) for d, info in _active_drivers.items()
             if isinstance(info, dict) and info.get("scope") == scope
         ]
-        for d in to_close:
+        for d, _info in to_close:
+            _active_drivers.pop(d, None)
+
+    affected_uids = []
+    for d, info in to_close:
+        uid = info.get("uid", "") if isinstance(info, dict) else ""
+        if uid:
+            affected_uids.append(uid)
+        if force:
+            force_kill_driver(d)
+        else:
             try:
                 d.quit()
             except Exception as e:
                 logger.warning(f"Lỗi khi force quit browser ({scope}): {e}")
-            _active_drivers.pop(d, None)
+
+    if force:
+        for uid in affected_uids:
+            _cleanup_profile_lockfiles(uid)
+
+    return affected_uids
 
 def close_all_active_drivers():
     """Đóng tất cả driver đang mở (khi shutdown toàn bộ hệ thống)."""
@@ -85,6 +101,42 @@ def close_all_active_drivers():
             except Exception as e:
                 logger.warning(f"Lỗi khi force quit browser: {e}")
         _active_drivers.clear()
+
+def force_kill_driver(driver):
+    """Cưỡng chế kill tiến trình ChromeDriver và toàn bộ tiến trình con Chrome."""
+    killed = False
+    try:
+        pid = driver.service.process.pid
+        if pid:
+            if os.name == 'nt':
+                subprocess.run(
+                    ['taskkill', '/F', '/T', '/PID', str(pid)],
+                    capture_output=True, timeout=5
+                )
+            else:
+                import signal
+                os.killpg(os.getpgid(pid), signal.SIGKILL)
+            killed = True
+            logger.info(f"Force killed ChromeDriver process tree PID={pid}")
+    except Exception as e:
+        logger.warning(f"Force kill by PID failed: {e}")
+    if not killed:
+        try:
+            driver.quit()
+        except Exception:
+            pass
+
+
+def _cleanup_profile_lockfiles(uid: str):
+    """Xóa các file lock Chrome còn sót lại sau khi force kill."""
+    profile_path = get_profile_path(uid)
+    for lf in ["lockfile", "parent.lock", "SingletonLock", "SingletonCookie", "SingletonSocket"]:
+        p = os.path.join(profile_path, lf)
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
 
 
 def get_profile_path(uid: str) -> str:

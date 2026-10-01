@@ -88,27 +88,34 @@ class GeminiClient:
         tag = page_name.replace(" ", "").replace("-", "")
         prompt = USER_PROMPT_TEMPLATE.format(page_name=page_name, tag=tag)
 
-        # Danh sách các model mới nhất chính thức hỗ trợ (dòng 3.x, 2.x và 1.5)
+        # Danh sách các model chính thức từ cao đến thấp (xịn -> nhẹ chống 429)
         official_defaults = [
             "gemini-3.8-flash",
+            "gemini-3.6-flash",
             "gemini-3.5-flash",
             "gemini-2.5-flash",
-            "gemini-2.0-flash",
-            "gemini-1.5-flash",
-            "gemini-1.5-pro",
-            "gemini-2.5-pro",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-lite",
         ]
 
-        # Xây dựng danh sách ưu tiên thử
+        # Xây dựng danh sách ưu tiên: Gọi đúng model đã chọn trước, sau đó fall back lần lượt XUỐNG DƯỚI
         candidate_models = []
         if preferred_model:
             candidate_models.append(preferred_model)
-            if not preferred_model.startswith("models/"):
-                candidate_models.append(f"models/{preferred_model}")
 
-        for m in official_defaults:
-            if m not in candidate_models and f"models/{m}" not in candidate_models:
-                candidate_models.append(m)
+        clean_pref = preferred_model.replace("models/", "") if preferred_model else ""
+        if clean_pref in official_defaults:
+            idx = official_defaults.index(clean_pref)
+            # Lần lượt đi xuống các model nhẹ hơn phía sau
+            for m in official_defaults[idx + 1:]:
+                if m not in candidate_models:
+                    candidate_models.append(m)
+        else:
+            # Nếu là model khác ngoài danh sách chuẩn, duyệt lần lượt từ cao xuống thấp
+            for m in official_defaults:
+                if m not in candidate_models:
+                    candidate_models.append(m)
 
         last_error = None
         for model_name in candidate_models:
@@ -156,6 +163,9 @@ class GeminiClient:
 
                 logger.info(f"Gemini content generated successfully using '{model_name}' for '{page_name}'")
                 result["_used_model"] = model_name
+                if preferred_model and model_name not in [preferred_model, f"models/{preferred_model}"]:
+                    result["_fallback_from"] = preferred_model
+                    result["_fallback_reason"] = str(last_error) if last_error else "Model ban đầu không phản hồi"
                 return result
 
             except Exception as e:

@@ -6,6 +6,7 @@ import { Account, localApi } from "@/lib/api_client";
 
 interface Props {
   uid: string;
+  initialAccount?: Account;
   onClose: () => void;
 }
 
@@ -22,10 +23,11 @@ const fields: { label: string; value: (account: Account) => string | undefined; 
   { label: "CLIENT ID", value: (account) => account.client_id, color: "text-white" },
 ];
 
-export default function AccountDetailPanel({ uid, onClose }: Props) {
-  const [account, setAccount] = useState<Account | null>(null);
+export default function AccountDetailPanel({ uid, initialAccount, onClose }: Props) {
+  const [account, setAccount] = useState<Account | null>(initialAccount || null);
   const [error, setError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<number | null>(null);
+  const [copiedAll, setCopiedAll] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -51,16 +53,67 @@ export default function AccountDetailPanel({ uid, onClose }: Props) {
     }
   };
 
+  const copyAllFields = async () => {
+    if (!account) return;
+    const allFieldsValue = [
+      account.uid || "",
+      account.password || "",
+      account.two_fa || account.twofa_secret || "",
+      account.cookie || "",
+      account.token || "",
+      account.email || "",
+      account.pass_mail || account.passmail || "",
+      account.mail_recovery || account.mailkhoiphuc || "",
+      account.token_hotmail || account.tokenhotmail || "",
+      account.client_id || "",
+    ].join("|");
+
+    try {
+      await navigator.clipboard.writeText(allFieldsValue);
+      setCopiedAll(true);
+      setError(null);
+      setTimeout(() => setCopiedAll(false), 2000);
+    } catch {
+      setError("Không thể sao chép. Hãy kiểm tra quyền truy cập clipboard.");
+    }
+  };
+
   return (
-    <div className="border-t border-[#253044] p-4" aria-label={`Chi tiết tài khoản ${uid}`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#253044] pb-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-[#D9B6FF]">
-          <Eye className="h-4 w-4 shrink-0" />
-          <span className="break-all">BẢNG CHI TIẾT 10 TRƯỜNG DỮ LIỆU ({uid})</span>
+    <div className="border-t border-[#1D3252]/80 p-4" aria-label={`Chi tiết tài khoản ${uid}`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#1D3252]/80 pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 text-sm font-bold text-[#7BD0FF]">
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 shrink-0 text-[#7BD0FF]" />
+            <span className="break-all">BẢNG CHI TIẾT 10 TRƯỜNG DỮ LIỆU ({uid})</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={copyAllFields}
+            disabled={!account}
+            title="Sao chép toàn bộ 10 trường theo định dạng UID|Pass|2FA|Cookie|Token|Email|PassMail|MailKhôiPhục|TokenHotmail|ClientId"
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-[8px] text-[12px] font-semibold border transition-all cursor-pointer ${
+              copiedAll
+                ? "bg-[#53D6A1]/15 border-[#53D6A1]/40 text-[#53D6A1]"
+                : "bg-[#0D2644] border-[#1D5E99]/50 text-[#7BD0FF] hover:bg-[#13355E] hover:border-[#4B8EFF]/60 hover:text-white"
+            } disabled:cursor-not-allowed disabled:opacity-50`}
+          >
+            {copiedAll ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[#53D6A1]" />
+                <span>Đã sao chép 10 trường!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Sao chép tất cả</span>
+              </>
+            )}
+          </button>
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden text-xs text-[#8992A3] sm:inline">Bấm biểu tượng để sao chép nhanh</span>
-          <button type="button" onClick={onClose} title="Đóng chi tiết" aria-label="Đóng chi tiết" className="rounded p-1 text-[#8992A3] hover:bg-white/[0.06] hover:text-white">
+          <button type="button" onClick={onClose} title="Đóng chi tiết" aria-label="Đóng chi tiết" className="rounded p-1 text-[#8992A3] hover:bg-white/[0.06] hover:text-white cursor-pointer">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -74,7 +127,10 @@ export default function AccountDetailPanel({ uid, onClose }: Props) {
           {fields.map((field, index) => {
             const value = field.value(account) || "";
             return (
-              <div key={field.label} className="min-w-0 rounded-xl border border-[#273143] bg-[#191F2B] p-3 shadow-sm">
+              <div
+                key={field.label}
+                className="min-w-0 rounded-xl border border-white/10 bg-black/30 backdrop-blur-sm p-3 shadow-sm hover:border-[#4B8EFF]/40 transition-colors"
+              >
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[#A5ADBD]">{index + 1}. {field.label}</span>
                   <button

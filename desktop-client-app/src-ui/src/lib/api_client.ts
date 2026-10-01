@@ -301,7 +301,11 @@ export const localApi = {
       method: "POST",
       headers: getLocalHeaders(),
       body: JSON.stringify({ uid }),
-    }).then((r) => r.json()),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   loginAccounts: (uids: string[], threads: number) => {
     const user = getAuthUser();
