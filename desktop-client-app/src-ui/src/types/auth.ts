@@ -1,4 +1,4 @@
-export type AccountStatus = "pending" | "approved" | "banned" | "locked" | "rejected";
+export type AccountStatus = "pending" | "approved" | "banned" | "locked" | "rejected" | "expired";
 export type UserRole = "admin" | "user" | string;
 
 export interface DecodedToken {
@@ -32,7 +32,7 @@ export interface SupportInfo {
 }
 
 export interface AuthEventData {
-  action: "approved" | "pending" | "banned" | "locked" | "rejected" | "deleted" | "extended" | "unbanned" | "hwid_reset" | "updated" | "ping" | "connected" | string;
+  action: "approved" | "pending" | "banned" | "locked" | "rejected" | "deleted" | "extended" | "unbanned" | "hwid_reset" | "updated" | "expired" | "ping" | "connected" | string;
   username?: string;
   access_token?: string;
   message?: string;

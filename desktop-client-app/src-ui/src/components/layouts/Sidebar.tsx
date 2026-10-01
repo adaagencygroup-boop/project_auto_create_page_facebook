@@ -27,6 +27,16 @@ export default function Sidebar({ className = "" }: SidebarProps) {
 
   const [username, setUsername] = useState<string>("User");
   const [status, setStatus] = useState<string>("approved");
+  const [daysRemaining, setDaysRemaining] = useState<number | null>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("user_days_remaining");
+      if (saved !== null) {
+        const n = parseInt(saved, 10);
+        if (!isNaN(n)) return n;
+      }
+    }
+    return null;
+  });
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState<boolean>(false);
@@ -51,6 +61,13 @@ export default function Sidebar({ className = "" }: SidebarProps) {
             setStatus(profile.status);
             localStorage.setItem("user_status", profile.status);
           }
+          if (typeof profile?.days_remaining === "number") {
+            setDaysRemaining(profile.days_remaining);
+            localStorage.setItem("user_days_remaining", String(profile.days_remaining));
+          }
+          if (profile?.expired_at) {
+            localStorage.setItem("user_expired_at", profile.expired_at);
+          }
         })
         .catch(() => {
           // Keep cached or default
@@ -63,17 +80,32 @@ export default function Sidebar({ className = "" }: SidebarProps) {
       const data = customEvent.detail;
       if (!data) return;
 
-      if (data.action === "approved" || data.action === "unbanned") {
-        setStatus("approved");
-        localStorage.setItem("user_status", "approved");
-      } else if (data.action === "banned") {
+      const s = (data as any)?.status || (data as any)?.extra?.status;
+
+      if (data.action === "banned" || s === "banned") {
         setStatus("banned");
         localStorage.setItem("user_status", "banned");
-      } else if (data.action === "pending") {
+      } else if (data.action === "pending" || s === "pending") {
         setStatus("pending");
         localStorage.setItem("user_status", "pending");
-      } else if (data.action === "updated" && (data.status || (data as any)?.extra?.status)) {
-        const s = data.status || (data as any)?.extra?.status;
+      } else if (data.action === "expired" || s === "expired") {
+        setStatus("expired");
+        localStorage.setItem("user_status", "expired");
+        setDaysRemaining(0);
+        localStorage.setItem("user_days_remaining", "0");
+      } else if (data.action === "approved" || data.action === "unbanned" || data.action === "extended") {
+        const approvedStatus = s || "approved";
+        setStatus(approvedStatus);
+        localStorage.setItem("user_status", approvedStatus);
+        if (storedUser && token) {
+          vpsApi.getMyProfile(storedUser, token).then((profile) => {
+            if (typeof profile?.days_remaining === "number") {
+              setDaysRemaining(profile.days_remaining);
+              localStorage.setItem("user_days_remaining", String(profile.days_remaining));
+            }
+          }).catch(() => {});
+        }
+      } else if (data.action === "updated" && s) {
         setStatus(s);
         localStorage.setItem("user_status", s);
       }
@@ -150,14 +182,31 @@ export default function Sidebar({ className = "" }: SidebarProps) {
     switch (userStatus?.toLowerCase()) {
       case "approved":
       case "active":
+        if (daysRemaining !== null && daysRemaining <= 3 && daysRemaining > 0) {
+          return {
+            label: `Còn ${daysRemaining} ngày`,
+            tooltip: `Bản quyền sắp hết hạn (còn ${daysRemaining} ngày)`,
+            textColor: "text-[#FCD34D]",
+            dotColor: "bg-[#FCD34D] shadow-[0_0_6px_#FCD34D]",
+          };
+        }
         return {
           label: "Đã duyệt",
+          tooltip: "Tài khoản đang hoạt động bình thường",
           textColor: "text-[#4EDEA3]",
           dotColor: "bg-[#4EDEA3]",
+        };
+      case "expired":
+        return {
+          label: "Hết hạn",
+          tooltip: "Bản quyền tài khoản đã hết hạn",
+          textColor: "text-[#FF8477]",
+          dotColor: "bg-[#FF8477]",
         };
       case "pending":
         return {
           label: "Chờ duyệt",
+          tooltip: "Tài khoản đang chờ duyệt",
           textColor: "text-[#F59E0B]",
           dotColor: "bg-[#F59E0B]",
         };
@@ -165,6 +214,7 @@ export default function Sidebar({ className = "" }: SidebarProps) {
       default:
         return {
           label: "Đã khóa",
+          tooltip: "Tài khoản đã bị khóa",
           textColor: "text-[#FFB4AB]",
           dotColor: "bg-[#FFB4AB]",
         };
@@ -314,32 +364,35 @@ export default function Sidebar({ className = "" }: SidebarProps) {
           )}
 
           {/* Overlay (width: 224px, height: 50px, padding: 8px, gap: 8px) */}
-          <div className="w-[224px] h-[50px] p-[8px] rounded-[12px] flex flex-row justify-between items-center shadow-[0px_4px_12px_rgba(0,0,0,0.25)] glass-panel">
-            <div className="flex flex-row items-center gap-[8px] w-[136px] h-[33.5px]">
+          <div className="w-[224px] h-[50px] p-[8px] rounded-[12px] flex flex-row justify-between items-center shadow-[0px_4px_12px_rgba(0,0,0,0.25)] glass-panel overflow-hidden">
+            <div className="flex flex-row items-center gap-[8px] min-w-0 flex-1 h-[34px]">
               <div className="w-[32px] h-[32px] rounded-full bg-[#ADC6FF] flex items-center justify-center shrink-0">
                 <User className="w-[12px] h-[12px] text-[#002E69]" />
               </div>
-              <div className="w-[96px] h-[33.5px] flex flex-col justify-center">
+              <div className="min-w-0 flex-1 flex flex-col justify-center overflow-hidden pr-1">
                 <div
-                  className="font-semibold text-[13px] text-[#DDE2F3] tracking-[0.13px] truncate max-w-[91.7px] leading-[18px] font-inter"
+                  className="font-semibold text-[13px] text-[#DDE2F3] tracking-[0.13px] truncate leading-[18px] font-inter"
                   title={username}
                 >
                   {username}
                 </div>
-                <div className="flex flex-row items-center gap-[4px] leading-[16px]">
+                <div
+                  className="flex flex-row items-center gap-[4px] leading-[16px] min-w-0"
+                  title={statusDisplay.tooltip || statusDisplay.label}
+                >
                   <span className={`w-[6px] h-[6px] rounded-full shrink-0 ${statusDisplay.dotColor}`}></span>
-                  <span className={`text-[12px] font-medium ${statusDisplay.textColor} tracking-[0.24px] whitespace-nowrap font-inter`}>
+                  <span className={`text-[12px] font-medium ${statusDisplay.textColor} tracking-[0.24px] truncate font-inter`}>
                     {statusDisplay.label}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-row items-center gap-[4px] shrink-0">
-              {/* Button Bell (width: 31.76px, height: 34px, padding: 8px) */}
+            <div className="flex flex-row items-center gap-[2px] shrink-0">
+              {/* Button Bell (width: 30px, height: 34px) */}
               <Link
                 href="/notification"
-                className={`relative w-[31.76px] h-[34px] p-[8px] flex items-center justify-center rounded-[8px] transition-colors ${
+                className={`relative w-[30px] h-[34px] p-[6px] flex items-center justify-center rounded-[8px] transition-colors shrink-0 ${
                   pathname === "/notification"
                     ? "bg-white/15 text-[#ADC6FF]"
                     : "hover:bg-white/10 text-[#64748B] hover:text-[#DDE2F3]"
@@ -347,26 +400,26 @@ export default function Sidebar({ className = "" }: SidebarProps) {
                 title={unreadCount > 0 ? `Có ${unreadCount} thông báo chưa đọc` : "Xem thông báo"}
               >
                 <Bell
-                  className={`w-[15.76px] h-[18px] transition-colors ${
+                  className={`w-[15px] h-[16px] transition-colors ${
                     pathname === "/notification" ? "text-[#ADC6FF]" : "currentColor"
                   }`}
                 />
                 {unreadCount > 0 && (
                   <span
                     data-testid="notification-unread-dot"
-                    className="absolute top-[6px] right-[6px] w-[8px] h-[8px] rounded-full bg-[#F43F5E] shadow-[0px_0px_0px_2px_#FFFFFF] animate-pulse"
+                    className="absolute top-[5px] right-[5px] w-[7px] h-[7px] rounded-full bg-[#F43F5E] shadow-[0px_0px_0px_2px_#FFFFFF] animate-pulse"
                   />
                 )}
               </Link>
 
-              {/* Button Settings (width: 27.08px, height: 33px) */}
+              {/* Button Settings (width: 28px, height: 33px) */}
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen((prev) => !prev)}
-                className="w-[27.08px] h-[33px] p-[6px] rounded-[8px] hover:bg-white/10 transition-colors text-[#C1C6D6] hover:text-white cursor-pointer flex items-center justify-center"
+                className="w-[28px] h-[33px] p-[6px] rounded-[8px] hover:bg-white/10 transition-colors text-[#C1C6D6] hover:text-white cursor-pointer flex items-center justify-center shrink-0"
                 title="Cài đặt"
               >
-                <Settings className="w-[15.07px] h-[15px]" />
+                <Settings className="w-[15px] h-[15px]" />
               </button>
             </div>
           </div>

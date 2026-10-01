@@ -27,6 +27,39 @@ export function ProfileAccountInfo({
   const displayId = userId ? `#${userId.toString().padStart(5, "0")}` : null;
   const displayContact = contactInfo && contactInfo.trim() ? contactInfo : "0987654321";
   const isApproved = status === "approved";
+  const isExpired = status === "expired";
+  const isPending = status === "pending";
+
+  const getStatusLabel = (s?: string) => {
+    switch (s?.toLowerCase()) {
+      case "approved":
+      case "active":
+        return "ĐÃ PHÊ DUYỆT";
+      case "expired":
+        return "HẾT HẠN";
+      case "pending":
+        return "CHỜ DUYỆT";
+      case "banned":
+      case "locked":
+        return "ĐÃ KHÓA";
+      case "rejected":
+        return "TỪ CHỐI";
+      default:
+        return s?.toUpperCase() || "CHỜ DUYỆT";
+    }
+  };
+
+  const getRoleLabel = (r?: string) => {
+    switch (r?.toLowerCase()) {
+      case "superadmin":
+        return "SUPER ADMIN";
+      case "admin":
+        return "QUẢN TRỊ VIÊN";
+      case "user":
+      default:
+        return "NGƯỜI DÙNG";
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -108,7 +141,7 @@ export function ProfileAccountInfo({
                 Cấp độ cấp quyền tự động
               </span>
               <span className="px-2.5 py-0.5 rounded-[6px] text-[12px] font-bold text-[#DDE2F3] bg-[#242A36] font-inter">
-                {role.toUpperCase()}
+                {getRoleLabel(role)}
               </span>
             </div>
           </div>
@@ -126,17 +159,25 @@ export function ProfileAccountInfo({
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold transition-all font-inter ${
                   isApproved
                     ? "text-[#4EDEA3] bg-[#00A572]/30"
-                    : status === "pending"
+                    : isExpired
+                    ? "text-[#FF8477] bg-[#FF8477]/20 border border-[#FF8477]/30"
+                    : isPending
                     ? "text-amber-400 bg-amber-500/20"
                     : "text-rose-400 bg-rose-500/20"
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    isApproved ? "bg-[#4EDEA3] shadow-[0_0_6px_#4EDEA3]" : status === "pending" ? "bg-amber-400" : "bg-rose-400"
+                    isApproved
+                      ? "bg-[#4EDEA3] shadow-[0_0_6px_#4EDEA3]"
+                      : isExpired
+                      ? "bg-[#FF8477] shadow-[0_0_6px_#FF8477]"
+                      : isPending
+                      ? "bg-amber-400"
+                      : "bg-rose-400"
                   }`}
                 />
-                {status.toUpperCase()}
+                {getStatusLabel(status)}
               </span>
             </div>
           </div>

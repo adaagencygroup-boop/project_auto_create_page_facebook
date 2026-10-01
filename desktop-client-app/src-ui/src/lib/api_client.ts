@@ -400,6 +400,16 @@ export const localApi = {
       return data;
     }),
 
+  stopCreatePages: () =>
+    fetch(`${getLocalEngineBase()}/tasks/stop`, {
+      method: "POST",
+      headers: getLocalHeaders(),
+    }).then(async (r) => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
+
   getHistory: () => {
     const user = getAuthUser();
     const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
