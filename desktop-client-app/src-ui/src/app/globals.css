@@ -30,6 +30,21 @@
   background: #484f58;
 }
 
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #23334d;
+  border-radius: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #3b5278;
+}
+
 /* Typography Helpers (Thay thế các đoạn style fontFamily lặp lại) */
 .font-vietnam {
   font-family: 'Be Vietnam Pro', sans-serif !important;
@@ -138,4 +153,42 @@
 
 .animate-scaleUp {
   animation: scaleUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideDownDetail {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px);
+    max-height: 0;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    max-height: 480px;
+  }
+}
+
+@keyframes slideUpDetail {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+    max-height: 480px;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+    max-height: 0;
+  }
+}
+
+.animate-slideDownDetail {
+  animation: slideDownDetail 0.45s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+  overflow: hidden;
+  will-change: max-height, opacity, transform;
+}
+
+.animate-slideUpDetail {
+  animation: slideUpDetail 0.40s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+  overflow: hidden;
+  will-change: max-height, opacity, transform;
 }

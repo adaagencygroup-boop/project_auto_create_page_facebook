@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Account } from "@/lib/api_client";
 import AccountDetailPanel from "@/components/AccountDetailPanel";
 import CustomSelect from "@/components/common/CustomSelect";
-import { Check, Copy, Edit3, Eye, Globe, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Edit3, Eye, EyeOff, Globe, Loader2, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { formatVietnamDateTime } from "@/lib/date-utils";
 
 interface Props {
@@ -18,6 +18,7 @@ interface Props {
   onBulkDelete: () => void;
   onRefresh: () => void;
   isCheckingStatus: boolean;
+  openingBrowserUids?: Set<string>;
 }
 
 const avatarColors = ["#38598A", "#16657D", "#7B2631", "#485160", "#087A62"];
@@ -35,6 +36,58 @@ const loginFilterOptions = [
   { value: "failed", label: "Đăng nhập lỗi" },
 ];
 
+function DetailRow({
+  account,
+  isClosing,
+  onClosed,
+  onClose,
+}: {
+  account: Account;
+  isClosing: boolean;
+  onClosed: () => void;
+  onClose: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  React.useEffect(() => {
+    const raf = requestAnimationFrame(() => setIsOpen(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const show = isOpen && !isClosing;
+
+  return (
+    <tr className="bg-[#0B1321]">
+      <td
+        colSpan={8}
+        className={`p-0 overflow-hidden transition-[border-color] ${
+          show
+            ? "border-b border-white/5 duration-[240ms]"
+            : "border-b-0 border-transparent duration-[260ms]"
+        }`}
+        style={{ fontSize: 0, lineHeight: 0 }}
+      >
+        <div
+          className={`grid transition-[grid-template-rows,opacity] ${
+            show
+              ? "grid-rows-[1fr] opacity-100 duration-[240ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
+              : "grid-rows-[0fr] opacity-0 duration-[260ms] ease-[cubic-bezier(0.25,1,0.5,1)]"
+          }`}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && e.propertyName === "grid-template-rows" && isClosing) {
+              onClosed();
+            }
+          }}
+        >
+          <div className="overflow-hidden min-h-0" style={{ fontSize: "14px", lineHeight: "normal" }}>
+            <AccountDetailPanel uid={account.uid} initialAccount={account} onClose={onClose} />
+          </div>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 export default function AccountTable({
   accounts,
   selectedUids,
@@ -46,11 +99,40 @@ export default function AccountTable({
   onBulkDelete,
   onRefresh,
   isCheckingStatus,
+  openingBrowserUids,
 }: Props) {
   const [searchTerm, setSearchTerm] = useState("");
   const [accountFilter, setAccountFilter] = useState("all");
   const [loginFilter, setLoginFilter] = useState("all");
-  const [detailUid, setDetailUid] = useState<string | null>(null);
+  const [expandedUids, setExpandedUids] = useState<Set<string>>(new Set());
+  const [closingUids, setClosingUids] = useState<Set<string>>(new Set());
+
+  const handleDetailClosed = (uid: string) => {
+    setExpandedUids((prev) => {
+      if (!prev.has(uid)) return prev;
+      const next = new Set(prev);
+      next.delete(uid);
+      return next;
+    });
+    setClosingUids((prev) => {
+      if (!prev.has(uid)) return prev;
+      const next = new Set(prev);
+      next.delete(uid);
+      return next;
+    });
+  };
+
+  const toggleDetail = (uid: string) => {
+    if (closingUids.has(uid)) return;
+    if (expandedUids.has(uid)) {
+      setClosingUids((prev) => new Set(prev).add(uid));
+      setTimeout(() => {
+        handleDetailClosed(uid);
+      }, 320);
+    } else {
+      setExpandedUids((prev) => new Set(prev).add(uid));
+    }
+  };
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
 
   const handleCopyUid = (uid: string) => {
@@ -332,15 +414,21 @@ export default function AccountTable({
                           <div className="flex items-center justify-center gap-[4px]">
                             <button
                               type="button"
-                              onClick={() =>
-                                setDetailUid((current) => (current === account.uid ? null : account.uid))
-                              }
-                              aria-expanded={detailUid === account.uid}
-                              aria-label={`Xem chi tiết tài khoản ${account.uid}`}
-                              title="Xem chi tiết"
-                              className="flex items-center justify-center w-[30px] h-[30px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#7BD0FF] hover:text-white transition-colors border border-white/5 cursor-pointer"
+                              onClick={() => toggleDetail(account.uid)}
+                              aria-expanded={expandedUids.has(account.uid) && !closingUids.has(account.uid)}
+                              aria-label={expandedUids.has(account.uid) && !closingUids.has(account.uid) ? `Đóng chi tiết tài khoản ${account.uid}` : `Xem chi tiết tài khoản ${account.uid}`}
+                              title={expandedUids.has(account.uid) && !closingUids.has(account.uid) ? "Đóng chi tiết" : "Xem chi tiết"}
+                              className={`flex items-center justify-center w-[30px] h-[30px] rounded-[8px] transition-colors border cursor-pointer ${
+                                expandedUids.has(account.uid) && !closingUids.has(account.uid)
+                                  ? "bg-[#4B8EFF]/20 border-[#4B8EFF]/40 text-[#7BD0FF] hover:bg-[#4B8EFF]/30 shadow-sm"
+                                  : "bg-[#1A202B] hover:bg-[#242A36] text-[#7BD0FF] hover:text-white border-white/5"
+                              }`}
                             >
-                              <Eye className="w-[13px] h-[13px]" />
+                              {expandedUids.has(account.uid) && !closingUids.has(account.uid) ? (
+                                <EyeOff className="w-[13px] h-[13px]" />
+                              ) : (
+                                <Eye className="w-[13px] h-[13px]" />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -353,11 +441,16 @@ export default function AccountTable({
                             <button
                               type="button"
                               onClick={() => onOpenBrowser(account.uid)}
-                              title="Mở trình duyệt Chrome"
+                              disabled={openingBrowserUids?.has(account.uid)}
+                              title={openingBrowserUids?.has(account.uid) ? "Đang mở Chrome..." : "Mở trình duyệt Chrome"}
                               aria-label={`Mở trình duyệt Chrome cho ${account.uid}`}
-                              className="flex items-center justify-center w-[30px] h-[30px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#4EDEA3] hover:text-white transition-colors border border-white/5 cursor-pointer"
+                              className={`flex items-center justify-center w-[30px] h-[30px] rounded-[8px] bg-[#1A202B] hover:bg-[#242A36] text-[#4EDEA3] hover:text-white transition-colors border border-white/5 ${openingBrowserUids?.has(account.uid) ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
                             >
-                              <Globe className="w-[13px] h-[13px]" />
+                              {openingBrowserUids?.has(account.uid) ? (
+                                <Loader2 className="w-[13px] h-[13px] animate-spin text-[#4EDEA3]" />
+                              ) : (
+                                <Globe className="w-[13px] h-[13px]" />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -371,13 +464,14 @@ export default function AccountTable({
                         </td>
                       </tr>
 
-                      {/* Detail Panel Expand */}
-                      {detailUid === account.uid && (
-                        <tr className="bg-[#080E19]/90">
-                          <td colSpan={8} className="p-0 border-b border-white/5">
-                            <AccountDetailPanel uid={account.uid} onClose={() => setDetailUid(null)} />
-                          </td>
-                        </tr>
+                      {/* Detail Panel Expand with Smooth CSS Grid Accordion */}
+                      {expandedUids.has(account.uid) && (
+                        <DetailRow
+                          account={account}
+                          isClosing={closingUids.has(account.uid)}
+                          onClose={() => toggleDetail(account.uid)}
+                          onClosed={() => handleDetailClosed(account.uid)}
+                        />
                       )}
                     </React.Fragment>
                   );

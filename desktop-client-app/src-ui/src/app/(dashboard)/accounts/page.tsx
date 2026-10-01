@@ -8,7 +8,7 @@ import DynamicImportModal from "@/components/DynamicImportModal";
 import SingleAccountModal from "@/components/SingleAccountModal";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Alert";
-import { AlertTriangle, ChevronDown, Gauge, LogIn, Maximize2, Minimize2, PlusCircle, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
+import { AlertTriangle, ChevronDown, Gauge, Loader2, LogIn, Maximize2, Minimize2, PlusCircle, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
 
 type DeleteTarget = { kind: "single"; uid: string } | { kind: "bulk"; uids: string[] };
 
@@ -22,6 +22,7 @@ export default function AccountsPage() {
   const [threads, setThreads] = useState(5);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [openingBrowserUids, setOpeningBrowserUids] = useState<Set<string>>(new Set());
   const [isLogExpanded, setIsLogExpanded] = useState(false);
   const [expandedLog, setExpandedLog] = useState<LogMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -45,7 +46,20 @@ export default function AccountsPage() {
   useEffect(() => {
     const latestLog = logs[logs.length - 1];
     if (!latestLog) return;
-    if (latestLog.message.includes("Đăng nhập thành công") || latestLog.message.includes("Đăng nhập thất bại") || latestLog.message.includes("Đăng nhập lỗi (checkpoint)") || latestLog.message.includes("Hoàn tất đăng nhập") || latestLog.message.includes("Trình duyệt nick") || latestLog.message.includes("Không xác nhận được profile") || latestLog.message.toLocaleLowerCase("vi-VN").includes("kiểm tra live/die sau import")) {
+    const msg = latestLog.message;
+    if (msg.includes("Trình duyệt nick") || msg.includes("Không thể mở trình duyệt cho")) {
+      setOpeningBrowserUids((prev) => {
+        const next = new Set(prev);
+        for (const uid of Array.from(next)) {
+          if (msg.includes(uid)) next.delete(uid);
+        }
+        return next;
+      });
+    }
+    if (msg.includes("Hoàn tất đăng nhập tất cả tài khoản!")) {
+      setIsLoggingIn(false);
+    }
+    if (msg.includes("Đăng nhập thành công") || msg.includes("Đăng nhập thất bại") || msg.includes("Đăng nhập lỗi (checkpoint)") || msg.includes("Hoàn tất đăng nhập") || msg.includes("Trình duyệt nick") || msg.includes("Không xác nhận được profile") || msg.toLocaleLowerCase("vi-VN").includes("kiểm tra live/die sau import")) {
       fetchAccounts();
     }
   }, [logs.length]);
@@ -91,16 +105,40 @@ export default function AccountsPage() {
     }
   };
   const handleOpenBrowser = async (uid: string) => {
-    try { await localApi.openLiveBrowser(uid); }
-    catch (error: any) { alert(`Không thể mở trình duyệt cho ${uid}: ${error.message}`); }
+    if (openingBrowserUids.has(uid)) return;
+    setOpeningBrowserUids((prev) => new Set(prev).add(uid));
+    try {
+      await localApi.openLiveBrowser(uid);
+      // Tự động tắt loading sau 10 giây nếu SSE log chưa phản hồi
+      setTimeout(() => {
+        setOpeningBrowserUids((prev) => {
+          if (!prev.has(uid)) return prev;
+          const next = new Set(prev);
+          next.delete(uid);
+          return next;
+        });
+      }, 10000);
+    } catch (error: any) {
+      toast.warning(error.message || `Không thể mở trình duyệt cho ${uid}`, "Trình duyệt");
+      setOpeningBrowserUids((prev) => {
+        const next = new Set(prev);
+        next.delete(uid);
+        return next;
+      });
+    }
   };
   const handleLogin = async () => {
     const uids = selectedUids.length ? selectedUids : accounts.map((account) => account.uid);
     if (!uids.length) return;
     setIsLoggingIn(true);
-    try { await localApi.loginAccounts(uids, threads); }
-    catch (error: any) { alert("Không thể bắt đầu đăng nhập: " + error.message); }
-    finally { setIsLoggingIn(false); }
+    try {
+      await localApi.loginAccounts(uids, threads);
+      // Timeout an toàn tối đa 120s
+      setTimeout(() => setIsLoggingIn(false), 120000);
+    } catch (error: any) {
+      alert("Không thể bắt đầu đăng nhập: " + error.message);
+      setIsLoggingIn(false);
+    }
   };
   const handleSelectAll = () => setSelectedUids(selectedUids.length === accounts.length ? [] : accounts.map((account) => account.uid));
 
@@ -197,11 +235,11 @@ export default function AccountsPage() {
         ))}
       </div>
 
-      <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} />
+      <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} openingBrowserUids={openingBrowserUids} />
 
       <div className="flex justify-end gap-3">
         <label className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#202838] px-3 text-[13px] text-[#C9D1DF] font-inter"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={10} value={threads} onChange={(event) => setThreads(Math.max(1, Math.min(10, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
-        <button onClick={handleLogin} disabled={isLoggingIn || !accounts.length} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-5 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter"><LogIn className="h-4 w-4" />{isLoggingIn ? "Đang chạy..." : "Đăng nhập"}</button>
+        <button onClick={handleLogin} disabled={isLoggingIn || !accounts.length} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-5 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter">{isLoggingIn ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <LogIn className="h-4 w-4" />}{isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}</button>
       </div>
 
       <section className={`flex w-full flex-col overflow-hidden rounded-xl border border-[#263247] bg-[#0B1220] shadow-[0_12px_32px_rgba(0,0,0,.35)] transition-[height] duration-200 ${isLogExpanded ? "h-[360px]" : "h-[190px]"}`}>

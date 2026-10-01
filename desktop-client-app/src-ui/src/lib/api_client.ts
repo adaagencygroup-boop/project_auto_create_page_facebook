@@ -253,7 +253,11 @@ export const localApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uid }),
-    }).then((r) => r.json()),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    }),
 
   loginAccounts: (uids: string[], threads: number) =>
     fetch(`${getLocalEngineBase()}/tasks/login`, {
