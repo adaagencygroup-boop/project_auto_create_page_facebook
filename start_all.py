@@ -88,7 +88,7 @@ def main() -> None:
     services: list[tuple[str, list[str], Path]] = [
         (
             "VPS License Server :8000",
-            [str(VPS_PY), "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"],
+            [str(VPS_PY), "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"],
             VPS_DIR,
         ),
         (
