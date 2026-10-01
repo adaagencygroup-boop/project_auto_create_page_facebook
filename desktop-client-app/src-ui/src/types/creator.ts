@@ -5,6 +5,7 @@ export interface CreatePageItem {
   email?: string;
   address?: string;
   loop_round?: number;
+  owner_username?: string;
 }
 
 export interface CreatePageRequest {
@@ -16,4 +17,5 @@ export interface CreatePageRequest {
   repeat_count?: number;
   country_code?: string;
   batch_id?: string;
+  owner_username?: string;
 }

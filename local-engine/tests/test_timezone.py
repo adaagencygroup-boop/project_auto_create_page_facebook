@@ -9,7 +9,7 @@ import re
 import unittest
 from datetime import datetime, timezone, timedelta
 from app.database.local_db import (
-    Base, engine, SessionLocal, CreatedPage, PageRepo, to_vn_iso, VN_TZ, utc_now
+    Base, engine, SessionLocal, CreatedPage, PageRepo, to_vn_iso, VN_TZ, utc_now, init_db
 )
 from app.local_api.sse_broadcaster import broadcast, _event_queue
 
@@ -17,7 +17,7 @@ from app.local_api.sse_broadcaster import broadcast, _event_queue
 class TimezoneStandardizationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        Base.metadata.create_all(bind=engine)
+        init_db()
 
     def setUp(self):
         self.db = SessionLocal()

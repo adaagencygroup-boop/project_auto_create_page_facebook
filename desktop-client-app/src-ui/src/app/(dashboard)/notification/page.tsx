@@ -134,22 +134,23 @@ export default function NotificationPage() {
     }
   };
 
-  // Handler: Toggle single notification read status
-  const handleToggleRead = async (id: number) => {
+  // Handler: Mark single notification as read (nếu đã đọc rồi thì giữ nguyên, không đổi lại thành chưa đọc)
+  const handleMarkAsRead = async (id: number) => {
     const target = notifications.find((item) => item.id === id);
     if (!target) return;
 
-    // Optimistic UI update
+    // Nếu tin đã đọc rồi thì không làm gì cả
+    if (target.is_read) return;
+
+    // Optimistic UI update: chỉ chuyển sang đã đọc (is_read: true)
     setNotifications((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, is_read: !item.is_read } : item
+        item.id === id ? { ...item, is_read: true } : item
       )
     );
 
     try {
-      if (!target.is_read) {
-        await vpsApi.markNotificationRead(id);
-      }
+      await vpsApi.markNotificationRead(id);
     } catch (e) {
       console.error("Failed to mark notification read:", e);
     }
@@ -199,7 +200,7 @@ export default function NotificationPage() {
               <NotificationCard
                 key={notification.id}
                 notification={notification}
-                onToggleRead={handleToggleRead}
+                onToggleRead={handleMarkAsRead}
               />
             ))
           ) : (

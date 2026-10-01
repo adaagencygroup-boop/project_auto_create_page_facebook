@@ -363,12 +363,80 @@ async def edit_user_by_admin(
         user_agent=ua,
     )
 
-    broadcast_client_event(
-        user.username,
-        action="updated",
-        message="Admin đã cập nhật thông tin tài khoản của bạn.",
-        extra={"status": user.status, "expired_at": user.expired_at.isoformat() if user.expired_at else None}
-    )
+    # Xử lý thông báo và phát sự kiện Realtime SSE theo trạng thái mới
+    if user.status == "pending":
+        notif = SystemNotification(
+            user_id=user.id,
+            type="ACCOUNT_ALERT",
+            target="user",
+            message="Tài khoản của bạn đã được chuyển về trạng thái CHỜ DUYỆT bởi Quản trị viên!"
+        )
+        db.add(notif)
+        db.commit()
+        broadcast_client_event(
+            user.username,
+            action="pending",
+            message="Tài khoản của bạn đã được chuyển về trạng thái CHỜ DUYỆT bởi Quản trị viên!",
+            extra={
+                "id": notif.id,
+                "type": notif.type,
+                "status": "pending",
+                "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+            }
+        )
+    elif user.status == "banned":
+        notif = SystemNotification(
+            user_id=user.id,
+            type="ACCOUNT_ALERT",
+            target="user",
+            message="Tài khoản của bạn đã bị KHÓA bởi Quản trị viên hệ thống!"
+        )
+        db.add(notif)
+        db.commit()
+        broadcast_client_event(
+            user.username,
+            action="banned",
+            message="Tài khoản của bạn đã bị KHÓA bởi Quản trị viên hệ thống!",
+            extra={
+                "id": notif.id,
+                "type": notif.type,
+                "status": "banned",
+                "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
+            }
+        )
+    elif user.status == "approved" and old_status != "approved":
+        from app.core.security import create_access_token
+        token = create_access_token(
+            data={"sub": user.username, "role": user.role, "uid": user.id}
+        )
+        notif = SystemNotification(
+            user_id=user.id,
+            type="LICENSE_EXTENDED",
+            target="user",
+            message="Tài khoản của bạn đã được Admin phê duyệt kích hoạt!"
+        )
+        db.add(notif)
+        db.commit()
+        broadcast_client_event(
+            user.username,
+            action="approved",
+            message="Tài khoản của bạn đã được Admin phê duyệt kích hoạt!",
+            extra={
+                "id": notif.id,
+                "type": notif.type,
+                "status": "approved",
+                "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat(),
+                "expired_at": user.expired_at.isoformat() if user.expired_at else None,
+                "access_token": token
+            }
+        )
+    else:
+        broadcast_client_event(
+            user.username,
+            action="updated",
+            message="Admin đã cập nhật thông tin tài khoản của bạn.",
+            extra={"status": user.status, "expired_at": user.expired_at.isoformat() if user.expired_at else None}
+        )
 
     return UserResponse(
         id=user.id,
@@ -790,10 +858,11 @@ async def reset_hwid(
     broadcast_client_event(
         user.username,
         action="hwid_reset",
-        message="HWID liên kết thiết bị của bạn đã được Reset bởi Admin.",
+        message="Mã máy HWID liên kết thiết bị của bạn đã được Reset bởi Admin. Vui lòng đăng nhập lại!",
         extra={
             "id": notif.id,
             "type": notif.type,
+            "hwid": None,
             "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
         }
     )

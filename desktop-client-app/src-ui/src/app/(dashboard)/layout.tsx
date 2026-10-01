@@ -35,17 +35,45 @@ export default function DesktopDashboardLayout({
       .getMyProfile(user, token)
       .then((profile) => {
         if (!isMounted) return;
-        if (profile.status === "banned" || profile.status === "rejected" || profile.status === "locked") {
-          clearAuthSession(true);
+        if (profile.status === "pending") {
+          localStorage.setItem("pending_username", user);
+          localStorage.removeItem("user_token");
+          localStorage.removeItem("username");
+          window.location.replace("/pending");
+        } else if (profile.status === "banned" || profile.status === "rejected" || profile.status === "locked") {
+          localStorage.setItem("locked_username", user);
+          localStorage.removeItem("user_token");
+          localStorage.removeItem("username");
+          window.location.replace("/lock-account");
+        } else if (!profile.hwid || !profile.hwid.trim()) {
+          // Khi cột HWID là null/rỗng -> Đăng xuất người dùng về màn hình đăng nhập
+          toast.warning(
+            "Tài khoản chưa được liên kết thiết bị hoặc mã HWID đã được đặt lại. Vui lòng đăng nhập lại!",
+            "YÊU CẦU ĐĂNG NHẬP LẠI",
+            5000
+          );
+          clearAuthSession(false);
+          setTimeout(() => {
+            window.location.replace("/login");
+          }, 300);
         } else {
           setIsAuthenticated(true);
         }
       })
       .catch((err) => {
         if (!isMounted) return;
-        // If 401 Unauthorized or invalid token error
         const errMsg = String(err?.message || "");
-        if (errMsg.includes("401") || errMsg.includes("Unauthorized") || errMsg.includes("hết hạn")) {
+        if (errMsg.includes("ACCOUNT_PENDING") || errMsg.toLowerCase().includes("pending") || errMsg.toLowerCase().includes("chờ duyệt")) {
+          localStorage.setItem("pending_username", user);
+          localStorage.removeItem("user_token");
+          localStorage.removeItem("username");
+          window.location.replace("/pending");
+        } else if (errMsg.includes("ACCOUNT_BANNED") || errMsg.includes("ACCOUNT_REJECTED") || errMsg.toLowerCase().includes("bị khóa")) {
+          localStorage.setItem("locked_username", user);
+          localStorage.removeItem("user_token");
+          localStorage.removeItem("username");
+          window.location.replace("/lock-account");
+        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized") || errMsg.includes("hết hạn")) {
           clearAuthSession(true);
         } else {
           // If offline/network issue, still permit based on valid local token
@@ -85,16 +113,48 @@ export default function DesktopDashboardLayout({
           window.dispatchEvent(new CustomEvent("vps_realtime_event", { detail: data }));
         }
 
-        if (data.action === "banned" || data.action === "deleted" || data.action === "rejected") {
+        const newStatus = (data as any)?.status || (data as any)?.extra?.status;
+
+        if (data.action === "hwid_reset" || (data as any)?.extra?.hwid === null) {
+          toast.warning(
+            data.message || "Mã máy HWID của bạn đã được đặt lại bởi Admin. Vui lòng đăng nhập lại để liên kết thiết bị mới!",
+            "RESET HWID THÀNH CÔNG",
+            6000
+          );
+          clearAuthSession(false);
+          setTimeout(() => {
+            window.location.replace("/login");
+          }, 2000);
+        } else if (data.action === "pending" || newStatus === "pending") {
+          toast.info(
+            data.message || "Tài khoản của bạn đã được chuyển về trạng thái CHỜ DUYỆT bởi Quản trị viên!",
+            "TÀI KHOẢN CHỜ DUYỆT",
+            6000
+          );
+          localStorage.setItem("pending_username", user);
+          localStorage.removeItem("user_token");
+          localStorage.removeItem("username");
+          setTimeout(() => {
+            window.location.replace("/pending");
+          }, 2000);
+        } else if (
+          data.action === "banned" ||
+          data.action === "deleted" ||
+          data.action === "rejected" ||
+          newStatus === "banned" ||
+          newStatus === "locked"
+        ) {
           toast.error(
-            data.message || "Tài khoản của bạn đã bị KHÓA / XÓA bởi Admin!",
+            data.message || "Tài khoản của bạn đã bị KHÓA bởi Quản trị viên hệ thống!",
             "TÀI KHOẢN BỊ KHÓA",
             6000
           );
-          // Invalidate token immediately
+          localStorage.setItem("locked_username", user);
+          localStorage.removeItem("user_token");
+          localStorage.removeItem("username");
           setTimeout(() => {
-            clearAuthSession(true);
-          }, 2500);
+            window.location.replace("/lock-account");
+          }, 2000);
         } else if (data.action === "approved" || data.action === "extended") {
           toast.success(
             data.message || "Tài khoản của bạn đã được gia hạn thành công!",
@@ -103,7 +163,6 @@ export default function DesktopDashboardLayout({
           );
         } else if (
           data.action === "unbanned" ||
-          data.action === "hwid_reset" ||
           data.action === "updated"
         ) {
           toast.info(

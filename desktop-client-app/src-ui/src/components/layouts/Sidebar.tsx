@@ -69,9 +69,13 @@ export default function Sidebar({ className = "" }: SidebarProps) {
       } else if (data.action === "banned") {
         setStatus("banned");
         localStorage.setItem("user_status", "banned");
-      } else if (data.action === "updated" && data.status) {
-        setStatus(data.status);
-        localStorage.setItem("user_status", data.status);
+      } else if (data.action === "pending") {
+        setStatus("pending");
+        localStorage.setItem("user_status", "pending");
+      } else if (data.action === "updated" && (data.status || (data as any)?.extra?.status)) {
+        const s = data.status || (data as any)?.extra?.status;
+        setStatus(s);
+        localStorage.setItem("user_status", s);
       }
     };
 

@@ -3,6 +3,7 @@ export type LoginStatusType = "not_logged_in" | "logged_in" | "failed";
 
 export interface Account {
   id?: number;
+  owner_username?: string | null;
   uid: string;
   profile_name?: string;
   password?: string;

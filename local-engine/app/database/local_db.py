@@ -50,7 +50,8 @@ class FbAccount(Base):
     __tablename__ = "fb_accounts"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    uid = Column(String(50), unique=True, nullable=False, index=True)
+    owner_username = Column(String(100), nullable=True, index=True)
+    uid = Column(String(50), nullable=False, index=True)
     password = Column(String(255), nullable=False)        # AES-256 encrypted
     two_fa = Column(String(100), nullable=True)           # AES-256 encrypted
     cookie = Column(Text, nullable=True)
@@ -90,6 +91,7 @@ class CreatedPage(Base):
     __tablename__ = "created_pages"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    owner_username = Column(String(100), nullable=True, index=True)
     creator_fb_uid = Column(String(50), nullable=False)
     shared_admin_uid = Column(String(50), nullable=False)
     page_name = Column(String(255), nullable=False)
@@ -115,6 +117,10 @@ def init_db():
             from sqlalchemy import text
             res = conn.execute(text("PRAGMA table_info(fb_accounts)")).fetchall()
             cols = [row[1] for row in res]
+            if "owner_username" not in cols:
+                logger.info("Migrating SQLite DB: Adding 'owner_username' column to fb_accounts...")
+                conn.execute(text("ALTER TABLE fb_accounts ADD COLUMN owner_username VARCHAR(100)"))
+                conn.commit()
             if "proxy" not in cols:
                 logger.info("Migrating SQLite DB: Adding 'proxy' column to fb_accounts...")
                 conn.execute(text("ALTER TABLE fb_accounts ADD COLUMN proxy VARCHAR(255)"))
@@ -127,6 +133,13 @@ def init_db():
                 if "status" in cols:
                     # Legacy 'die' was a default, so only 'live' proves an earlier check.
                     conn.execute(text("UPDATE fb_accounts SET status_checked_at = CURRENT_TIMESTAMP WHERE status = 'live'"))
+                conn.commit()
+
+            res_pages = conn.execute(text("PRAGMA table_info(created_pages)")).fetchall()
+            page_cols = [row[1] for row in res_pages]
+            if "owner_username" not in page_cols:
+                logger.info("Migrating SQLite DB: Adding 'owner_username' column to created_pages...")
+                conn.execute(text("ALTER TABLE created_pages ADD COLUMN owner_username VARCHAR(100)"))
                 conn.commit()
     except Exception as e:
         logger.warning(f"DB auto-migration note: {e}")
@@ -149,17 +162,31 @@ class AccountRepo:
     """Repository cho bảng fb_accounts."""
 
     @staticmethod
-    def get_all(db: Session) -> List[FbAccount]:
-        return db.query(FbAccount).all()
+    def get_all(db: Session, owner_username: Optional[str] = None) -> List[FbAccount]:
+        query = db.query(FbAccount)
+        if owner_username and owner_username.strip():
+            query = query.filter(FbAccount.owner_username == owner_username.strip())
+        return query.all()
 
     @staticmethod
-    def get_by_uid(db: Session, uid: str) -> Optional[FbAccount]:
-        return db.query(FbAccount).filter(FbAccount.uid == uid).first()
+    def get_by_uid(db: Session, uid: str, owner_username: Optional[str] = None) -> Optional[FbAccount]:
+        query = db.query(FbAccount).filter(FbAccount.uid == uid)
+        if owner_username and owner_username.strip():
+            query = query.filter(FbAccount.owner_username == owner_username.strip())
+        return query.first()
 
     @staticmethod
-    def upsert(db: Session, data: dict) -> FbAccount:
-        """Thêm mới hoặc cập nhật nếu UID đã tồn tại."""
-        existing = db.query(FbAccount).filter(FbAccount.uid == data["uid"]).first()
+    def upsert(db: Session, data: dict, owner_username: Optional[str] = None) -> FbAccount:
+        """Thêm mới hoặc cập nhật nếu UID đã tồn tại theo từng owner."""
+        owner = (owner_username or data.get("owner_username") or "").strip()
+        if owner:
+            data["owner_username"] = owner
+
+        query = db.query(FbAccount).filter(FbAccount.uid == data["uid"])
+        if owner:
+            query = query.filter(FbAccount.owner_username == owner)
+        existing = query.first()
+
         if existing:
             for key, value in data.items():
                 setattr(existing, key, value)
@@ -174,8 +201,11 @@ class AccountRepo:
             return account
 
     @staticmethod
-    def update_login_status(db: Session, uid: str, status: str, profile_name: str = None):
-        account = db.query(FbAccount).filter(FbAccount.uid == uid).first()
+    def update_login_status(db: Session, uid: str, status: str, profile_name: str = None, owner_username: Optional[str] = None):
+        query = db.query(FbAccount).filter(FbAccount.uid == uid)
+        if owner_username and owner_username.strip():
+            query = query.filter(FbAccount.owner_username == owner_username.strip())
+        account = query.first()
         if account:
             account.login_status = status
             if status == "logged_in":
@@ -187,17 +217,23 @@ class AccountRepo:
             db.commit()
 
     @staticmethod
-    def update_profile_statuses(db: Session, statuses: dict):
+    def update_profile_statuses(db: Session, statuses: dict, owner_username: Optional[str] = None):
         if not statuses:
             return
-        for account in db.query(FbAccount).filter(FbAccount.uid.in_(statuses)).all():
+        query = db.query(FbAccount).filter(FbAccount.uid.in_(statuses))
+        if owner_username and owner_username.strip():
+            query = query.filter(FbAccount.owner_username == owner_username.strip())
+        for account in query.all():
             account.status = statuses[account.uid]
             account.status_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
         db.commit()
 
     @staticmethod
-    def delete(db: Session, uid: str) -> bool:
-        account = db.query(FbAccount).filter(FbAccount.uid == uid).first()
+    def delete(db: Session, uid: str, owner_username: Optional[str] = None) -> bool:
+        query = db.query(FbAccount).filter(FbAccount.uid == uid)
+        if owner_username and owner_username.strip():
+            query = query.filter(FbAccount.owner_username == owner_username.strip())
+        account = query.first()
         if account:
             db.delete(account)
             db.commit()
@@ -209,11 +245,17 @@ class PageRepo:
     """Repository cho bảng created_pages."""
 
     @staticmethod
-    def get_all(db: Session) -> List[CreatedPage]:
-        return db.query(CreatedPage).order_by(CreatedPage.created_at.desc()).all()
+    def get_all(db: Session, owner_username: Optional[str] = None) -> List[CreatedPage]:
+        query = db.query(CreatedPage)
+        if owner_username and owner_username.strip():
+            query = query.filter(CreatedPage.owner_username == owner_username.strip())
+        return query.order_by(CreatedPage.created_at.desc()).all()
 
     @staticmethod
-    def create(db: Session, data: dict) -> CreatedPage:
+    def create(db: Session, data: dict, owner_username: Optional[str] = None) -> CreatedPage:
+        owner = (owner_username or data.get("owner_username") or "").strip()
+        if owner:
+            data["owner_username"] = owner
         page = CreatedPage(**data)
         db.add(page)
         db.commit()

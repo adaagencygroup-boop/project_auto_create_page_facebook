@@ -18,6 +18,14 @@ const MAX_LOGS = 600;
 let globalLogs: LogMessage[] = [];
 let hasLoadedFromStorage = false;
 
+function isHeartbeat(m: any): boolean {
+  if (!m) return false;
+  if (m.heartbeat) return true;
+  if (m.type === "heartbeat" || m.level === "heartbeat") return true;
+  if (typeof m.message === "string" && m.message.includes('"type":"heartbeat"')) return true;
+  return false;
+}
+
 function loadFromStorage(): LogMessage[] {
   if (hasLoadedFromStorage && globalLogs.length > 0) return globalLogs;
   if (typeof window !== "undefined") {
@@ -26,7 +34,7 @@ function loadFromStorage(): LogMessage[] {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          globalLogs = parsed;
+          globalLogs = parsed.filter((item) => !isHeartbeat(item) && !isHeartbeat(item?.extra));
           hasLoadedFromStorage = true;
           return globalLogs;
         }
@@ -40,7 +48,7 @@ function loadFromStorage(): LogMessage[] {
 }
 
 function persistLogs(logs: LogMessage[]) {
-  globalLogs = logs.slice(-MAX_LOGS);
+  globalLogs = logs.filter((item) => !isHeartbeat(item) && !isHeartbeat(item?.extra)).slice(-MAX_LOGS);
   if (typeof window !== "undefined") {
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(globalLogs));
@@ -50,6 +58,7 @@ function persistLogs(logs: LogMessage[]) {
 
 export function clearAllLogs() {
   globalLogs = [];
+  hasLoadedFromStorage = true;
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem(STORAGE_KEY);
@@ -98,7 +107,7 @@ function getOrCreateEventSource() {
     es.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.heartbeat) return;
+        if (isHeartbeat(data)) return;
 
         const currentLogs = loadFromStorage();
         const newMsg: LogMessage = {
