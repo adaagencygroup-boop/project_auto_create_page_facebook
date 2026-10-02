@@ -74,6 +74,8 @@ export default function UserEditPage() {
   const [copiedHwid, setCopiedHwid] = useState(false);
 
   // Form states
+  const [username, setUsername] = useState<string>("");
+  const [usernameError, setUsernameError] = useState<string>("");
   const [status, setStatus] = useState<string>("approved");
   const [contactInfo, setContactInfo] = useState<string>("");
   const [packageOption, setPackageOption] = useState<string>("keep");
@@ -100,6 +102,7 @@ export default function UserEditPage() {
           return;
         }
         setUser(found);
+        setUsername(found.username || "");
         setStatus(found.status || "approved");
         setContactInfo(found.contact_info || "");
         if (found.expired_at) {
@@ -264,6 +267,12 @@ export default function UserEditPage() {
       return;
     }
 
+    if (!username.trim()) {
+      setUsernameError("Vui lòng nhập tên đăng nhập.");
+      return;
+    }
+    setUsernameError("");
+
     if (!contactInfo.trim()) {
       setPhoneError("Vui lòng nhập số điện thoại liên hệ.");
       return;
@@ -278,6 +287,7 @@ export default function UserEditPage() {
     setActionLoading(true);
     try {
       const payload: {
+        username?: string;
         contact_info?: string;
         status?: string;
         password?: string;
@@ -286,6 +296,10 @@ export default function UserEditPage() {
         contact_info: contactInfo,
         status: status,
       };
+
+      if (username.trim() !== user.username) {
+        payload.username = username.trim();
+      }
 
       if (password.trim()) {
         payload.password = password.trim();
@@ -500,17 +514,29 @@ export default function UserEditPage() {
 
             {/* 2-Column Form Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5 w-full">
-              {/* Field 1: Username (Readonly) */}
+              {/* Field 1: Username */}
               <div className="flex flex-col gap-1.5 min-w-0">
                 <label className="text-[11px] font-bold tracking-[0.55px] uppercase text-[#475569]">
-                  TÊN ĐĂNG NHẬP (USERNAME)
+                  TÊN ĐĂNG NHẬP (USERNAME) <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
-                  value={user.username}
-                  disabled
-                  className="w-full h-[42px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3 text-xs font-semibold text-[#475569] cursor-not-allowed select-none"
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (usernameError) setUsernameError("");
+                  }}
+                  placeholder="Nhập tên đăng nhập"
+                  className={`w-full h-[42px] bg-white border ${usernameError
+                    ? "border-red-500 focus:border-red-500 focus:ring-red-100"
+                    : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
+                    } rounded-lg px-3 text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 transition-all placeholder:text-slate-400`}
                 />
+                {usernameError && (
+                  <p className="text-[11px] text-red-500 font-medium mt-0.5">
+                    {usernameError}
+                  </p>
+                )}
                 <p className="text-[11px] text-[#94A3B8]">
                   Định danh duy nhất trên hệ thống FB Tool.
                 </p>
@@ -655,7 +681,7 @@ export default function UserEditPage() {
                     onChange={(e) => handleDateInputChange(e.target.value)}
                     onClick={() => {
                       if (status !== "pending") {
-                        try { datePickerRef.current?.showPicker?.(); } catch (err) {}
+                        try { datePickerRef.current?.showPicker?.(); } catch (err) { }
                       }
                     }}
                     disabled={status === "pending"}

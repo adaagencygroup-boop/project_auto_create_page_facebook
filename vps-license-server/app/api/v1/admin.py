@@ -359,6 +359,14 @@ async def edit_user_by_admin(
     
     old_status = user.status
     changes = []
+    if payload.username is not None and payload.username.strip() and payload.username.strip() != user.username:
+        new_uname = payload.username.strip()
+        dup = db.query(User).filter(User.username == new_uname, User.id != user_id).first()
+        if dup:
+            raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại trên hệ thống")
+        changes.append(f"tên đăng nhập ({user.username} -> {new_uname})")
+        user.username = new_uname
+
     if payload.contact_info is not None and payload.contact_info != user.contact_info:
         changes.append("liên hệ")
     if payload.status is not None and payload.status != old_status:
