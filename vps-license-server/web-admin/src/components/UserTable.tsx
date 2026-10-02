@@ -102,7 +102,7 @@ function formatRelativeActivity(
   lastLoginAt?: string | null
 ): { label: string; tone: "green" | "amber" | "slate" } {
   if (isOnline) {
-    return { label: "Online", tone: "green" };
+    return { label: "Đang hoạt động", tone: "green" };
   }
 
   const effectiveTimeStr = lastActiveAt || lastLoginAt;
@@ -144,14 +144,14 @@ function ActivityCell({
 
   const { label, tone } = formatRelativeActivity(lastActiveAt, isOnline, lastLoginAt);
 
-  if (label === "Online") {
+  if (label === "Đang hoạt động") {
     return (
       <span
         className="ut-pill ut-pill--activity ut-pill--approved"
         title={effectiveTimeStr ? `Đang hoạt động (Đăng nhập: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")})` : "Đang hoạt động"}
       >
         <StatusDot tone="green" />
-        Online
+        Đang hoạt động
       </span>
     );
   }
