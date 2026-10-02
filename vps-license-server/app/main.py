@@ -7,9 +7,11 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.core.database import engine
+from app.core.database import engine, SessionLocal
+from app.core.security import decode_token, token_has_active_session
 from app.models import user, notification, user_session  # noqa: trigger model registration
 from app.models import admin_activity_log  # noqa: trigger model registration
 from app.api.v1 import auth, admin
@@ -62,6 +64,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def reject_revoked_bearer_tokens(request, call_next):
+    """Reject a JWT when its exact login session has been revoked."""
+    authorization = request.headers.get("Authorization", "")
+    if authorization.startswith("Bearer "):
+        token = authorization[len("Bearer "):].strip()
+        try:
+            payload = decode_token(token)
+        except Exception:
+            payload = None  # Let each endpoint preserve its existing invalid-token response.
+
+        username = payload.get("sub") if payload else None
+        if username:
+            db = SessionLocal()
+            try:
+                if not token_has_active_session(db, token, username):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "SESSION_REVOKED"},
+                    )
+            finally:
+                db.close()
+
+    return await call_next(request)
 
 app.include_router(auth.router)
 app.include_router(admin.router)

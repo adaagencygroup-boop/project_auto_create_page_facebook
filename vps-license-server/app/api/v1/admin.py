@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import verify_password, hash_password, decode_token
+from app.core.security import verify_password, hash_password, decode_token, token_fingerprint, revoke_active_sessions
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
@@ -353,6 +353,8 @@ async def edit_user_by_admin(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
+
+    old_status = user.status
     
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
@@ -399,6 +401,7 @@ async def edit_user_by_admin(
         user.role = payload.role
     if payload.password:
         user.password_hash = hash_password(payload.password)
+        revoke_active_sessions(db, user.id)
     if payload.days is not None and user.status != "pending":
         user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
         now = datetime.utcnow()
@@ -410,6 +413,13 @@ async def edit_user_by_admin(
 
     db.commit()
     db.refresh(user)
+
+    if payload.password:
+        broadcast_client_event(
+            user.username,
+            action="password_reset",
+            message="Admin vừa đặt mật khẩu mới cho tài khoản. Vui lòng đăng nhập lại bằng mật khẩu mới.",
+        )
 
     admin_username, admin_role = _get_admin_from_request(request, db)
     ip_address = request.client.host if request and request.client else None
@@ -946,6 +956,7 @@ async def reset_hwid(
     user.hwid = None
     now = datetime.utcnow()
     user.last_hwid_reset_at = now
+    revoke_active_sessions(db, user.id, now)
 
     notif = SystemNotification(
         user_id=user.id,
@@ -1176,6 +1187,7 @@ async def admin_login(
             login_at=datetime.utcnow(),
             last_active_at=datetime.utcnow(),
             is_active=True,
+            token_hash=token_fingerprint(token),
         )
         db.add(session)
         user.last_login_at = datetime.utcnow()
@@ -1217,6 +1229,7 @@ async def admin_login(
             login_at=datetime.utcnow(),
             last_active_at=datetime.utcnow(),
             is_active=True,
+            token_hash=token_fingerprint(token),
         )
         db.add(session)
         
