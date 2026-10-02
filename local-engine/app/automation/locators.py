@@ -72,6 +72,13 @@ LOGIN = {
         '//span[text()="Dismiss" or text()="Bỏ qua" or text()="dismiss" or text()="bỏ qua"]',
         '//div[@aria-label="Dismiss" or @aria-label="Bỏ qua" or @aria-label="Close" or @aria-label="Đóng"]',
     ],
+    "trust_device_button": [
+        '//span[text()="Trust this device" or text()="Tin cậy thiết bị này" or text()="Lưu trình duyệt"]/ancestor::div[@role="button"][1]',
+        '//div[@role="button"]//span[text()="Trust this device" or text()="Tin cậy thiết bị này" or text()="Lưu trình duyệt"]',
+        '//div[@role="button" and (contains(., "Trust this device") or contains(., "Tin cậy thiết bị") or contains(., "Lưu trình duyệt"))]',
+        '//span[contains(text(), "Trust this device") or contains(text(), "Tin cậy thiết bị")]/ancestor::div[@role="button"][1]',
+        '//span[contains(text(), "Trust this device") or contains(text(), "Tin cậy thiết bị")]',
+    ],
     "profile_name_span": [
         '//span[contains(@class, "x1lliihq") and contains(@class, "x6ikm8r") and contains(@class, "x10wlt62") and contains(@class, "x1n2onr6") and contains(@style, "line-clamp")]',
         '//span[contains(@class, "x1lliihq") and contains(@class, "x6ikm8r") and contains(@class, "x10wlt62") and contains(@class, "x1n2onr6")]',
@@ -88,14 +95,10 @@ LOGIN = {
         '//h1[contains(@class, "x1heor9g")]',
         '//h1',
         '//*[@role="main"]//h1',
-    ],
-    "profile_name_h1": [
         '//span[contains(@class, "x1lliihq")]',
-                '//span[contains(@class, "x6ikm8r")]',
-                '//span[contains(@class, "x10wlt62")]',
-                '//span[contains(@class, "x1n2onr6")]',
-                '//span',
-        '//h1',
+        '//span[contains(@class, "x6ikm8r")]',
+        '//span[contains(@class, "x10wlt62")]',
+        '//span[contains(@class, "x1n2onr6")]',
     ],
 }
 

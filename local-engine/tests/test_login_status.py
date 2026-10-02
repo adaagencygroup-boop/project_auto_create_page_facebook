@@ -63,6 +63,46 @@ class LoginStatusTests(unittest.TestCase):
         self.assertFalse(result["success"])
         self.assertIn("Checkpoint", result["error"])
 
+    def test_trust_device_locators_exist(self):
+        self.assertIn("trust_device_button", LOGIN)
+        self.assertTrue(len(LOGIN["trust_device_button"]) > 0)
+        has_trust_text = any("Trust this device" in loc for loc in LOGIN["trust_device_button"])
+        self.assertTrue(has_trust_text)
+
+    @patch("app.automation.login_flow.human_sleep")
+    @patch("app.automation.login_flow.time.sleep")
+    def test_handle_trust_device_screen_clicks_when_present(self, mock_sleep, mock_human_sleep):
+        from app.automation.login_flow import _handle_trust_device_screen
+        driver = Mock()
+        driver.current_url = "https://www.facebook.com/two_factor/remember_browser/?context=123"
+        driver.get_cookies.return_value = [{"name": "c_user", "value": "123"}]
+
+        mock_button = Mock()
+        mock_button.is_displayed.return_value = True
+
+        def find_elements_side_effect(by, loc):
+            if "Trust this device" in loc:
+                return [mock_button]
+            return []
+
+        driver.find_elements.side_effect = find_elements_side_effect
+
+        clicked = _handle_trust_device_screen(driver, max_wait_sec=2.0)
+        self.assertTrue(clicked)
+        mock_button.click.assert_called()
+
+    @patch("app.automation.login_flow._check_logged_in", return_value=True)
+    def test_handle_trust_device_screen_skips_if_already_logged_in(self, mock_check_logged_in):
+        from app.automation.login_flow import _handle_trust_device_screen
+        driver = Mock()
+        driver.current_url = "https://www.facebook.com/home.php"
+        driver.get_cookies.return_value = [{"name": "c_user", "value": "123"}]
+
+        result = _handle_trust_device_screen(driver, max_wait_sec=2.0)
+        self.assertTrue(result)
+        driver.find_elements.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
+

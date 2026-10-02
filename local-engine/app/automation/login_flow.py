@@ -204,7 +204,10 @@ def _handle_2fa(driver: webdriver.Chrome, two_fa_secret: str) -> bool:
             submit_btn.click()
         except Exception:
             driver.execute_script("arguments[0].click();", submit_btn)
-        human_sleep(3.0, 5.0)
+        human_sleep(2.0, 3.5)
+
+        # ── 5. Kiểm tra và xử lý màn hình Trust this device / Lưu trình duyệt (nếu có) ──
+        _handle_trust_device_screen(driver)
 
         _handle_post_login_popups(driver)
         return _check_logged_in(driver)
@@ -246,6 +249,69 @@ def _is_2fa_required(driver: webdriver.Chrome) -> bool:
 
     url = driver.current_url.lower()
     return "two_step" in url or "approvals" in url or "two_factor" in url
+
+
+def _handle_trust_device_screen(driver: webdriver.Chrome, max_wait_sec: float = 7.0) -> bool:
+    """
+    Tự động kiểm tra và click màn hình 'Trust this device' / 'Lưu trình duyệt'
+    sau khi xác thực 2FA. Nếu không xuất hiện màn hình này thì tự động bỏ qua.
+    """
+    start_time = time.time()
+    clicked = False
+
+    while time.time() - start_time < max_wait_sec:
+        current_url = driver.current_url or ""
+        parsed = urlparse(current_url)
+
+        # Nếu đã ra khỏi 2FA và có session hợp lệ -> không có màn hình trust device
+        if "remember_browser" not in current_url and not parsed.path.lower().startswith("/two_factor"):
+            if _check_logged_in(driver):
+                logger.info("Phiên đã đăng nhập thành công ngoài 2FA, bỏ qua bước Trust this device.")
+                return True
+
+        # Tìm nút Trust this device
+        try:
+            for loc in LOGIN.get("trust_device_button", []):
+                elements = driver.find_elements(By.XPATH, loc)
+                for el in elements:
+                    if el.is_displayed():
+                        logger.info("Phát hiện màn hình 'Trust this device' (Lưu trình duyệt). Đang click...")
+                        try:
+                            el.click()
+                        except Exception:
+                            driver.execute_script("arguments[0].click();", el)
+                        human_sleep(2.0, 3.5)
+                        clicked = True
+                        break
+                if clicked:
+                    break
+        except Exception as e:
+            logger.debug(f"Trust device check note: {e}")
+
+        if clicked:
+            break
+        time.sleep(0.5)
+
+    # Đợi điều hướng sau khi click
+    nav_start = time.time()
+    while time.time() - nav_start < 8.0:
+        cur_url = driver.current_url or ""
+        parsed = urlparse(cur_url)
+        has_c_user = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in driver.get_cookies())
+
+        # Nếu đã có c_user nhưng mạng/SPA bị treo tại /two_factor
+        if has_c_user and parsed.path.lower().startswith("/two_factor"):
+            if time.time() - nav_start >= 3.0:
+                logger.info("Đã có cookie c_user nhưng URL vẫn ở /two_factor. Đang chủ động điều hướng về trang chủ...")
+                driver.get(FB_HOME)
+                human_sleep(2.0, 3.0)
+                break
+
+        if not parsed.path.lower().startswith(("/two_factor", "/two_step", "/approvals", "/login")):
+            break
+        time.sleep(0.5)
+
+    return clicked
 
 
 def _handle_post_login_popups(driver: webdriver.Chrome, max_wait_sec: float = 3.0) -> bool:
