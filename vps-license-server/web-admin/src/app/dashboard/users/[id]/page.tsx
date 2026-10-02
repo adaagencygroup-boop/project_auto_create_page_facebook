@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, User } from "@/lib/api";
+import { api, User, ActivityLog } from "@/lib/api";
 import {
   ArrowLeft,
   RotateCw,
@@ -45,24 +45,49 @@ function FigmaHistoryIcon() {
   );
 }
 
+function getPageNumbers(current: number, total: number): (number | string)[] {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 3) {
+    return [1, 2, 3, "...", total];
+  }
+  if (current >= total - 2) {
+    return [1, "...", total - 2, total - 1, total];
+  }
+  return [1, "...", current, "...", total];
+}
+
 export default function UserDetailPage() {
   const params = useParams();
   const router = useRouter();
   const userId = params?.id ? Number(params.id) : null;
 
   const [user, setUser] = useState<User | null>(null);
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [isExtendModalOpen, setIsExtendModalOpen] = useState(false);
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
+  const [logPage, setLogPage] = useState(1);
+  const [logPageSize, setLogPageSize] = useState(5);
 
   const loadUserDetail = async () => {
     if (!userId) return;
     setLoading(true);
     try {
-      const users = await api.getUsers();
+      const [users, logsData] = await Promise.all([
+        api.getUsers(),
+        api.getActivityLogs(200).catch(() => [] as ActivityLog[]),
+      ]);
       const found = users.find((u) => u.id === userId);
       if (found) setUser(found);
+      if (logsData) {
+        const userLogs = logsData.filter(
+          (l) => l.target_uid === userId || (found && l.target_username === found.username)
+        );
+        setActivityLogs(userLogs);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -225,45 +250,95 @@ export default function UserDetailPage() {
   };
 
   const regTime = getTimestamp(user.created_at);
-  const resetHwidTime = getTimestamp(user.last_hwid_reset_at);
 
-  const logs = [
-    {
-      id: 1,
-      time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
-      rawTime: regTime,
-      action: "Đăng ký tài khoản",
-      tone: "slate" as const,
-      info: "Tạo tài khoản mới",
-      executor: user.username,
-    },
-    ...(user.status === "approved" || user.expired_at
+  const dbLogItems = activityLogs.map((log) => {
+    const rawTime = getTimestamp(log.created_at);
+    let action = log.action_type;
+    let info = log.change_detail || "—";
+    let tone: "green" | "amber" | "red" | "blue" | "slate" = "blue";
+
+    if (log.action_type === "ban_user") {
+      action = "Khóa người dùng";
+      info = "Thay đổi trạng thái sang Đã khoá";
+      tone = "red";
+    } else if (log.action_type === "unban_user") {
+      action = "Mở khóa người dùng";
+      info = "Mở khóa và khôi phục trạng thái tài khoản";
+      tone = "green";
+    } else if (log.action_type === "reset_hwid") {
+      action = "Reset HWID";
+      info = log.change_detail ? `HWID mới: ${log.change_detail}` : "Đã reset HWID";
+      tone = "blue";
+    } else if (log.action_type === "approve_user") {
+      action = "Duyệt người dùng";
+      info = log.change_detail || "Cấp license sử dụng";
+      tone = "green";
+    } else if (log.action_type === "extend_license") {
+      action = "Gia hạn license";
+      info = log.change_detail || "Gia hạn thời hạn sử dụng";
+      tone = "green";
+    } else if (log.action_type === "reject_user") {
+      action = "Từ chối đăng ký";
+      info = log.change_detail || "Từ chối tài khoản";
+      tone = "red";
+    } else if (log.action_type === "delete_user") {
+      action = "Xóa người dùng";
+      info = log.change_detail || "Xóa tài khoản khỏi hệ thống";
+      tone = "red";
+    }
+
+    return {
+      id: `db-${log.id}`,
+      time: log.created_at ? formatUtcDateTime(log.created_at) : "—",
+      rawTime,
+      action,
+      tone,
+      info,
+      executor: log.admin_username || "admin",
+    };
+  });
+
+  const hasBanLog = dbLogItems.some((l) => l.action === "Khóa người dùng");
+  const fallbackBanLog =
+    user.status === "banned" && !hasBanLog
       ? [
           {
-            id: 2,
-            time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
-            rawTime: regTime + 1000,
-            action: "Duyệt người dùng",
-            tone: "green" as const,
-            info: user.days_remaining ? `Cấp license ${user.days_remaining} ngày` : "Cấp license 30 ngày",
+            id: "fallback-ban",
+            time: formatUtcDateTime(user.created_at || new Date().toISOString()),
+            rawTime: regTime + 2000,
+            action: "Khóa người dùng",
+            tone: "red" as const,
+            info: "Thay đổi trạng thái sang Đã khoá",
             executor: "admin",
           },
         ]
-      : []),
-    ...(user.last_hwid_reset_at
-      ? [
-          {
-            id: 3,
-            time: formatUtcDateTime(user.last_hwid_reset_at),
-            rawTime: resetHwidTime,
-            action: "Reset HWID",
-            tone: "blue" as const,
-            info: "Đã reset HWID",
-            executor: "admin",
-          },
-        ]
-      : []),
-  ].sort((a, b) => b.rawTime - a.rawTime);
+      : [];
+
+  const baseRegLog = user.created_at
+    ? [
+        {
+          id: "base-reg",
+          time: formatUtcDateTime(user.created_at),
+          rawTime: regTime,
+          action: "Đăng ký tài khoản",
+          tone: "slate" as const,
+          info: "Tạo tài khoản mới",
+          executor: user.username,
+        },
+      ]
+    : [];
+
+  const logs = [...dbLogItems, ...fallbackBanLog, ...baseRegLog].sort((a, b) => b.rawTime - a.rawTime);
+
+  const totalLogItems = logs.length;
+  const totalLogPages = Math.max(1, Math.ceil(totalLogItems / logPageSize));
+  const safeLogPage = Math.min(logPage, totalLogPages);
+  const paginatedLogs = logs.slice(
+    (safeLogPage - 1) * logPageSize,
+    safeLogPage * logPageSize
+  );
+  const logRangeStart = totalLogItems === 0 ? 0 : (safeLogPage - 1) * logPageSize + 1;
+  const logRangeEnd = Math.min(safeLogPage * logPageSize, totalLogItems);
 
   return (
     <div className="ud-container">
@@ -398,7 +473,7 @@ export default function UserDetailPage() {
                 </div>
                 <h3 className="ud-card-title">Lịch sử hoạt động</h3>
               </div>
-              <span className="ud-logs-count">{logs.length} sự kiện ghi nhận</span>
+              <span className="ud-logs-count">{totalLogItems} sự kiện ghi nhận</span>
             </div>
 
             <div className="ud-table-wrapper">
@@ -412,47 +487,132 @@ export default function UserDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.map((log, index) => (
-                    <tr key={log.id} className={index === 0 ? "ud-row-highlight" : ""}>
-                      <td className="ud-table-time">{log.time}</td>
-                      <td>
-                        <span className={`ud-log-pill ud-log-pill--${log.tone}`}>
-                          <span className="ud-log-dot" />
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="ud-table-info">
-                        {log.info.startsWith("HWID mới:") ? (
-                          <>
-                            <span style={{ color: "#94A3B8" }}>HWID mới: </span>
-                            <span className="ud-table-info-hwid">{log.info.replace("HWID mới:", "").trim()}</span>
-                          </>
-                        ) : (
-                          log.info
-                        )}
-                      </td>
-                      <td className="ud-table-executor">
-                        {log.executor ? (
-                          <span
-                            className={`ud-executor-tag${
-                              log.executor !== "admin" ? " ud-executor-tag--user" : ""
-                            }`}
-                          >
-                            {log.executor === "admin" ? (
-                              <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                            ) : (
-                              <UserIcon className="w-3.5 h-3.5 text-slate-500" />
-                            )}
-                            <span>{log.executor}</span>
-                          </span>
-                        ) : (
-                          <span className="ud-dash">—</span>
-                        )}
+                  {paginatedLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: "center", padding: "24px 16px", color: "#94a3b8", fontSize: "13px" }}>
+                        Chưa có lịch sử hoạt động
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    paginatedLogs.map((log, index) => (
+                      <tr key={log.id} className={index === 0 && safeLogPage === 1 ? "ud-row-highlight" : ""}>
+                        <td className="ud-table-time">{log.time}</td>
+                        <td>
+                          <span className={`ud-log-pill ud-log-pill--${log.tone}`}>
+                            <span className="ud-log-dot" />
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="ud-table-info">
+                          {log.info.startsWith("HWID mới:") ? (
+                            <>
+                              <span style={{ color: "#94A3B8" }}>HWID mới: </span>
+                              <span className="ud-table-info-hwid">{log.info.replace("HWID mới:", "").trim()}</span>
+                            </>
+                          ) : (
+                            log.info
+                          )}
+                        </td>
+                        <td className="ud-table-executor">
+                          {log.executor ? (
+                            <span
+                              className={`ud-executor-tag${
+                                log.executor !== "admin" ? " ud-executor-tag--user" : ""
+                              }`}
+                            >
+                              {log.executor === "admin" ? (
+                                <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                              ) : (
+                                <UserIcon className="w-3.5 h-3.5 text-slate-500" />
+                              )}
+                              <span>{log.executor}</span>
+                            </span>
+                          ) : (
+                            <span className="ud-dash">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
+
+              <div className="ud-logs-footer">
+                <p className="ud-logs-footer-text">
+                  Hiển thị{" "}
+                  <span className="ud-logs-footer-strong">
+                    {logRangeStart} - {logRangeEnd}
+                  </span>{" "}
+                  của <span className="ud-logs-footer-strong">{totalLogItems}</span> sự kiện
+                  {totalLogPages > 0 && (
+                    <span className="ud-logs-footer-page-info">
+                      {" "}(Trang <span className="ud-logs-footer-strong">{safeLogPage} / {totalLogPages}</span>)
+                    </span>
+                  )}
+                </p>
+
+                <div className="ud-logs-footer-controls">
+                  <div className="ud-logs-page-size">
+                    <select
+                      value={logPageSize}
+                      onChange={(e) => {
+                        setLogPageSize(Number(e.target.value));
+                        setLogPage(1);
+                      }}
+                    >
+                      {[5, 10, 20].map((n) => (
+                        <option key={n} value={n}>
+                          {n} / trang
+                        </option>
+                      ))}
+                    </select>
+                    <img
+                      src="/icons/users-chevron-sm-down.svg"
+                      alt=""
+                      className="ud-logs-page-size-chevron"
+                    />
+                  </div>
+
+                  <div className="ud-logs-pager">
+                    <button
+                      type="button"
+                      disabled={safeLogPage <= 1}
+                      onClick={() => setLogPage(safeLogPage - 1)}
+                      className="ud-logs-pager-btn"
+                      title="Trang trước"
+                    >
+                      <img src="/icons/users-chevron-left.svg" alt="" width={5} height={9} />
+                    </button>
+                    {getPageNumbers(safeLogPage, totalLogPages).map((p, idx) =>
+                      typeof p === "number" ? (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setLogPage(p)}
+                          className={`ud-logs-pager-btn ${
+                            p === safeLogPage ? "ud-logs-pager-btn--current" : ""
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ) : (
+                        <span key={`ellipsis-${idx}`} className="ud-logs-pager-ellipsis">
+                          ...
+                        </span>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      disabled={safeLogPage >= totalLogPages}
+                      onClick={() => setLogPage(safeLogPage + 1)}
+                      className="ud-logs-pager-btn"
+                      title="Trang sau"
+                    >
+                      <img src="/icons/users-chevron-right.svg" alt="" width={5} height={9} />
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>

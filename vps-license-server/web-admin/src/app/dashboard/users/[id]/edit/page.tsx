@@ -339,29 +339,29 @@ export default function UserEditPage() {
     },
     ...(user.status === "approved" || user.expired_at
       ? [
-          {
-            id: 2,
-            time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
-            rawTime: regTime + 1000,
-            action: "Duyệt người dùng",
-            tone: "green",
-            info: user.days_remaining ? `Cấp license ${user.days_remaining} ngày` : "Cấp license 30 ngày dùng thử",
-            executor: "admin",
-          },
-        ]
+        {
+          id: 2,
+          time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
+          rawTime: regTime + 1000,
+          action: "Duyệt người dùng",
+          tone: "green",
+          info: user.days_remaining ? `Cấp license ${user.days_remaining} ngày` : "Cấp license 30 ngày dùng thử",
+          executor: "admin",
+        },
+      ]
       : []),
     ...(user.last_hwid_reset_at || user.hwid
       ? [
-          {
-            id: 3,
-            time: user.last_hwid_reset_at ? formatUtcDateTime(user.last_hwid_reset_at) : formatUtcDateTime(new Date().toISOString()),
-            rawTime: resetHwidTime || Date.now(),
-            action: "Reset HWID",
-            tone: "blue",
-            info: user.hwid ? `HWID mới: ${user.hwid.slice(0, 6)}...` : "Đã reset HWID",
-            executor: "admin",
-          },
-        ]
+        {
+          id: 3,
+          time: user.last_hwid_reset_at ? formatUtcDateTime(user.last_hwid_reset_at) : formatUtcDateTime(new Date().toISOString()),
+          rawTime: resetHwidTime || Date.now(),
+          action: "Reset HWID",
+          tone: "blue",
+          info: user.hwid ? `HWID mới: ${user.hwid.slice(0, 6)}...` : "Đã reset HWID",
+          executor: "admin",
+        },
+      ]
       : []),
   ].sort((a, b) => b.rawTime - a.rawTime);
 
@@ -402,7 +402,7 @@ export default function UserEditPage() {
               <div className="flex items-center gap-4">
                 <div className="relative flex items-center justify-center w-16 h-16 bg-[#EFF6FF] border border-[#DBEAFE] rounded-full shrink-0 shadow-sm">
                   <FigmaUserAvatarIcon />
-                  <div className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 bg-[#10B981] rounded-full ring-[3px] ring-white" />
+
                 </div>
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center gap-2.5">
@@ -410,36 +410,34 @@ export default function UserEditPage() {
                       {user.username}
                     </h2>
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide border ${
-                        status === "approved"
-                          ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
-                          : status === "pending"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide border ${status === "approved"
+                        ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
+                        : status === "pending"
                           ? "bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]"
                           : status === "expired"
-                          ? "bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]"
-                          : "bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]"
-                      }`}
+                            ? "bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]"
+                            : "bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]"
+                        }`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          status === "approved"
-                            ? "bg-[#10B981]"
-                            : status === "pending"
+                        className={`w-1.5 h-1.5 rounded-full ${status === "approved"
+                          ? "bg-[#10B981]"
+                          : status === "pending"
                             ? "bg-[#F59E0B]"
                             : status === "expired"
-                            ? "bg-[#EF4444]"
-                            : "bg-[#64748B]"
-                        }`}
+                              ? "bg-[#EF4444]"
+                              : "bg-[#64748B]"
+                          }`}
                       />
                       {status === "approved"
                         ? "Đã duyệt"
                         : status === "pending"
-                        ? "Chờ duyệt"
-                        : status === "rejected"
-                        ? "Bị từ chối"
-                        : status === "expired"
-                        ? "Hết hạn"
-                        : "Bị khóa"}
+                          ? "Chờ duyệt"
+                          : status === "rejected"
+                            ? "Bị từ chối"
+                            : status === "expired"
+                              ? "Hết hạn"
+                              : "Bị khóa"}
                     </span>
                   </div>
                   <p className="text-[13px] text-[#64748B]">
@@ -449,25 +447,7 @@ export default function UserEditPage() {
               </div>
 
               {/* Top-Right Status Select */}
-              <div className="flex flex-col items-end gap-1.5">
-                <label className="text-[11px] font-bold tracking-[0.55px] uppercase text-[#64748B]">
-                  TRẠNG THÁI DUYỆT
-                </label>
-                <div className="relative inline-flex items-center">
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value)}
-                    className="appearance-none bg-white border border-[#E2E8F0] rounded-xl pl-3 pr-8 py-1.5 text-xs font-semibold text-[#1E293B] shadow-sm cursor-pointer hover:border-slate-300 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 h-9 transition-all"
-                  >
-                    <option value="approved">● Đã duyệt</option>
-                    <option value="pending">● Chờ duyệt</option>
-                    <option value="rejected">● Bị từ chối</option>
-                    <option value="banned">● Bị khóa</option>
-                    <option value="expired">● Hết hạn</option>
-                  </select>
-                  <ChevronDown className="absolute right-2.5 pointer-events-none text-slate-400 w-3.5 h-3.5" />
-                </div>
-              </div>
+
             </div>
 
             {/* 2-Column Form Grid */}
@@ -659,22 +639,20 @@ export default function UserEditPage() {
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wide border ${
-                            log.tone === "green"
-                              ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
-                              : log.tone === "blue"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wide border ${log.tone === "green"
+                            ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
+                            : log.tone === "blue"
                               ? "bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]"
                               : "bg-[#F1F5F9] border-[#E2E8F0] text-[#334155]"
-                          }`}
+                            }`}
                         >
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              log.tone === "green"
-                                ? "bg-[#10B981]"
-                                : log.tone === "blue"
+                            className={`w-1.5 h-1.5 rounded-full ${log.tone === "green"
+                              ? "bg-[#10B981]"
+                              : log.tone === "blue"
                                 ? "bg-[#3B82F6]"
                                 : "bg-[#64748B]"
-                            }`}
+                              }`}
                           />
                           {log.action}
                         </span>
