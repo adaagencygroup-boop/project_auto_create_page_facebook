@@ -299,7 +299,7 @@ export default function UserDetailPage() {
               <div className="ud-user-header-left">
                 <div className="ud-avatar">
                   <FigmaUserAvatarIcon />
-                  <span className="ud-avatar-online" />
+                  {user.is_online && <span className="ud-avatar-online" />}
                 </div>
                 <div className="ud-user-name-group">
                   <h2 className="ud-username">{user.username}</h2>

@@ -173,6 +173,63 @@ def _days_remaining(user: User) -> Optional[int]:
 
 # ─────────────── USER MANAGEMENT ───────────────
 
+def _populate_user_activity(db: Session, users: List[User]) -> List[UserResponse]:
+    """Tạo danh sách UserResponse kèm thông tin is_online và last_active_at thực tế từ UserSession."""
+    if not users:
+        return []
+
+    user_ids = [u.id for u in users]
+    cutoff = datetime.utcnow() - timedelta(minutes=15)
+
+    # 1. Tìm danh sách user_id có session đang active (is_active=True, logout_at=None, last_active_at >= cutoff)
+    active_rows = db.query(UserSession.user_id).filter(
+        UserSession.user_id.in_(user_ids),
+        UserSession.is_active == True,
+        UserSession.logout_at == None,
+        UserSession.last_active_at >= cutoff
+    ).distinct().all()
+    active_set = {r[0] for r in active_rows}
+
+    # 2. Tìm mốc thời gian hoạt động / đăng xuất / đăng nhập mới nhất của từng user
+    sessions = db.query(UserSession).filter(
+        UserSession.user_id.in_(user_ids)
+    ).order_by(
+        UserSession.user_id,
+        UserSession.logout_at.desc().nullslast(),
+        UserSession.last_active_at.desc(),
+        UserSession.login_at.desc()
+    ).all()
+
+    last_active_map = {}
+    for s in sessions:
+        if s.user_id not in last_active_map:
+            last_time = s.logout_at or s.last_active_at or s.login_at
+            last_active_map[s.user_id] = last_time
+
+    result = []
+    for u in users:
+        is_online = u.id in active_set
+        last_active = last_active_map.get(u.id) or u.last_login_at
+        r = UserResponse(
+            id=u.id,
+            username=u.username,
+            contact_info=u.contact_info,
+            hwid=u.hwid,
+            role=u.role,
+            status=u.status,
+            expired_at=u.expired_at,
+            created_at=u.created_at,
+            days_remaining=_days_remaining(u),
+            last_login_at=getattr(u, 'last_login_at', None),
+            last_login_ip=getattr(u, 'last_login_ip', None),
+            last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
+            is_online=is_online,
+            last_active_at=last_active,
+        )
+        result.append(r)
+    return result
+
+
 @router.get("/users", response_model=List[UserResponse])
 async def list_users(
     status_filter: Optional[str] = None,
@@ -201,24 +258,7 @@ async def list_users(
         query = query.filter(User.status == status_filter)
     users = query.order_by(User.created_at.desc()).all()
 
-    result = []
-    for u in users:
-        r = UserResponse(
-            id=u.id,
-            username=u.username,
-            contact_info=u.contact_info,
-            hwid=u.hwid,
-            role=u.role,
-            status=u.status,
-            expired_at=u.expired_at,
-            created_at=u.created_at,
-            days_remaining=_days_remaining(u),
-            last_login_at=getattr(u, 'last_login_at', None),
-            last_login_ip=getattr(u, 'last_login_ip', None),
-            last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
-        )
-        result.append(r)
-    return result
+    return _populate_user_activity(db, users)
 
 
 @router.get("/admins", response_model=List[UserResponse])
@@ -246,24 +286,7 @@ async def list_admins(
         query = query.filter(User.status == status_filter)
     users = query.order_by(User.created_at.desc()).all()
     
-    result = []
-    for u in users:
-        r = UserResponse(
-            id=u.id,
-            username=u.username,
-            contact_info=u.contact_info,
-            hwid=u.hwid,
-            role=u.role,
-            status=u.status,
-            expired_at=u.expired_at,
-            created_at=u.created_at,
-            days_remaining=_days_remaining(u),
-            last_login_at=getattr(u, 'last_login_at', None),
-            last_login_ip=getattr(u, 'last_login_ip', None),
-            last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
-        )
-        result.append(r)
-    return result
+    return _populate_user_activity(db, users)
 
 
 @router.post("/users", response_model=UserResponse)
@@ -315,18 +338,7 @@ async def create_user_by_admin(
     )
 
     logger.info(f"Admin created user {user.username} with role={user.role} and {payload.days} days")
-    return UserResponse(
-        id=user.id,
-        username=user.username,
-        contact_info=user.contact_info,
-        hwid=user.hwid,
-        role=user.role,
-        status=user.status,
-        expired_at=user.expired_at,
-        created_at=user.created_at,
-        days_remaining=_days_remaining(user),
-        last_hwid_reset_at=getattr(user, 'last_hwid_reset_at', None),
-    )
+    return _populate_user_activity(db, [user])[0]
 
 
 @router.put("/users/{user_id}", response_model=UserResponse)
@@ -511,20 +523,7 @@ async def edit_user_by_admin(
             extra={"status": user.status, "expired_at": user.expired_at.isoformat() if user.expired_at else None}
         )
 
-    return UserResponse(
-        id=user.id,
-        username=user.username,
-        contact_info=user.contact_info,
-        hwid=user.hwid,
-        role=user.role,
-        status=user.status,
-        expired_at=user.expired_at,
-        created_at=user.created_at,
-        days_remaining=_days_remaining(user),
-        last_login_at=getattr(user, 'last_login_at', None),
-        last_login_ip=getattr(user, 'last_login_ip', None),
-        last_hwid_reset_at=getattr(user, 'last_hwid_reset_at', None),
-    )
+    return _populate_user_activity(db, [user])[0]
 
 
 @router.put("/users/{user_id}/approve")

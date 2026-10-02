@@ -47,9 +47,11 @@ class UserResponse(BaseModel):
     created_at: datetime
     days_remaining: Optional[int]
     
-    # Login session info
+    # Login session & online activity info
     last_login_at: Optional[datetime] = None
     last_login_ip: Optional[str] = None
+    is_online: bool = False
+    last_active_at: Optional[datetime] = None
 
     # HWID reset info
     last_hwid_reset_at: Optional[datetime] = None

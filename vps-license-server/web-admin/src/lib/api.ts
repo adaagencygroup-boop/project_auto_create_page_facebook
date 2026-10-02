@@ -18,6 +18,8 @@ export interface User {
   // Login session info
   last_login_at: string | null;
   last_login_ip: string | null;
+  is_online?: boolean;
+  last_active_at?: string | null;
   // HWID reset tracking
   last_hwid_reset_at?: string | null;
 }
@@ -215,6 +217,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  logout: (): Promise<{ success: boolean; message: string }> =>
+    fetchApi("/api/v1/auth/logout", { method: "POST" }),
 
   getActivityLogs: (limit = 200): Promise<ActivityLog[]> =>
     fetchApi(`/api/v1/admin/activity-logs?limit=${limit}`),

@@ -109,6 +109,22 @@ export function saveAuthSession(token: string, username: string, rememberSession
 export function clearAuthSession(redirectToLogin = true) {
   if (typeof window === "undefined") return;
 
+  const token = getAuthToken();
+  if (token) {
+    try {
+      const vpsBase = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "") || "http://127.0.0.1:8000";
+      fetch(`${vpsBase}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      }).catch((e) => console.error("Logout API error:", e));
+    } catch (e) {
+      console.error("Logout notification error:", e);
+    }
+  }
+
   // Xóa sạch token và thông tin phiên đăng nhập ở cả localStorage và sessionStorage
   localStorage.removeItem("user_token");
   localStorage.removeItem("username");

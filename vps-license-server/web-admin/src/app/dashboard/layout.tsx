@@ -70,7 +70,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => window.removeEventListener("admin_updated", loadMe);
   }, [router]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+    if (token) {
+      try {
+        await api.logout();
+      } catch (e) {
+        console.error("Admin logout error:", e);
+      }
+    }
     localStorage.removeItem("admin_token");
     router.push("/login");
   };
