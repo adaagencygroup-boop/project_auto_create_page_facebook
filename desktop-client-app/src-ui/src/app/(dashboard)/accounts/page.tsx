@@ -28,7 +28,7 @@ export default function AccountsPage() {
   const [isDynamicImportOpen, setIsDynamicImportOpen] = useState(false);
   const [isSingleModalOpen, setIsSingleModalOpen] = useState(false);
   const [editUid, setEditUid] = useState<string | null>(null);
-  const [threads, setThreads] = useState(5);
+  const [threads, setThreads] = useState(1);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [openingBrowserUids, setOpeningBrowserUids] = useState<Set<string>>(new Set());
@@ -45,6 +45,17 @@ export default function AccountsPage() {
       logListRef.current.scrollTop = logListRef.current.scrollHeight;
     }
   }, [logs]);
+
+  useEffect(() => {
+    if (selectedUids.length > 0) {
+      setThreads(Math.min(selectedUids.length, 10));
+    } else {
+      setThreads(1);
+    }
+  }, [selectedUids.length]);
+
+  const maxThreads = selectedUids.length > 0 ? Math.min(selectedUids.length, 10) : 10;
+  const effectiveThreads = selectedUids.length > 0 ? Math.min(threads, maxThreads) : threads;
 
   const fetchAccounts = async () => {
     try { setAccounts(await localApi.getAccounts()); } catch (error) { console.error(error); }
@@ -166,11 +177,11 @@ export default function AccountsPage() {
     }
   };
   const handleLogin = async () => {
-    const uids = selectedUids.length ? selectedUids : accounts.map((account) => account.uid);
+    const uids = selectedUids;
     if (!uids.length) return;
     setIsLoggingIn(true);
     try {
-      await localApi.loginAccounts(uids, threads);
+      await localApi.loginAccounts(uids, effectiveThreads);
       // Timeout an toàn tối đa 120s
       setTimeout(() => setIsLoggingIn(false), 120000);
     } catch (error: any) {
@@ -178,12 +189,27 @@ export default function AccountsPage() {
       setIsLoggingIn(false);
     }
   };
-  const handleSelectAll = () => setSelectedUids(selectedUids.length === accounts.length ? [] : accounts.map((account) => account.uid));
+  const handleSelectAll = (filteredUids?: string[]) => {
+    const targetUids = filteredUids || accounts.map((account) => account.uid);
+    const allTargetSelected =
+      targetUids.length > 0 && targetUids.every((uid) => selectedUids.includes(uid));
+    if (allTargetSelected) {
+      setSelectedUids((current) => current.filter((id) => !targetUids.includes(id)));
+    } else {
+      setSelectedUids((current) => Array.from(new Set([...current, ...targetUids])));
+    }
+  };
+  const handleToggleSelectAllAccounts = () => {
+    const allUids = accounts.map((account) => account.uid);
+    const allSelected = allUids.length > 0 && allUids.every((uid) => selectedUids.includes(uid));
+    setSelectedUids(allSelected ? [] : allUids);
+  };
 
   const handleCheckStatus = async () => {
+    if (!selectedUids.length || isCheckingStatus) return;
     setIsCheckingStatus(true);
     try {
-      await localApi.checkAccountStatuses();
+      await localApi.checkAccountStatuses(selectedUids);
       await fetchAccounts();
     } catch (error) {
       alert(`Không thể kiểm tra trạng thái tài khoản: ${error instanceof Error ? error.message : String(error)}`);
@@ -285,11 +311,11 @@ export default function AccountsPage() {
         ))}
       </div>
 
-      <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} openingBrowserUids={openingBrowserUids} />
+      <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onToggleSelectAllAccounts={handleToggleSelectAllAccounts} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} openingBrowserUids={openingBrowserUids} />
 
-      <div className="flex justify-end gap-3">
-        <label className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#202838] px-3 text-[13px] text-[#C9D1DF] font-inter"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={10} value={threads} onChange={(event) => setThreads(Math.max(1, Math.min(10, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
-        <button onClick={handleLogin} disabled={isLoggingIn || !accounts.length} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-5 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter">{isLoggingIn ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <LogIn className="h-4 w-4" />}{isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}</button>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <label className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#202838] px-3 text-[13px] text-[#C9D1DF] font-inter"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={maxThreads} value={effectiveThreads} onChange={(event) => setThreads(Math.max(1, Math.min(maxThreads, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
+        <button onClick={handleLogin} disabled={isLoggingIn || !selectedUids.length} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-5 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter">{isLoggingIn ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <LogIn className="h-4 w-4" />}{isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}{selectedUids.length > 0 ? ` (${selectedUids.length})` : ""}</button>
       </div>
 
       <section className={`flex w-full flex-col overflow-hidden rounded-xl border border-[#263247] bg-[#0B1220] shadow-[0_12px_32px_rgba(0,0,0,.35)] transition-[height] duration-200 ${isLogExpanded ? "h-[360px]" : "h-[190px]"}`}>

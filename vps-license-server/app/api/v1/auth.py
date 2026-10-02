@@ -11,7 +11,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import hash_password, verify_password, create_access_token, decode_token
+from app.core.security import hash_password, verify_password, create_access_token, decode_token, token_fingerprint, revoke_active_sessions
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
@@ -92,7 +92,7 @@ def _create_session(db: Session, user: User, request: Request, token: str) -> Us
         login_at=now,
         last_active_at=now,
         is_active=True,
-        token_hash=hash_password(token[:32]) if token else None,  # Lưu hash của token
+        token_hash=token_fingerprint(token) if token else None,
     )
     db.add(session)
     
@@ -474,7 +474,15 @@ async def change_password(
         raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không chính xác")
 
     user.password_hash = hash_password(req.new_password)
+    revoke_active_sessions(db, user.id)
     db.commit()
+
+    from app.api.v1.admin import broadcast_client_event
+    broadcast_client_event(
+        user.username,
+        action="password_reset",
+        message="Mật khẩu tài khoản vừa được cập nhật. Vui lòng đăng nhập lại bằng mật khẩu mới.",
+    )
 
     logger.info(f"Password changed successfully for user: {user.username}")
     return {"success": True, "message": "Đã đổi mật khẩu thành công!"}

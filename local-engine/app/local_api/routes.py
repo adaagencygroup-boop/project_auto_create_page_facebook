@@ -166,6 +166,10 @@ class LoginRequest(BaseModel):
     threads: int = 3
 
 
+class AccountStatusCheckRequest(BaseModel):
+    uids: List[str]
+
+
 class CreatePageItem(BaseModel):
     uid: str             # Nick sẽ dùng để tạo Page
     page_name: str
@@ -231,9 +235,19 @@ async def _check_imported_account_statuses(uids: List[str], owner_username: Opti
     semaphore = asyncio.Semaphore(2)
     checked = 0
     live = 0
+    die = 0
+    unknown = 0
     try:
+        accounts_by_uid = {
+            account.uid: account
+            for account in AccountRepo.get_all(db, owner_username=owner_username)
+        }
+
         async def check(uid: str):
             async with semaphore:
+                account = accounts_by_uid.get(uid)
+                if not account:
+                    return uid, "die"
                 try:
                     return uid, await asyncio.to_thread(check_profile_status, uid)
                 except Exception as exc:
@@ -248,9 +262,10 @@ async def _check_imported_account_statuses(uids: List[str], owner_username: Opti
                 AccountRepo.update_profile_statuses(db, batch)
             checked += len(batch)
             live += sum(status == "live" for status in batch.values())
+            die += sum(status == "die" for status in batch.values())
             broadcast("info", f"Đã kiểm tra Live/Die sau import: {checked}/{len(uids)} UID")
 
-        broadcast("success", f"Hoàn tất kiểm tra Live/Die sau import: {live} Live, {checked - live} Die")
+        broadcast("success", f"Hoàn tất kiểm tra sau import: {live} Live, {die} Die, {unknown} chưa xác định")
     except Exception as exc:
         logger.exception(f"Import status check stopped: {exc}")
         broadcast("error", f"Kiểm tra Live/Die sau import bị gián đoạn sau {checked}/{len(uids)} UID")
@@ -367,10 +382,11 @@ async def list_accounts(request: Request = None, owner_username: Optional[str] =
 
 
 @router.post("/accounts/check-status")
-async def check_account_statuses(request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
-    """Check each saved UID's public Facebook profile and persist Live/Die for current owner."""
+async def check_account_statuses(req: AccountStatusCheckRequest, request: Request = None, owner_username: Optional[str] = None, db: Session = Depends(get_db)):
+    """Check selected saved UIDs' public Facebook profiles and persist Live/Die for current owner."""
     owner = get_owner_username(request, owner_username)
-    uids = [account.uid for account in AccountRepo.get_all(db, owner_username=owner)]
+    accounts_by_uid = {account.uid: account for account in AccountRepo.get_all(db, owner_username=owner)}
+    uids = list(dict.fromkeys(uid for uid in req.uids if uid in accounts_by_uid))
     semaphore = asyncio.Semaphore(2)
 
     async def check(uid: str):
@@ -384,8 +400,9 @@ async def check_account_statuses(request: Request = None, owner_username: Option
     else:
         AccountRepo.update_profile_statuses(db, statuses)
     live_count = sum(status == "live" for status in statuses.values())
-    broadcast("info", f"Đã kiểm tra {len(statuses)} UID: {live_count} Live, {len(statuses) - live_count} Die")
-    return {"statuses": statuses, "live": live_count, "die": len(statuses) - live_count}
+    die_count = sum(status == "die" for status in statuses.values())
+    broadcast("info", f"Đã kiểm tra {len(statuses)} UID: {live_count} Live, {die_count} Die, {len(statuses) - live_count - die_count} chưa xác định")
+    return {"statuses": statuses, "live": live_count, "die": die_count}
 
 
 # ── Single Account & Auto-login Schemas ──

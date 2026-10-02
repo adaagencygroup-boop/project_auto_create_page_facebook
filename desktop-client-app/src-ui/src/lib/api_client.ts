@@ -36,9 +36,20 @@ function formatApiError(data: any): string {
   return String(detail);
 }
 
+async function fetchVpsApi(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const response = await fetch(input, init);
+  if (response.status === 401) {
+    const data = await response.clone().json().catch(() => null);
+    if (data?.detail === "SESSION_REVOKED" && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("auth_session_revoked"));
+    }
+  }
+  return response;
+}
+
 export const vpsApi = {
   register: (username: string, password: string, contactInfo: string, hwid?: string) =>
-    fetch(`${getVpsBase()}/api/v1/auth/register`, {
+    fetchVpsApi(`${getVpsBase()}/api/v1/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, password, contact_info: contactInfo, hwid }),
@@ -51,7 +62,7 @@ export const vpsApi = {
     }),
 
   verifyLicense: (username: string, password: string, hwid: string) =>
-    fetch(`${getVpsBase()}/api/v1/auth/verify-license`, {
+    fetchVpsApi(`${getVpsBase()}/api/v1/auth/verify-license`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, password, hwid }),
@@ -83,7 +94,7 @@ export const vpsApi = {
       ? `${getVpsBase()}/api/v1/auth/me?username=${encodeURIComponent(targetUser)}`
       : `${getVpsBase()}/api/v1/auth/me`;
 
-    return fetch(url, { method: "GET", headers }).then(async (r) => {
+    return fetchVpsApi(url, { method: "GET", headers }).then(async (r) => {
       const data = await r.json();
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
@@ -98,7 +109,7 @@ export const vpsApi = {
     }
     const targetUser = username || getAuthUser();
 
-    return fetch(`${getVpsBase()}/api/v1/auth/change-password`, {
+    return fetchVpsApi(`${getVpsBase()}/api/v1/auth/change-password`, {
       method: "POST",
       headers,
       body: JSON.stringify({ username: targetUser, old_password, new_password }),
@@ -110,7 +121,7 @@ export const vpsApi = {
   },
 
   getSupportInfo: (): Promise<SupportInfo> =>
-    fetch(`${getVpsBase()}/api/v1/auth/support-info`).then(async (r) => {
+    fetchVpsApi(`${getVpsBase()}/api/v1/auth/support-info`).then(async (r) => {
       if (!r.ok) return { telegram: "https://t.me/PageForge_Support", zalo: "0987654321", hotline: "0987 654 321 (24/7)" };
       return r.json();
     }).catch(() => ({
@@ -120,7 +131,7 @@ export const vpsApi = {
     })),
 
   heartbeat: (token: string, hwid: string) =>
-    fetch(`${getVpsBase()}/api/v1/auth/heartbeat`, {
+    fetchVpsApi(`${getVpsBase()}/api/v1/auth/heartbeat`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -144,7 +155,7 @@ export const vpsApi = {
     if (targetUser) params.set("username", targetUser);
     if (unreadOnly) params.set("unread_only", "true");
 
-    return fetch(`${getVpsBase()}/api/v1/auth/notifications?${params.toString()}`, {
+    return fetchVpsApi(`${getVpsBase()}/api/v1/auth/notifications?${params.toString()}`, {
       method: "GET",
       headers,
     }).then(async (r) => {
@@ -155,7 +166,7 @@ export const vpsApi = {
   },
 
   markNotificationRead: (notifId: number): Promise<{ marked: boolean }> =>
-    fetch(`${getVpsBase()}/api/v1/auth/notifications/${notifId}/read`, {
+    fetchVpsApi(`${getVpsBase()}/api/v1/auth/notifications/${notifId}/read`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
     }).then(async (r) => {
@@ -175,7 +186,7 @@ export const vpsApi = {
       ? `${getVpsBase()}/api/v1/auth/notifications/read-all?username=${encodeURIComponent(targetUser)}`
       : `${getVpsBase()}/api/v1/auth/notifications/read-all`;
 
-    return fetch(url, {
+    return fetchVpsApi(url, {
       method: "PUT",
       headers,
     }).then(async (r) => {
@@ -238,12 +249,13 @@ export const localApi = {
     }).catch(() => []);
   },
 
-  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> => {
+  checkAccountStatuses: (uids: string[]): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> => {
     const user = getAuthUser();
     const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
     return fetch(`${getLocalEngineBase()}/accounts/check-status${query}`, {
       method: "POST",
       headers: getLocalHeaders(),
+      body: JSON.stringify({ uids }),
     }).then(async (r) => {
       const data = await r.json();
       if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");

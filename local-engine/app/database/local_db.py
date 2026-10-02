@@ -212,12 +212,15 @@ class AccountRepo:
                 # SQLite lưu DateTime không kèm timezone; luôn lưu UTC và gắn
                 # offset khi serialize API để frontend đổi đúng sang giờ máy.
                 account.last_login_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                account.status = "live"
+                account.status_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
             if profile_name:
                 account.profile_name = profile_name
             db.commit()
 
     @staticmethod
     def update_profile_statuses(db: Session, statuses: dict, owner_username: Optional[str] = None):
+        statuses = {uid: status for uid, status in statuses.items() if status in ("live", "die")}
         if not statuses:
             return
         query = db.query(FbAccount).filter(FbAccount.uid.in_(statuses))
