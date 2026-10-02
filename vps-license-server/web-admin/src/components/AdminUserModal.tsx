@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
+import { isValidPhoneNumber } from "@/lib/validation";
 import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check, AlertCircle } from "lucide-react";
 import "./AdminUserModal.css";
 
@@ -112,7 +113,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     if (!username.trim()) {
       errors.username = true;
     }
-    if (!contactInfo.trim()) {
+    if (!contactInfo.trim() || !isValidPhoneNumber(contactInfo)) {
       errors.contactInfo = true;
     }
     if (!user && !password.trim()) {
@@ -125,7 +126,11 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
       if (errors.username) {
         setError("Vui lòng nhập Tên đăng nhập!");
       } else if (errors.contactInfo) {
-        setError("Vui lòng nhập Số điện thoại!");
+        if (!contactInfo.trim()) {
+          setError("Vui lòng nhập Số điện thoại!");
+        } else {
+          setError("Số điện thoại không đúng định dạng. Vui lòng nhập SĐT hợp lệ (ví dụ: 0988123456 hoặc +84988123456)");
+        }
       } else if (errors.password) {
         setError("Vui lòng nhập Mật khẩu khởi tạo!");
       } else {
@@ -277,6 +282,13 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                     className={`aum-input ${fieldErrors.contactInfo ? "aum-input-error" : ""}`}
                   />
                 </div>
+                {fieldErrors.contactInfo && (
+                  <span className="text-[11px] text-red-500 mt-1 block font-medium">
+                    {!contactInfo.trim()
+                      ? "Vui lòng nhập số điện thoại!"
+                      : "SĐT không đúng định dạng (VD: 0988123456 hoặc +84988123456)"}
+                  </span>
+                )}
               </div>
             </div>
 

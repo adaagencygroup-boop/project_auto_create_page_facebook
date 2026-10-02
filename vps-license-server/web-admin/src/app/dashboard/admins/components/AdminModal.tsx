@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { api, User } from "@/lib/api";
+import { isValidPhoneNumber } from "@/lib/validation";
 import {
   IconClose,
   IconLockField,
@@ -99,6 +100,11 @@ export function AdminModal({
 
     if (password && confirmPassword && password !== confirmPassword) {
       setErrorMsg("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+
+    if (phone.trim() && !isValidPhoneNumber(phone)) {
+      setErrorMsg("Số điện thoại không đúng định dạng. Vui lòng nhập SĐT hợp lệ (ví dụ: 0988123456 hoặc +84988123456)");
       return;
     }
 

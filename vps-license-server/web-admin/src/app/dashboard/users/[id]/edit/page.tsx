@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
+import { isValidPhoneNumber } from "@/lib/validation";
 import {
   ArrowLeft,
   RotateCw,
@@ -77,6 +78,7 @@ export default function UserEditPage() {
   const [packageOption, setPackageOption] = useState<string>("keep");
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [phoneError, setPhoneError] = useState<string>("");
 
   const loadUserData = async () => {
     if (!userId) return;
@@ -232,6 +234,17 @@ export default function UserEditPage() {
       router.replace(`/dashboard/users/${user.id}`);
       return;
     }
+
+    if (!contactInfo.trim()) {
+      setPhoneError("Vui lòng nhập số điện thoại liên hệ.");
+      return;
+    }
+
+    if (!isValidPhoneNumber(contactInfo)) {
+      setPhoneError("Số điện thoại không đúng định dạng (VD: 0988123456 hoặc +84988123456)");
+      return;
+    }
+    setPhoneError("");
 
     setActionLoading(true);
     try {
@@ -471,18 +484,30 @@ export default function UserEditPage() {
               {/* Field 2: Contact Info (Phone / Zalo) */}
               <div className="flex flex-col gap-1.5 min-w-0">
                 <label className="text-[11px] font-bold tracking-[0.55px] uppercase text-[#475569]">
-                  THÔNG TIN LIÊN HỆ (SĐT / ZALO)
+                  THÔNG TIN LIÊN HỆ (SĐT / ZALO) <span className="text-red-500">*</span>
                 </label>
                 <div className="relative flex items-center w-full">
                   <Phone className="absolute left-3 text-slate-400 w-4 h-4 pointer-events-none" />
                   <input
                     type="text"
                     value={contactInfo}
-                    onChange={(e) => setContactInfo(e.target.value)}
+                    onChange={(e) => {
+                      setContactInfo(e.target.value);
+                      if (phoneError) setPhoneError("");
+                    }}
                     placeholder="0912345678"
-                    className="w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-9 pr-3 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all placeholder:text-slate-400"
+                    className={`w-full h-[42px] bg-white border ${
+                      phoneError
+                        ? "border-red-500 focus:border-red-500 focus:ring-red-100"
+                        : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
+                    } rounded-lg pl-9 pr-3 text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 transition-all placeholder:text-slate-400`}
                   />
                 </div>
+                {phoneError && (
+                  <p className="text-[11px] text-red-500 font-medium mt-0.5">
+                    {phoneError}
+                  </p>
+                )}
               </div>
 
               {/* Field 3: Package Select */}
