@@ -198,6 +198,19 @@ const ALL_COLS: TableCol[] = [
   { label: "THAO TÁC", align: "right" },
 ];
 
+function getPageNumbers(current: number, total: number): (number | string)[] {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 3) {
+    return [1, 2, 3, "...", total];
+  }
+  if (current >= total - 2) {
+    return [1, "...", total - 2, total - 1, total];
+  }
+  return [1, "...", current, "...", total];
+}
+
 export default function UserTable({
   users,
   selectedIds,
@@ -614,6 +627,11 @@ export default function UserTable({
               {pagination.rangeStart} - {pagination.rangeEnd}
             </span>{" "}
             của <span className="ut-footer-strong">{pagination.total}</span> người dùng
+            {pagination.totalPages > 0 && (
+              <span className="ut-footer-page-info">
+                {" "}(Trang <span className="ut-footer-strong">{pagination.page} / {pagination.totalPages}</span>)
+              </span>
+            )}
           </p>
 
           <div className="ut-footer-controls">
@@ -641,17 +659,34 @@ export default function UserTable({
                 disabled={pagination.page <= 1}
                 onClick={() => pagination.onPageChange(pagination.page - 1)}
                 className="ut-pager-btn"
+                title="Trang trước"
               >
                 <img src="/icons/users-chevron-left.svg" alt="" width={5} height={9} />
               </button>
-              <button type="button" className="ut-pager-btn ut-pager-btn--current">
-                {pagination.page}
-              </button>
+              {getPageNumbers(pagination.page, pagination.totalPages).map((p, idx) =>
+                typeof p === "number" ? (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => pagination.onPageChange(p)}
+                    className={`ut-pager-btn ${
+                      p === pagination.page ? "ut-pager-btn--current" : ""
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ) : (
+                  <span key={`ellipsis-${idx}`} className="ut-pager-ellipsis">
+                    ...
+                  </span>
+                )
+              )}
               <button
                 type="button"
                 disabled={pagination.page >= pagination.totalPages}
                 onClick={() => pagination.onPageChange(pagination.page + 1)}
                 className="ut-pager-btn"
+                title="Trang sau"
               >
                 <img src="/icons/users-chevron-right.svg" alt="" width={5} height={9} />
               </button>
