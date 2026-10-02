@@ -3,8 +3,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Account } from "@/lib/api_client";
+import { useToast } from "@/components/common/Alert";
 import {
-  Braces, Check, ChevronDown, CircleCheck, Eye, Info, ListFilter,
+  Braces, Check, ChevronDown, CircleCheck, Eye, EyeOff, Info, ListFilter,
   ShieldCheck, Sparkles, Trash2, Upload, UserRoundPlus, X,
 } from "lucide-react";
 
@@ -44,7 +45,7 @@ const DELIMITERS = [
   { value: "\t", label: "Tab" },
 ];
 
-const PREVIEW_COLUMNS: Array<keyof Account> = ["uid", "password", "two_fa", "cookie", "token", "email"];
+
 
 // chuan hoa user va email
 function normalizeImportedValue(value: string) {
@@ -96,6 +97,7 @@ function truncateValue(value: unknown, visible = 16) {
 }
 
 export default function DynamicImportModal({ isOpen, onClose, onImport, existingAccounts = [] }: Props) {
+  const toast = useToast();
   const [mounted, setMounted] = useState(false);
   const [rawText, setRawText] = useState("");
   const [delimiter, setDelimiter] = useState("|");
@@ -165,11 +167,39 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   const activeMappings = columnMap.slice(0, visibleColumnCount).filter((field) => field !== "ignore");
   const mappedFieldCount = new Set(activeMappings).size;
   const hasUidMapping = activeMappings.includes("uid");
+  const hasPasswordMapping = activeMappings.includes("password");
   const hasDuplicateMappings = activeMappings.some((field, index) => activeMappings.indexOf(field) !== index);
-  const canImport = accountsToImport.length > 0 && hasUidMapping && !hasDuplicateMappings && !isImporting;
+  const canImport = accountsToImport.length > 0 && hasUidMapping && hasPasswordMapping && !hasDuplicateMappings && !isImporting;
+
+  const previewColumns = useMemo(() => {
+    const list: Array<{ index: number; field: AccountField; shortLabel: string }> = [];
+    columnMap.slice(0, visibleColumnCount).forEach((field, index) => {
+      if (field && field !== "ignore") {
+        const option = FIELD_OPTIONS.find((opt) => opt.value === field);
+        list.push({
+          index,
+          field,
+          shortLabel: option?.shortLabel || field.toUpperCase(),
+        });
+      }
+    });
+    if (!list.length) {
+      DEFAULT_MAPPING.forEach((field, index) => {
+        const option = FIELD_OPTIONS.find((opt) => opt.value === field);
+        list.push({
+          index,
+          field,
+          shortLabel: option?.shortLabel || field.toUpperCase(),
+        });
+      });
+    }
+    return list;
+  }, [columnMap, visibleColumnCount]);
 
   useEffect(() => {
-    if (isOpen) setShowPreview(false);
+    if (isOpen) {
+      setShowPreview(false);
+    }
   }, [isOpen]);
 
   useEffect(() => {
@@ -188,11 +218,105 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
 
   if (!isOpen || !mounted) return null;
 
+  const resetForm = () => {
+    setRawText("");
+    setColumnMap(DEFAULT_MAPPING);
+    setMappingManuallyEdited(false);
+    setShowPreview(false);
+  };
+
   const handleImport = async () => {
-    if (!canImport) return;
+    // 1. Kiểm tra dữ liệu rỗng
+    if (!rawText.trim() || !lines.length) {
+      toast.error("Vui lòng dán dữ liệu tài khoản vào khung nhập!", "LỖI NHẬP TÀI KHOẢN");
+      return;
+    }
+
+    // 2. Chặn import và hiển thị thông báo lỗi khi thiếu các trường bắt buộc (UID hoặc Mật khẩu) trong Field Mapping
+    if (!hasUidMapping && !hasPasswordMapping) {
+      toast.error(
+        "Thiếu trường bắt buộc: Cần cấu hình cả cột UID và Mật khẩu trong Field Mapping để thực hiện import!",
+        "THIẾU TRƯỜNG BẮT BUỘC"
+      );
+      return;
+    }
+    if (!hasUidMapping) {
+      toast.error(
+        "Thiếu trường bắt buộc: Cần cấu hình cột UID (Facebook ID) trong Field Mapping!",
+        "THIẾU CỘT UID"
+      );
+      return;
+    }
+    if (!hasPasswordMapping) {
+      toast.error(
+        "Thiếu trường bắt buộc: Cần cấu hình cột Mật khẩu (Pass) trong Field Mapping!",
+        "THIẾU CỘT MẬT KHẨU"
+      );
+      return;
+    }
+
+    if (hasDuplicateMappings) {
+      toast.error(
+        "Cấu hình mapping không hợp lệ: Mỗi trường chỉ được gán cho một cột duy nhất.",
+        "LỖI FIELD MAPPING"
+      );
+      return;
+    }
+
+    // 3. Validate từng dòng dữ liệu (UID và Mật khẩu bắt buộc và đúng quy cách)
+    const uidRegex = /^[1-9][0-9]{3,15}$/;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const values = line.split(delimiter).map(normalizeImportedValue);
+      const rowNumber = i + 1;
+      const acc: Partial<Record<AccountField, string>> = {};
+      values.forEach((value, index) => {
+        const field = columnMap[index];
+        if (field && field !== "ignore") acc[field] = value;
+      });
+
+      const rowUid = (acc.uid || "").trim();
+      const rowPassword = (acc.password || "").trim();
+
+      // Kiểm tra UID bắt buộc và đúng chuẩn
+      if (!rowUid) {
+        toast.error(`Dòng ${rowNumber}: Thiếu UID tài khoản! Yêu cầu nhập đầy đủ trường bắt buộc.`, "THIẾU DỮ LIỆU");
+        return;
+      }
+      if (!uidRegex.test(rowUid)) {
+        toast.error(
+          `Dòng ${rowNumber}: UID "${rowUid}" không hợp lệ. UID chỉ được chứa 4-16 chữ số (0-9), không bắt đầu bằng số 0, không chứa chữ cái, ký tự đặc biệt hay khoảng trắng.`,
+          "UID KHÔNG HỢP LỆ"
+        );
+        return;
+      }
+
+      // Kiểm tra Mật khẩu bắt buộc và đúng chuẩn độ dài 6-250 ký tự
+      if (!rowPassword) {
+        toast.error(`Dòng ${rowNumber}: Thiếu Mật khẩu tài khoản! Yêu cầu nhập đầy đủ trường bắt buộc.`, "THIẾU DỮ LIỆU");
+        return;
+      }
+      if (rowPassword.length < 6 || rowPassword.length > 250) {
+        toast.error(
+          `Dòng ${rowNumber}: Mật khẩu không hợp lệ. Yêu cầu độ dài tối thiểu từ 6 đến 250 ký tự (hiện tại ${rowPassword.length} ký tự).`,
+          "MẬT KHẨU KHÔNG HỢP LỆ"
+        );
+        return;
+      }
+    }
+
+    if (accountsToImport.length === 0) {
+      toast.warning("Tất cả tài khoản trong danh sách đã tồn tại trong hệ thống (đã bị bỏ qua do trùng lặp).", "THÔNG BÁO");
+      return;
+    }
+
     setIsImporting(true);
     try {
-      if (await onImport(accountsToImport, checkAfterImport)) onClose();
+      const success = await onImport(accountsToImport, checkAfterImport);
+      if (success) {
+        resetForm();
+        onClose();
+      }
     } finally {
       setIsImporting(false);
     }
@@ -256,20 +380,57 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                 <div aria-hidden="true" className="overflow-hidden border-r border-[#273143] bg-[#0C1421] py-4 text-right font-mono text-[12px] leading-[26px] text-[#626D80]">
                   {Array.from({ length: Math.max(14, rawText.split(/\r?\n/).length) }, (_, index) => <div key={index} className="pr-3">{String(index + 1).padStart(2, "0")}</div>)}
                 </div>
-                <textarea value={rawText} onChange={(event) => setRawText(event.target.value)} spellCheck={false} aria-label="Danh sách tài khoản" placeholder={"100084920491823|AdminPass#992|JBSWY3DPEHPK3PXP|c_user=...|EAAAAUaZA...|user@gmail.com|MailPass@2024|recovery@mail.com|hot_tok_99182a|CID_4819204|103.142.12.88:8080:user:pass"} className="min-h-[300px] w-full resize-none overflow-auto bg-transparent p-4 font-mono text-[12px] leading-[26px] text-[#16C8A2] outline-none placeholder:text-[#536477]" />
+                <textarea
+                  value={rawText}
+                  onChange={(event) => {
+                    setRawText(event.target.value);
+                  }}
+                  spellCheck={false}
+                  aria-label="Danh sách tài khoản"
+                  placeholder={"100084920491823|AdminPass#992|JBSWY3DPEHPK3PXP|c_user=...|EAAAAUaZA...|user@gmail.com|MailPass@2024|recovery@mail.com|hot_tok_99182a|CID_4819204|103.142.12.88:8080:user:pass"}
+                  className="min-h-[300px] w-full resize-none overflow-auto bg-transparent p-4 font-mono text-[12px] leading-[26px] text-[#16C8A2] outline-none placeholder:text-[#536477]"
+                />
               </div>
 
               <div className="mt-4 flex flex-col gap-3 border-t border-[#263143] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                <label className="flex min-w-0 items-center gap-3 text-[13px] text-[#A9B2C2] font-inter">
+                <label className="flex min-w-0 flex-1 items-center gap-2.5 text-[13px] text-[#A9B2C2] font-inter">
                   <span className="shrink-0">Ký tự phân cách:</span>
-                  <span className="relative min-w-0">
-                    <select value={delimiter} onChange={(event) => { setDelimiter(event.target.value); setMappingManuallyEdited(false); }} className="h-9 max-w-full appearance-none rounded-lg border border-[#2B374A] bg-[#151E2C] py-0 pl-3 pr-9 text-[13px] text-[#CDD4E1] outline-none focus:border-[#3F84DB]">{DELIMITERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                  <span className="relative min-w-0 max-w-[210px] flex-1">
+                    <select
+                      value={delimiter}
+                      onChange={(event) => {
+                        setDelimiter(event.target.value);
+                        setMappingManuallyEdited(false);
+                      }}
+                      className="h-9 w-full appearance-none truncate rounded-lg border border-[#2B374A] bg-[#151E2C] py-0 pl-3 pr-9 text-[13px] text-[#CDD4E1] outline-none focus:border-[#3F84DB]"
+                    >
+                      {DELIMITERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8592A6]" />
                   </span>
                 </label>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => { setRawText(""); setColumnMap(DEFAULT_MAPPING); setMappingManuallyEdited(false); setShowPreview(false); }} disabled={!rawText} className="flex h-9 items-center gap-2 rounded-lg border border-[#2B374A] bg-[#1A202B] hover:bg-[#242A36] px-3.5 text-[13px] font-medium text-[#AEB7C8] hover:text-white transition-colors cursor-pointer disabled:opacity-40"><Trash2 className="h-4 w-4" />Xóa trắng</button>
-                  <button type="button" onClick={() => setShowPreview(true)} className="flex h-9 items-center gap-2 rounded-lg border border-[#176994] bg-[#11304A] px-3.5 text-[13px] font-medium text-[#27B8F4] transition hover:bg-[#173C59] cursor-pointer"><Eye className="h-4 w-4" />Xem trước</button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    disabled={!rawText}
+                    className="flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-[#2B374A] bg-[#1A202B] hover:bg-[#242A36] px-3.5 text-[13px] font-medium text-[#AEB7C8] hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                  >
+                    <Trash2 className="h-4 w-4 shrink-0" />
+                    <span>Xóa trắng</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview((prev) => !prev)}
+                    className={`flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border px-3.5 text-[13px] font-medium transition cursor-pointer ${
+                      showPreview
+                        ? "border-[#2B374A] bg-[#1A202B] text-[#CBD3E3] hover:bg-[#242A36]"
+                        : "border-[#176994] bg-[#11304A] text-[#27B8F4] hover:bg-[#173C59]"
+                    }`}
+                  >
+                    {showPreview ? <EyeOff className="h-4 w-4 shrink-0" /> : <Eye className="h-4 w-4 shrink-0" />}
+                    <span>{showPreview ? "Ẩn xem trước" : "Xem trước"}</span>
+                  </button>
                 </div>
               </div>
             </section>
@@ -280,7 +441,18 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                 <h3 className="flex items-center gap-2.5 text-[14px] font-bold text-white tracking-wide font-vietnam">
                   <ListFilter className="h-4 w-4 text-[#28B9F5]" />Field Mapping
                 </h3>
-                <button type="button" onClick={() => { setColumnMap(suggestedColumnMap); setMappingManuallyEdited(false); }} disabled={!lines.length} className="flex h-7 items-center gap-1.5 rounded-lg border border-[#28537B] bg-[#142A40] px-2.5 text-[11px] font-medium text-[#59BDF1] transition hover:bg-[#193650] cursor-pointer disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" />Tự nhận dạng</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setColumnMap(suggestedColumnMap);
+                    setMappingManuallyEdited(false);
+                  }}
+                  disabled={!lines.length}
+                  className="flex h-7 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[#28537B] bg-[#142A40] px-2.5 text-[11px] font-medium text-[#59BDF1] transition hover:bg-[#193650] cursor-pointer disabled:opacity-40"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>Tự nhận dạng</span>
+                </button>
               </div>
               <div className="max-h-[405px] space-y-2 overflow-y-auto pr-2">
                 {/* mapping thu cong */}
@@ -289,13 +461,18 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#2868B2] bg-[#17355D] text-[11px] font-semibold text-[#65A7FF]">{index + 1}</span>
                     <span className="min-w-[64px] flex-1 text-[13px] text-[#C9D0DE] font-inter">Cột {index + 1}</span>
                     <span className="relative w-[58%] min-w-0">
-                      <select value={columnMap[index] || "ignore"} onChange={(event) => {
-                        const next = [...columnMap];
-                        next[index] = event.target.value as AccountField; //gan truong moi cho cot 
-                        setColumnMap(next);//cap nhat mapping 
-                        setMappingManuallyEdited(true); //danh dau da chon cot thu cong, ngan chan tu dong nhan dang ghi de
-                      }}
-                        className="h-8 w-full appearance-none truncate rounded-lg border border-[#2B374A] bg-[#0E1623] py-0 pl-3 pr-8 text-[12px] font-inter text-[#BEC7D7] outline-none focus:border-[#3F84DB]">{FIELD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                      <select
+                        value={columnMap[index] || "ignore"}
+                        onChange={(event) => {
+                          const next = [...columnMap];
+                          next[index] = event.target.value as AccountField; //gan truong moi cho cot 
+                          setColumnMap(next);//cap nhat mapping 
+                          setMappingManuallyEdited(true); //danh dau da chon cot thu cong, ngan chan tu dong nhan dang ghi de
+                        }}
+                        className="h-8 w-full appearance-none truncate rounded-lg border border-[#2B374A] bg-[#0E1623] py-0 pl-3 pr-8 text-[12px] font-inter text-[#BEC7D7] outline-none focus:border-[#3F84DB]"
+                      >
+                        {FIELD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
                       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8592A6]" />
                     </span>
                   </div>
@@ -308,54 +485,96 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
           <section className="mt-5">
               <div className={`${showPreview ? "mb-3" : ""} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}>
                 <h3 className="flex items-center gap-2.5 text-[14px] font-bold text-white tracking-wide font-vietnam">
-                  <Eye className="h-4 w-4 text-[#43C3F3]" />Xem trước cấu trúc (2 dòng đầu tiên)
+                  <Eye className="h-4 w-4 text-[#43C3F3]" />Xem trước cấu trúc (3 dòng đầu tiên)
                 </h3>
                 <div className="flex items-center gap-3 text-[12px] font-inter">
                   <span className="rounded-lg border border-[#455064] bg-[#1B2331] px-3 py-1.5 font-semibold text-[#D4DAE7]">Nhận dạng: {parsedAccounts.length.toLocaleString("vi-VN")} tài khoản</span>
                   <span className={skippedExistingCount > 0 ? "text-[#F6BE6C]" : "text-[#778398]"}>{skippedExistingCount} UID đã có sẽ bỏ qua</span>
-                  <span className={`flex items-center gap-2 ${hasUidMapping && !hasDuplicateMappings ? "text-[#3AD9A0]" : "text-[#F6A89F]"}`}><span className={`h-2 w-2 rounded-full ${hasUidMapping && !hasDuplicateMappings ? "bg-[#45E2A9] shadow-[0_0_8px_#45E2A9]" : "bg-[#F08B83]"}`} />{hasDuplicateMappings ? "Trùng trường mapping" : `Đã khớp hợp lệ ${mappedFieldCount}/${DEFAULT_MAPPING.length} trường`}</span>
+                  <span
+                    className={`flex items-center gap-2 ${
+                      !lines.length
+                        ? "text-[#8E9BB0]"
+                        : hasUidMapping && hasPasswordMapping && !hasDuplicateMappings
+                        ? "text-[#3AD9A0]"
+                        : "text-[#F6A89F]"
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        !lines.length
+                          ? "bg-[#5B667A]"
+                          : hasUidMapping && hasPasswordMapping && !hasDuplicateMappings
+                          ? "bg-[#45E2A9] shadow-[0_0_8px_#45E2A9]"
+                          : "bg-[#F08B83]"
+                      }`}
+                    />
+                    {!lines.length
+                      ? `Đã khớp hợp lệ 0/${DEFAULT_MAPPING.length} trường (chờ nhập dữ liệu)`
+                      : hasDuplicateMappings
+                      ? "Trùng trường mapping"
+                      : !hasUidMapping && !hasPasswordMapping
+                      ? "Thiếu cột UID và Mật khẩu"
+                      : !hasUidMapping
+                      ? "Thiếu cột UID"
+                      : !hasPasswordMapping
+                      ? "Thiếu cột Mật khẩu"
+                      : `Đã khớp hợp lệ ${mappedFieldCount}/${DEFAULT_MAPPING.length} trường`}
+                  </span>
                 </div>
               </div>
               {showPreview && (
               <div className="overflow-x-auto rounded-xl border border-white/5 bg-[#080E19]/80 shadow-inner">
-                <table className="w-full min-w-[980px] table-fixed text-left border-collapse">
+                <table className="w-full min-w-[1360px] text-left border-collapse">
                   <thead className="h-[40px] border-b border-white/5 bg-[#1A202B]/90 font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                     <tr>
-                      <th className="w-14 px-[16px] py-[10px] text-center">#</th>
-                      {PREVIEW_COLUMNS.map((field) => (
-                        <th key={field} className="px-[14px] py-[10px]">
-                          {FIELD_OPTIONS.find((option) => option.value === field)?.shortLabel}
+                      <th className="w-14 px-[16px] py-[10px] text-center shrink-0">#</th>
+                      {previewColumns.map((col) => (
+                        <th key={`${col.field}-${col.index}`} className="px-[14px] py-[10px] whitespace-nowrap">
+                          {col.shortLabel}
                         </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5 font-inter text-[12px] text-[#C1C6D6]">
-                    {parsedAccounts.slice(0, 2).map((account, index) => (
+                    {parsedAccounts.slice(0, 3).map((account, index) => (
                       <tr key={`${account.uid}-${index}`} className="h-[44px] hover:bg-white/[0.02] transition-colors">
                         <td className="px-[16px] py-[8px] text-center text-[#8B90A0] font-mono text-[12px] font-medium">
                           {index + 1}
                         </td>
-                        {PREVIEW_COLUMNS.map((field) => (
-                          <td
-                            key={field}
-                            className={`truncate px-[14px] py-[8px] font-mono font-medium text-[12px] ${
-                              field === "uid"
-                                ? "font-semibold text-[#7BD0FF]"
-                                : field === "two_fa" || field === "token"
-                                ? "text-[#ADC6FF]"
-                                : "text-[#C1C6D6]"
-                            }`}
-                          >
-                            {field === "password" && account[field]
-                              ? "••••••••••••"
-                              : truncateValue(account[field], field === "email" ? 28 : 14)}
-                          </td>
-                        ))}
+                        {previewColumns.map((col) => {
+                          const val = (account as unknown as Record<string, unknown>)[col.field];
+                          const rawStr = String(val ?? "");
+                          const isUid = col.field === "uid";
+                          const isPassword = col.field === "password" || col.field === "pass_mail";
+                          const isHighlight = col.field === "two_fa" || col.field === "token";
+                          const isProxy = col.field === "proxy";
+
+                          let colorClass = "text-[#C1C6D6]";
+                          if (isUid) colorClass = "font-semibold text-[#7BD0FF]";
+                          else if (isPassword) colorClass = "text-[#F6BE6C]";
+                          else if (isHighlight) colorClass = "text-[#ADC6FF]";
+                          else if (isProxy) colorClass = "text-[#4EDEA3]";
+
+                          const maxLen =
+                            col.field === "email" || col.field === "mail_recovery" || col.field === "proxy" || col.field === "cookie"
+                              ? 24
+                              : 16;
+
+                          return (
+                            <td
+                              key={`${col.field}-${col.index}`}
+                              title={rawStr}
+                              className={`truncate px-[14px] py-[8px] font-mono font-medium text-[12px] whitespace-nowrap max-w-[200px] ${colorClass}`}
+                            >
+                              {truncateValue(rawStr, maxLen)}
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                     {!parsedAccounts.length && (
                       <tr>
-                        <td colSpan={7} className="py-10 text-center font-inter text-[13px] text-[#8B90A0]">
+                        <td colSpan={previewColumns.length + 1} className="py-10 text-center font-inter text-[13px] text-[#8B90A0]">
                           Dán dữ liệu tài khoản để xem trước cấu trúc
                         </td>
                       </tr>
@@ -377,7 +596,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
           <p className="flex items-center gap-2 text-[13px] text-[#AAB4C5] font-inter"><Info className="h-4 w-4 text-[#8EB7FF]" />Dung lượng hỗ trợ tối đa 10,000 tài khoản mỗi lượt nhập</p>
           <div className="flex items-center justify-end gap-3">
             <button type="button" onClick={onClose} disabled={isImporting} className="h-[38px] px-5 rounded-[12px] bg-[#1A202B] hover:bg-[#242A36] border border-white/5 text-[#C1C6D6] hover:text-white text-[13px] font-semibold tracking-[0.13px] font-inter transition cursor-pointer disabled:opacity-50">Hủy</button>
-            <button type="button" onClick={handleImport} disabled={!canImport} className="flex h-[38px] min-w-[150px] items-center justify-center gap-[8px] rounded-[12px] bg-[#4B8EFF] hover:bg-[#3D7BE6] px-5 text-[13px] font-semibold text-white tracking-[0.13px] font-inter shadow-lg shadow-[#4B8EFF]/25 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 active:scale-95">{isImporting ? <><CircleCheck className="h-4 w-4 animate-pulse" />Đang import...</> : <><Upload className="h-4 w-4" />Import {accountsToImport.length > 0 ? `${accountsToImport.length} tài khoản` : "ngay"}</>}</button>
+            <button type="button" onClick={handleImport} disabled={isImporting || !rawText.trim()} className="flex h-[38px] min-w-[150px] items-center justify-center gap-[8px] rounded-[12px] bg-[#4B8EFF] hover:bg-[#3D7BE6] px-5 text-[13px] font-semibold text-white tracking-[0.13px] font-inter shadow-lg shadow-[#4B8EFF]/25 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 active:scale-95">{isImporting ? <><CircleCheck className="h-4 w-4 animate-pulse" />Đang import...</> : <><Upload className="h-4 w-4" />Import {accountsToImport.length > 0 ? `${accountsToImport.length} tài khoản` : "ngay"}</>}</button>
           </div>
         </footer>
       </div>
