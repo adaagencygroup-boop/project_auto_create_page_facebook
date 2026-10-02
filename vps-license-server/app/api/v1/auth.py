@@ -70,6 +70,14 @@ def _detect_device_info(user_agent: str) -> tuple[str, str, str]:
 
 def _create_session(db: Session, user: User, request: Request, token: str) -> UserSession:
     """Tạo session record mới khi đăng nhập thành công."""
+    now = datetime.utcnow()
+    # Tự động hủy kích hoạt và chốt logout_at cho các phiên hoạt động cũ của user
+    db.query(UserSession).filter(
+        UserSession.user_id == user.id,
+        UserSession.is_active == True,
+        UserSession.logout_at == None
+    ).update({"is_active": False, "logout_at": now, "last_active_at": now}, synchronize_session=False)
+
     user_agent = request.headers.get("user-agent", "") if request else ""
     device_type, browser, os = _detect_device_info(user_agent)
     ip_address = request.client.host if request and request.client else None
@@ -81,15 +89,15 @@ def _create_session(db: Session, user: User, request: Request, token: str) -> Us
         browser=browser,
         os=os,
         user_agent=user_agent,
-        login_at=datetime.utcnow(),
-        last_active_at=datetime.utcnow(),
+        login_at=now,
+        last_active_at=now,
         is_active=True,
         token_hash=hash_password(token[:32]) if token else None,  # Lưu hash của token
     )
     db.add(session)
     
     # Cập nhật last_login fields trên User
-    user.last_login_at = datetime.utcnow()
+    user.last_login_at = now
     user.last_login_ip = ip_address
     
     db.commit()
@@ -632,12 +640,12 @@ async def get_my_sessions(
 
 @router.post("/logout")
 async def logout_session(
-    session_id: int,
+    session_id: Optional[int] = None,
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db)
 ):
     """
-    Đăng xuất một phiên cụ thể (hoặc revoke token).
+    Đăng xuất một phiên cụ thể (hoặc tất cả phiên đang hoạt động của user).
     """
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Unauthorized")
@@ -656,20 +664,33 @@ async def logout_session(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    # Mark session as inactive
-    session = db.query(UserSession).filter(
-        UserSession.id == session_id,
-        UserSession.user_id == user.id
-    ).first()
+    now = datetime.utcnow()
+    if session_id:
+        session = db.query(UserSession).filter(
+            UserSession.id == session_id,
+            UserSession.user_id == user.id
+        ).first()
+        if session:
+            session.is_active = False
+            session.logout_at = now
+            session.last_active_at = now
+            db.commit()
+            logger.info(f"Session {session_id} logged out for user {username}")
+            return {"success": True, "message": "Đăng xuất thành công"}
     
-    if session:
-        session.is_active = False
-        session.logout_at = datetime.utcnow()
-        db.commit()
-        logger.info(f"Session {session_id} logged out for user {username}")
-        return {"success": True, "message": "Đăng xuất thành công"}
+    # Deactivate all active sessions for this user
+    active_sessions = db.query(UserSession).filter(
+        UserSession.user_id == user.id,
+        UserSession.is_active == True
+    ).all()
+    for s in active_sessions:
+        s.is_active = False
+        s.logout_at = now
+        s.last_active_at = now
     
-    raise HTTPException(status_code=404, detail="Session not found")
+    db.commit()
+    logger.info(f"All active sessions logged out for user {username}")
+    return {"success": True, "message": "Đăng xuất thành công"}
 
 
 @router.get("/support-info", response_model=SupportInfoResponse)
