@@ -480,7 +480,7 @@ function UsersPageContent() {
             <img src="/icons/users-stat-shield.svg" alt="" width={20} height={20} />
           </div>
           <div className="users-metric-body">
-            <span className="users-metric-label">ĐANG HOẠT ĐỘNG</span>
+            <span className="users-metric-label">ĐÃ DUYỆT</span>
             <span className="users-metric-value users-metric-value--active">
               {active.toLocaleString("en-US")}
             </span>

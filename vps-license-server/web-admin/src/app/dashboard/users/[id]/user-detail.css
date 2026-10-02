@@ -721,11 +721,137 @@
   background: #3B82F6;
 }
 
+.ud-log-pill--red {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #DC2626;
+}
+
+.ud-log-pill--red .ud-log-dot {
+  background: #EF4444;
+}
+
 .ud-log-dot {
   width: 5px;
   height: 6px;
   border-radius: 9999px;
   flex-shrink: 0;
+}
+
+/* ─── ACTIVITY LOGS PAGINATION ────────────────── */
+.ud-logs-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #ffffff;
+  border-top: 1px solid #f1f5f9;
+}
+
+@media (min-width: 640px) {
+  .ud-logs-footer {
+    flex-direction: row;
+  }
+}
+
+.ud-logs-footer-text {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ud-logs-footer-strong {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.ud-logs-footer-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ud-logs-page-size {
+  position: relative;
+}
+
+.ud-logs-page-size select {
+  appearance: none;
+  height: 28px;
+  padding: 0 24px 0 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  outline: none;
+}
+
+.ud-logs-page-size-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  width: 8px;
+  height: 5px;
+}
+
+.ud-logs-pager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ud-logs-pager-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: #334155;
+  transition: all 0.15s ease;
+}
+
+.ud-logs-pager-btn:hover:not(:disabled):not(.ud-logs-pager-btn--current) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.ud-logs-pager-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ud-logs-pager-btn--current {
+  background: #2563eb;
+  border-color: transparent;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(59, 130, 246, 0.3);
+}
+
+.ud-logs-pager-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 28px;
+  font-size: 12px;
+  color: #94a3b8;
+  user-select: none;
 }
 
 /* ─── ACTIONS CARD ───────────────────────────── */

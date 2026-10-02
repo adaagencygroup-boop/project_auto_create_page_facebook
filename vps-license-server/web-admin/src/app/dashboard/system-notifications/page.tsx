@@ -528,6 +528,11 @@ export default function SystemNotificationsPage() {
               {rangeStart}-{rangeEnd}
             </span>{" "}
             của <span className="font-semibold text-[#0F172A]">{totalItems}</span> thông báo
+            {totalPages > 0 && (
+              <span>
+                {" "}(Trang <span className="font-semibold text-[#0F172A]">{currentPage} / {totalPages}</span>)
+              </span>
+            )}
           </p>
 
           <div className="flex items-center gap-3">
@@ -543,24 +548,34 @@ export default function SystemNotificationsPage() {
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
-              {Array.from({ length: totalPages }).map((_, idx) => {
-                const pageNum = idx + 1;
-                const isActive = pageNum === currentPage;
-                return (
-                  <button
-                    key={pageNum}
-                    type="button"
-                    onClick={() => setCurrentPage(pageNum)}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold transition-all cursor-pointer ${
-                      isActive
-                        ? "bg-[#2563EB] text-white shadow-sm"
-                        : "border border-[#E2E8F0] text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
+              {(() => {
+                const getPageNumbers = (current: number, total: number): (number | string)[] => {
+                  if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+                  if (current <= 3) return [1, 2, 3, "...", total];
+                  if (current >= total - 2) return [1, "...", total - 2, total - 1, total];
+                  return [1, "...", current, "...", total];
+                };
+                return getPageNumbers(currentPage, totalPages).map((p, idx) =>
+                  typeof p === "number" ? (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setCurrentPage(p)}
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold transition-all cursor-pointer ${
+                        p === currentPage
+                          ? "bg-[#2563EB] text-white shadow-sm"
+                          : "border border-[#E2E8F0] text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ) : (
+                    <span key={`ellipsis-${idx}`} className="w-6 text-center text-xs text-slate-400 select-none">
+                      ...
+                    </span>
+                  )
                 );
-              })}
+              })()}
 
               <button
                 type="button"

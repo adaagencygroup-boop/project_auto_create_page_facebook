@@ -359,11 +359,12 @@ async def edit_user_by_admin(
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
     
+    old_status = user.status
     changes = []
     if payload.contact_info is not None and payload.contact_info != user.contact_info:
         changes.append("liên hệ")
-    if payload.status is not None and payload.status != user.status:
-        changes.append(f"trạng thái ({user.status} -> {payload.status})")
+    if payload.status is not None and payload.status != old_status:
+        changes.append(f"trạng thái ({old_status} -> {payload.status})")
     if payload.role is not None and payload.role != user.role:
         changes.append(f"vai trò ({user.role} -> {payload.role})")
     if payload.password:
