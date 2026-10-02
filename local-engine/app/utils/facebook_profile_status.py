@@ -90,7 +90,8 @@ def profile_exists(uid: str, response: httpx.Response) -> bool:
     heading = " ".join(metadata.headings).strip().lower()
     profile_sections = ("bạn bè", "ảnh", "giới thiệu", "friends", "photos", "about")
     return bool(
-        heading
+        _points_to_uid(str(response.url), uid)
+        and heading
         and heading not in {"facebook", "đăng nhập", "log in", "log into facebook"}
         and sum(section in visible for section in profile_sections) >= 2
     )
@@ -109,32 +110,42 @@ def _find_chrome() -> str | None:
     return str(next((path for path in candidates if path.is_file()), "")) or None
 
 
+def _check_in_browser(uid: str, chrome: str, profile_dir: str) -> str:
+    url = f"https://www.facebook.com/profile.php?id={uid}"
+    try:
+        result = subprocess.run(
+            [chrome, "--headless=new", "--no-sandbox", "--disable-gpu",
+             "--disable-gpu-sandbox", "--disable-gpu-compositing",
+             "--disable-software-rasterizer", "--disable-features=VizDisplayCompositor,UseSkiaRenderer",
+             "--no-first-run",
+             "--no-default-browser-check", "--disable-extensions", "--lang=vi-VN",
+             f"--user-data-dir={profile_dir}", "--dump-dom", url],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        if result.returncode != 0 or not result.stdout:
+            return "die"
+        response = httpx.Response(200, text=result.stdout, request=httpx.Request("GET", url))
+        return "live" if profile_exists(uid, response) else "die"
+    except Exception:
+        return "die"
+
+
 def check_profile_status(uid: str) -> str:
-    """Inspect the public page after Chrome renders it, like opening the UID URL."""
+    """Open the public profile URL and classify it from the returned Facebook page."""
     if not uid.isascii() or not uid.isdigit():
         return "die"
     chrome = _find_chrome()
     if not chrome:
         return "die"
-    url = f"https://www.facebook.com/{uid}"
     try:
         profiles_dir = Path(__file__).resolve().parents[2] / "browser_profiles"
         profiles_dir.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="fb-status-", dir=profiles_dir, ignore_cleanup_errors=True) as profile_dir:
-            result = subprocess.run(
-                [chrome, "--headless=new", "--disable-gpu", "--no-first-run",
-                 "--no-default-browser-check", "--no-proxy-server", "--disable-extensions",
-                 "--lang=vi-VN", f"--user-data-dir={profile_dir}", "--dump-dom", url],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-                check=False,
-            )
-        if result.returncode != 0 or not result.stdout:
-            return "die"
-        response = httpx.Response(200, text=result.stdout, request=httpx.Request("GET", url))
-        return "live" if profile_exists(uid, response) else "die"
-    except (OSError, subprocess.TimeoutExpired):
+            return _check_in_browser(uid, chrome, profile_dir)
+    except Exception:
         return "die"

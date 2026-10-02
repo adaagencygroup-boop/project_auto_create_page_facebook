@@ -249,12 +249,13 @@ export const localApi = {
     }).catch(() => []);
   },
 
-  checkAccountStatuses: (): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> => {
+  checkAccountStatuses: (uids: string[]): Promise<{ statuses: Record<string, "live" | "die">; live: number; die: number }> => {
     const user = getAuthUser();
     const query = user ? `?owner_username=${encodeURIComponent(user)}` : "";
     return fetch(`${getLocalEngineBase()}/accounts/check-status${query}`, {
       method: "POST",
       headers: getLocalHeaders(),
+      body: JSON.stringify({ uids }),
     }).then(async (r) => {
       const data = await r.json();
       if (r.status === 405) throw new Error("Local Engine đang chạy phiên cũ. Hãy khởi động lại Local Engine rồi thử lại.");

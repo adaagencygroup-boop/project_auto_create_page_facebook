@@ -25,6 +25,32 @@ class AccountProfileStatusTests(unittest.TestCase):
             self.assertIsNotNone(account.status_checked_at)
         engine.dispose()
 
+    def test_unknown_result_does_not_overwrite_last_profile_status(self):
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            account = FbAccount(uid="123", password="", profile_path="test", status="die")
+            db.add(account)
+            db.commit()
+            AccountRepo.update_profile_statuses(db, {"123": None})
+            db.refresh(account)
+            self.assertEqual(account.status, "die")
+            self.assertIsNone(account.status_checked_at)
+        engine.dispose()
+
+    def test_successful_login_marks_account_live(self):
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            account = FbAccount(uid="123", password="", profile_path="test", status="die")
+            db.add(account)
+            db.commit()
+            AccountRepo.update_login_status(db, "123", "logged_in")
+            db.refresh(account)
+            self.assertEqual(account.status, "live")
+            self.assertIsNotNone(account.status_checked_at)
+        engine.dispose()
+
     def test_migration_does_not_treat_legacy_default_die_as_checked(self):
         engine = create_engine("sqlite:///:memory:")
         with engine.begin() as conn:

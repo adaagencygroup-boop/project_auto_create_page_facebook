@@ -1,17 +1,19 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Account } from "@/lib/api_client";
 import AccountDetailPanel from "@/components/AccountDetailPanel";
 import CustomSelect from "@/components/common/CustomSelect";
-import { Check, Copy, Edit3, Eye, EyeOff, Globe, Loader2, Search, ShieldCheck, Trash2 } from "lucide-react";
+import Pagination from "@/components/common/Pagination";
+import { Check, Copy, Edit3, Eye, EyeOff, Globe, Loader2, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import { formatVietnamDateTime } from "@/lib/date-utils";
 
 interface Props {
   accounts: Account[];
   selectedUids: string[];
   onToggleSelect: (uid: string) => void;
-  onSelectAll: () => void;
+  onSelectAll: (filteredUids?: string[]) => void;
+  onToggleSelectAllAccounts: () => void;
   onEditAccount: (uid: string) => void;
   onDeleteAccount: (uid: string) => void;
   onOpenBrowser: (uid: string) => void;
@@ -93,6 +95,7 @@ export default function AccountTable({
   selectedUids,
   onToggleSelect,
   onSelectAll,
+  onToggleSelectAllAccounts,
   onEditAccount,
   onDeleteAccount,
   onOpenBrowser,
@@ -159,7 +162,34 @@ export default function AccountTable({
     });
   }, [accounts, searchTerm, accountFilter, loginFilter]);
 
-  const isAllSelected = accounts.length > 0 && selectedUids.length === accounts.length;
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+
+  // Reset page to 1 when filters or pageSize change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, accountFilter, loginFilter, pageSize]);
+
+  const totalItems = filteredAccounts.length;
+  const totalPages = Math.ceil(totalItems / pageSize) || 1;
+
+  // Clamping currentPage if out of range
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const startIndex = (currentPage - 1) * pageSize;
+  const currentAccounts = filteredAccounts.slice(startIndex, startIndex + pageSize);
+
+  const isAllSelected =
+    currentAccounts.length > 0 &&
+    currentAccounts.every((account) => selectedUids.includes(account.uid));
+  const areAllAccountsSelected =
+    accounts.length > 0 &&
+    accounts.every((account) => selectedUids.includes(account.uid));
 
   return (
     <section className="w-full flex flex-col gap-[20px] p-[24px] rounded-[16px] bg-[#161C27]/90 border border-white/5 backdrop-blur-[12px] shadow-[0px_20px_25px_-5px_rgba(0,0,0,0.1),0px_8px_10px_-6px_rgba(0,0,0,0.1)] select-none">
@@ -198,17 +228,29 @@ export default function AccountTable({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-[10px] w-full sm:w-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-[10px] w-full sm:w-auto shrink-0">
+          {/* Select All Accounts Button */}
+          <button
+            type="button"
+            onClick={onToggleSelectAllAccounts}
+            disabled={accounts.length === 0}
+            className={`flex-1 sm:flex-initial flex h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border px-[16px] text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm ${areAllAccountsSelected ? "border-[#743A45] bg-[#481D27]/40 hover:bg-[#481D27]/70 text-[#FFB4AB]" : "border-[#4B8EFF] bg-[#1A2E4A]/50 hover:bg-[#1A2E4A]/80 text-[#9AC8FF]"}`}
+            title={areAllAccountsSelected ? "Bỏ chọn tất cả tài khoản" : "Chọn tất cả tài khoản đã lưu"}
+          >
+            {areAllAccountsSelected ? <X className="w-[16px] h-[16px]" /> : <Check className="w-[16px] h-[16px]" />}
+            <span>{areAllAccountsSelected ? "Bỏ chọn tất cả" : "Chọn tất cả"}</span>
+          </button>
+
           {/* Check Status Button */}
           <button
             type="button"
             onClick={onRefresh}
-            disabled={isCheckingStatus || accounts.length === 0}
+            disabled={isCheckingStatus || selectedUids.length === 0}
             className="flex-1 sm:flex-initial flex h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border border-[#176D5F] bg-[#123E36]/40 hover:bg-[#123E36]/70 px-[16px] text-[13px] font-semibold text-[#4EDEA3] transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm"
             title="Kiểm tra trạng thái Live/Die của các tài khoản"
           >
             <ShieldCheck className={`w-[16px] h-[16px] ${isCheckingStatus ? "animate-spin" : ""}`} />
-            <span>{isCheckingStatus ? "Đang kiểm tra..." : "Check trạng thái"}</span>
+            <span>{isCheckingStatus ? "Đang kiểm tra..." : "Check trạng thái"}{selectedUids.length > 0 ? ` (${selectedUids.length})` : ""}</span>
           </button>
 
           {/* Bulk Delete Button */}
@@ -236,7 +278,7 @@ export default function AccountTable({
                   <input
                     type="checkbox"
                     checked={isAllSelected}
-                    onChange={onSelectAll}
+                    onChange={() => onSelectAll(currentAccounts.map((a) => a.uid))}
                     className="h-4 w-4 rounded accent-[#4B8EFF] cursor-pointer"
                   />
                 </th>
@@ -273,7 +315,7 @@ export default function AccountTable({
                   </td>
                 </tr>
               ) : (
-                filteredAccounts.map((account, index) => {
+                currentAccounts.map((account, index) => {
                   const initial = (account.profile_name || account.uid).trim().charAt(0).toUpperCase();
 
                   return (
@@ -295,7 +337,7 @@ export default function AccountTable({
 
                         {/* 2. STT */}
                         <td className="px-[8px] py-[8px] font-mono text-[12px] font-medium text-[#8B90A0]">
-                          {index + 1}
+                          {startIndex + index + 1}
                         </td>
 
                         {/* 3. UID */}
@@ -485,6 +527,43 @@ export default function AccountTable({
         <div className="w-full px-[16px] py-[4px]">
           <div className="w-full h-[3px] bg-[#4B8EFF] rounded-full opacity-80" />
         </div>
+      </div>
+      {/* 3. Table Footer & Pagination */}
+      <div className="w-full flex flex-col sm:flex-row justify-between items-center gap-4 pt-[4px] select-none">
+        {/* Left: Summary & Page Size selector */}
+        <div className="flex flex-row items-center gap-[8px] text-[13px] font-inter text-[#8B90A0]">
+          <span>
+            Đang hiển thị{" "}
+            <strong className="text-[#DDE2F3]">
+              {totalItems > 0 ? startIndex + 1 : 0}-{Math.min(startIndex + pageSize, totalItems)}
+            </strong>{" "}
+            trong số <strong className="text-[#DDE2F3]">{totalItems}</strong> kết quả
+          </span>
+          <span>· Xem:</span>
+          <CustomSelect
+            size="sm"
+            direction="up"
+            value={pageSize}
+            onChange={(val) => {
+              setPageSize(Number(val));
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: 10, label: "10 / trang" },
+              { value: 20, label: "20 / trang" },
+              { value: 50, label: "50 / trang" },
+              { value: 100, label: "100 / trang" },
+            ]}
+            className="w-[115px]"
+          />
+        </div>
+
+        {/* Right: Pagination Navigation buttons */}
+        <Pagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          onPageChange={setCurrentPage}
+        />
       </div>
     </section>
   );
