@@ -28,6 +28,7 @@ class UserCreatePayload(BaseModel):
 
 
 class UserEditPayload(BaseModel):
+    username: Optional[str] = None
     contact_info: Optional[str] = None
     days: Optional[int] = None
     password: Optional[str] = None
