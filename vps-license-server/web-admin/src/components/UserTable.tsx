@@ -235,20 +235,16 @@ export default function UserTable({
     setMenuPos(null);
   };
 
-  const placeMenu = (userId: number, measuredHeight?: number) => {
+  const calculatePos = (userId: number) => {
     const btn = menuBtnRefs.current[userId];
-    if (!btn) return;
+    if (!btn) return null;
     const rect = btn.getBoundingClientRect();
-    const mh = measuredHeight ?? MENU_EST_HEIGHT;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < mh + 8 && rect.top > spaceBelow;
     const left = Math.min(
       Math.max(8, rect.right - MENU_WIDTH),
       window.innerWidth - MENU_WIDTH - 8
     );
-    let top = openUp ? rect.top - mh - 6 : rect.bottom + 6;
-    top = Math.min(Math.max(8, top), Math.max(8, window.innerHeight - mh - 8));
-    setMenuPos({ top, left });
+    const top = rect.bottom + 6;
+    return { top, left };
   };
 
   const toggleMenu = (userId: number) => {
@@ -256,24 +252,26 @@ export default function UserTable({
       closeMenu();
       return;
     }
+    const initialPos = calculatePos(userId);
+    setMenuPos(initialPos);
     setMenuUserId(userId);
   };
 
   const menuUser = menuUserId != null ? users.find((u) => u.id === menuUserId) ?? null : null;
-  const menuStatus = menuUser?.status;
 
   useLayoutEffect(() => {
     if (menuUserId == null) {
       setMenuPos(null);
       return;
     }
-    placeMenu(menuUserId);
+    const exactPos = calculatePos(menuUserId);
+    if (exactPos) {
+      setMenuPos((prev) => {
+        if (prev && prev.top === exactPos.top && prev.left === exactPos.left) return prev;
+        return exactPos;
+      });
+    }
   }, [menuUserId]);
-
-  useLayoutEffect(() => {
-    if (menuUserId == null || !menuRef.current) return;
-    placeMenu(menuUserId, menuRef.current.offsetHeight);
-  }, [menuUserId, menuStatus]);
 
   useEffect(() => {
     if (menuUserId == null) return;
@@ -285,8 +283,10 @@ export default function UserTable({
       closeMenu();
     };
     const onReposition = () => {
-      const h = menuRef.current?.offsetHeight;
-      placeMenu(menuUserId, h);
+      if (menuUserId != null) {
+        const newPos = calculatePos(menuUserId);
+        if (newPos) setMenuPos(newPos);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeMenu();

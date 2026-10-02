@@ -173,7 +173,7 @@ export const api = {
   createUser: (payload: { username: string; password: string; contact_info: string; days: number; status: string; role?: string }) =>
     fetchApi("/api/v1/admin/users", { method: "POST", body: JSON.stringify(payload) }),
 
-  editUser: (id: number, payload: { contact_info?: string; days?: number; password?: string; status?: string; role?: string }) =>
+  editUser: (id: number, payload: { username?: string; contact_info?: string; days?: number; password?: string; status?: string; role?: string }) =>
     fetchApi(`/api/v1/admin/users/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
 
   unbanUser: (id: number) =>
