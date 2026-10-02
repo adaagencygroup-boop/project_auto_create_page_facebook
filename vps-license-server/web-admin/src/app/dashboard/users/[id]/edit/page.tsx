@@ -172,9 +172,25 @@ export default function UserEditPage() {
       if (!confirm(`Mở khóa tài khoản ${user.username}?`)) return;
       setActionLoading(true);
       try {
-        await api.unbanUser(user.id);
-        setStatus("approved");
+        const res: any = await api.unbanUser(user.id);
         await loadUserData();
+        const statusMap: Record<string, string> = {
+          pending: "Chờ duyệt",
+          approved: "Đã duyệt",
+          rejected: "Bị từ chối",
+          expired: "Hết hạn",
+        };
+        const restoredName = (res && res.status && statusMap[res.status]) || "";
+        window.dispatchEvent(
+          new CustomEvent("app_toast", {
+            detail: {
+              msg: restoredName
+                ? `Đã mở khóa và khôi phục trạng thái: ${restoredName}`
+                : "Đã mở khóa tài khoản thành công",
+              type: "success",
+            },
+          })
+        );
       } catch (e: any) {
         alert(e.message || "Lỗi khi mở khóa");
       } finally {
