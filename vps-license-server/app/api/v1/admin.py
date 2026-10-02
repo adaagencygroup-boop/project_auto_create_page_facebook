@@ -185,6 +185,13 @@ async def list_users(
         User.expired_at != None,
         User.expired_at <= now
     ).update({"status": "expired"}, synchronize_session=False)
+    # Đảm bảo luồng phê duyệt: Tài khoản thường ở trạng thái approved bắt buộc phải có expired_at
+    # Nếu chưa từng được cấp expired_at -> đưa về pending để admin phê duyệt và cấp thời hạn
+    db.query(User).filter(
+        User.status == "approved",
+        User.expired_at == None,
+        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
+    ).update({"status": "pending"}, synchronize_session=False)
     db.commit()
 
     query = db.query(User).filter(
@@ -273,7 +280,12 @@ async def create_user_by_admin(
     if existing:
         raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại trên hệ thống")
 
-    expired_at = datetime.utcnow() + timedelta(days=payload.days)
+    # Nếu trạng thái là pending thì không cấp thời hạn cho đến khi admin phê duyệt
+    if payload.status == "pending":
+        expired_at = None
+    else:
+        expired_at = datetime.utcnow() + timedelta(days=payload.days)
+
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),
@@ -348,6 +360,13 @@ async def edit_user_by_admin(
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
+        if payload.status == "approved":
+            # Đảm bảo luồng Phê duyệt: Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng
+            if not user.expired_at and (payload.days is None or payload.days <= 0):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng. Vui lòng cấp số ngày sử dụng."
+                )
         user.status = payload.status
     if payload.role is not None:
         user.role = payload.role
@@ -704,7 +723,7 @@ async def unban_user(
     user_id: int,
     db: Session = Depends(get_db)
 ):
-    """Mở khóa tài khoản."""
+    """Mở khóa tài khoản: Khôi phục về đúng trạng thái ban đầu trước khi bị khóa (pending/approved/expired/rejected)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
@@ -714,13 +733,49 @@ async def unban_user(
         require_superadmin(request)
     
     old_status = user.status
-    user.status = "approved"
+    target_status = None
+
+    # Cách 1: Tận dụng bảng admin_activity_logs có sẵn để lấy trạng thái trước khi bị ban
+    log = db.query(AdminActivityLog).filter(
+        AdminActivityLog.target_uid == user.id,
+        AdminActivityLog.action_type == "ban_user"
+    ).order_by(AdminActivityLog.created_at.desc()).first()
+    if log and "->" in (log.change_detail or ""):
+        cand = log.change_detail.split("->")[0].strip()
+        if cand in ("pending", "approved", "rejected", "expired"):
+            target_status = cand
+
+    # Cách 2: Suy luận từ trường expired_at sẵn có nếu không tìm thấy log phù hợp
+    if not target_status or target_status == "banned":
+        if not user.expired_at:
+            target_status = "pending"
+        elif user.expired_at <= datetime.utcnow():
+            target_status = "expired"
+        else:
+            target_status = "approved"
+
+    # Đảm bảo luồng Phê duyệt:
+    # Tài khoản chỉ được phép ở trạng thái approved nếu đã có expired_at hợp lệ
+    if target_status == "approved":
+        if not user.expired_at:
+            target_status = "pending"
+        elif user.expired_at <= datetime.utcnow():
+            target_status = "expired"
+
+    user.status = target_status
+
+    status_name_vi = {
+        "pending": "Chờ duyệt",
+        "approved": "Đã duyệt",
+        "rejected": "Bị từ chối",
+        "expired": "Hết hạn",
+    }.get(target_status, target_status)
 
     notif = SystemNotification(
         user_id=user.id,
         type="ACCOUNT_ALERT",
         target="user",
-        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!"
+        message=f"Tài khoản của bạn đã được MỞ KHÓA bởi Admin! Trạng thái hiện tại: {status_name_vi}"
     )
     db.add(notif)
     db.commit()
@@ -733,7 +788,7 @@ async def unban_user(
         action_type="unban_user",
         target_username=user.username,
         target_uid=user.id,
-        change_detail=f"{old_status} -> approved (mo khoa)",
+        change_detail=f"{old_status} -> {target_status} (mo khoa)",
         result="success",
         ip_address=ip_address,
         user_agent=ua,
@@ -742,15 +797,16 @@ async def unban_user(
     broadcast_client_event(
         user.username,
         action="unbanned",
-        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!",
+        message=f"Tài khoản của bạn đã được MỞ KHÓA bởi Admin! Trạng thái: {status_name_vi}",
         extra={
             "id": notif.id,
             "type": notif.type,
+            "status": target_status,
             "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
         }
     )
 
-    return {"message": f"User {user.username} unbanned"}
+    return {"message": f"User {user.username} unbanned", "status": target_status}
 
 
 @router.delete("/users/{user_id}")

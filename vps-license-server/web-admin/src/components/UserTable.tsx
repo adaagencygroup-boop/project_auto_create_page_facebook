@@ -330,7 +330,22 @@ export default function UserTable({
     if (!confirm(`Xác nhận MỞ KHÓA tài khoản ${user.username}?`)) return;
     setActionLoading(user.id);
     try {
-      await api.unbanUser(user.id);
+      const res: any = await api.unbanUser(user.id);
+      const statusMap: Record<string, string> = {
+        pending: "Chờ duyệt",
+        approved: "Đã duyệt",
+        rejected: "Bị từ chối",
+        expired: "Hết hạn",
+      };
+      const restoredStatusName = (res && res.status && statusMap[res.status]) || "";
+      const toastMsg = restoredStatusName
+        ? `Đã mở khóa tài khoản ${user.username} và khôi phục trạng thái: ${restoredStatusName}`
+        : `Đã mở khóa tài khoản ${user.username}`;
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: toastMsg, type: "success" },
+        })
+      );
       onRefresh();
     } catch (e: any) {
       alert(e.message || "Lỗi khi mở khóa tài khoản");
@@ -484,6 +499,10 @@ export default function UserTable({
                                 <span className="ut-expiry">
                                   <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
                                   {new Date(u.expired_at).toLocaleDateString("vi-VN")}
+                                </span>
+                              ) : u.status === "approved" ? (
+                                <span className="ut-expiry text-amber-600 font-medium text-xs">
+                                  Chưa cấp hạn
                                 </span>
                               ) : (
                                 <span className="ut-dash">—</span>

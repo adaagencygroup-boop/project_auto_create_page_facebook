@@ -260,7 +260,11 @@ function UsersPageContent() {
       u.contact_info || "—",
       u.hwid || "Chưa liên kết",
       getStatusText(u.status, u.days_remaining),
-      u.expired_at ? new Date(u.expired_at).toLocaleDateString("vi-VN") : "—",
+      u.expired_at
+        ? new Date(u.expired_at).toLocaleDateString("vi-VN")
+        : u.status === "approved"
+        ? "Chưa cấp hạn"
+        : "—",
       new Date(u.created_at).toLocaleDateString("vi-VN"),
     ]);
 
