@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
@@ -19,6 +19,7 @@ import {
   Trash2,
   ShieldCheck,
   User as UserIcon,
+  Calendar,
 } from "lucide-react";
 
 // Figma User avatar SVG
@@ -79,6 +80,8 @@ export default function UserEditPage() {
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [phoneError, setPhoneError] = useState<string>("");
+  const [expiryDateInput, setExpiryDateInput] = useState<string>("");
+  const datePickerRef = useRef<HTMLInputElement>(null);
 
   const loadUserData = async () => {
     if (!userId) return;
@@ -99,6 +102,12 @@ export default function UserEditPage() {
         setUser(found);
         setStatus(found.status || "approved");
         setContactInfo(found.contact_info || "");
+        if (found.expired_at) {
+          setExpiryDateInput(formatDateToInput(found.expired_at));
+        } else {
+          const defaultExp = new Date(Date.now() + 30 * 86400000);
+          setExpiryDateInput(formatDateToInput(defaultExp.toISOString()));
+        }
       }
     } catch (e) {
       console.error(e);
@@ -128,18 +137,38 @@ export default function UserEditPage() {
     return `${day}/${month}/${year} ${hours}:${minutes}`;
   };
 
-  const formatUtcDateOnly = (dateStr?: string | null): string => {
-    if (!dateStr) return "Chưa cấp";
+  const formatDateToInput = (dateStr?: string | null): string => {
+    if (!dateStr) return "";
     const s = dateStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(dateStr) ? dateStr : `${dateStr}Z`;
     const d = new Date(s);
     const validDate = isNaN(d.getTime()) ? new Date(dateStr) : d;
-    if (isNaN(validDate.getTime())) return dateStr;
+    if (isNaN(validDate.getTime())) return "";
 
-    const day = String(validDate.getDate()).padStart(2, "0");
-    const month = String(validDate.getMonth() + 1).padStart(2, "0");
     const year = validDate.getFullYear();
+    const month = String(validDate.getMonth() + 1).padStart(2, "0");
+    const day = String(validDate.getDate()).padStart(2, "0");
 
-    return `${day}/${month}/${year}`;
+    return `${year}-${month}-${day}`;
+  };
+
+  const handlePackageSelect = (opt: string) => {
+    setPackageOption(opt);
+    if (opt === "keep") {
+      if (user?.expired_at) {
+        setExpiryDateInput(formatDateToInput(user.expired_at));
+      }
+    } else {
+      const days = parseInt(opt, 10);
+      if (!isNaN(days) && days > 0) {
+        const projected = new Date(Date.now() + days * 86400000);
+        setExpiryDateInput(formatDateToInput(projected.toISOString()));
+      }
+    }
+  };
+
+  const handleDateInputChange = (val: string) => {
+    setExpiryDateInput(val);
+    setPackageOption("custom");
   };
 
   const copyHwid = (hwidStr: string) => {
@@ -267,10 +296,16 @@ export default function UserEditPage() {
         return;
       }
 
-      if (packageOption !== "keep" && status !== "pending") {
-        const days = parseInt(packageOption, 10);
-        if (!isNaN(days) && days > 0) {
-          payload.days = days;
+      if (status !== "pending" && expiryDateInput) {
+        const origExpInput = user.expired_at ? formatDateToInput(user.expired_at) : "";
+        if (packageOption !== "keep" || expiryDateInput !== origExpInput) {
+          const targetDate = new Date(expiryDateInput + "T23:59:59");
+          const now = new Date();
+          const diffTime = targetDate.getTime() - now.getTime();
+          const calculatedDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          if (!isNaN(calculatedDays)) {
+            payload.days = calculatedDays;
+          }
         }
       }
 
@@ -309,22 +344,22 @@ export default function UserEditPage() {
   }
 
   // Calculate projected expiration & days remaining
-  let displayExpiryDate = user.expired_at ? formatUtcDateOnly(user.expired_at) : "Chưa kích hoạt";
-  let displayRemainingDays = user.days_remaining !== null && user.days_remaining !== undefined ? user.days_remaining : 0;
-  let remainingText = `Còn ${displayRemainingDays} ngày`;
+  let displayRemainingDays = 0;
+  let remainingText = "Chưa kích hoạt";
 
-  if (packageOption !== "keep") {
-    const pkgDays = parseInt(packageOption, 10);
-    if (!isNaN(pkgDays) && pkgDays > 0) {
-      const projected = new Date(Date.now() + pkgDays * 86400000);
-      const day = String(projected.getDate()).padStart(2, "0");
-      const month = String(projected.getMonth() + 1).padStart(2, "0");
-      const year = projected.getFullYear();
-      displayExpiryDate = `${day}/${month}/${year}`;
-      remainingText = `Còn ${pkgDays} ngày`;
+  if (expiryDateInput) {
+    const targetDate = new Date(expiryDateInput + "T23:59:59");
+    const now = new Date();
+    const diffTime = targetDate.getTime() - now.getTime();
+    displayRemainingDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    if (displayRemainingDays > 0) {
+      remainingText = `Còn ${displayRemainingDays} ngày`;
+    } else {
+      remainingText = "Đã hết hạn";
     }
-  } else if (user.days_remaining === null || user.days_remaining === undefined || user.days_remaining <= 0) {
-    remainingText = user.expired_at ? "Đã hết hạn" : "Chưa kích hoạt";
+  } else if (user.days_remaining !== null && user.days_remaining !== undefined) {
+    displayRemainingDays = user.days_remaining;
+    remainingText = user.days_remaining > 0 ? `Còn ${user.days_remaining} ngày` : user.expired_at ? "Đã hết hạn" : "Chưa kích hoạt";
   }
 
   const registeredDateStr = user.created_at ? formatUtcDateTime(user.created_at) : "01/12/2026 10:30";
@@ -496,11 +531,10 @@ export default function UserEditPage() {
                       if (phoneError) setPhoneError("");
                     }}
                     placeholder="0912345678"
-                    className={`w-full h-[42px] bg-white border ${
-                      phoneError
-                        ? "border-red-500 focus:border-red-500 focus:ring-red-100"
-                        : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
-                    } rounded-lg pl-9 pr-3 text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 transition-all placeholder:text-slate-400`}
+                    className={`w-full h-[42px] bg-white border ${phoneError
+                      ? "border-red-500 focus:border-red-500 focus:ring-red-100"
+                      : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
+                      } rounded-lg pl-9 pr-3 text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 transition-all placeholder:text-slate-400`}
                   />
                 </div>
                 {phoneError && (
@@ -518,7 +552,7 @@ export default function UserEditPage() {
                 <div className="relative flex items-center w-full">
                   <select
                     value={status === "pending" ? "keep" : packageOption}
-                    onChange={(e) => setPackageOption(e.target.value)}
+                    onChange={(e) => handlePackageSelect(e.target.value)}
                     disabled={status === "pending"}
                     className="appearance-none w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-3 pr-9 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-400"
                   >
@@ -530,6 +564,9 @@ export default function UserEditPage() {
                     <option value="90">Gói 90 ngày (3 tháng)</option>
                     <option value="365">Gói 1 năm (365 ngày)</option>
                     <option value="730">Gói 2 năm (730 ngày)</option>
+                    {packageOption === "custom" && (
+                      <option value="custom">Tùy chọn ngày cụ thể (đã chọn trên lịch)</option>
+                    )}
                   </select>
                   <ChevronDown className="absolute right-3 text-slate-400 w-4 h-4 pointer-events-none" />
                 </div>
@@ -605,18 +642,49 @@ export default function UserEditPage() {
                 </div>
               </div>
 
-              {/* Field 6: Expiry Date Box with Remaining Badge */}
+              {/* Field 6: Expiry Date Box with Datepicker */}
               <div className="flex flex-col gap-1.5 min-w-0">
                 <label className="text-[11px] font-bold tracking-[0.55px] uppercase text-[#475569]">
                   NGÀY HẾT HẠN BẢN QUYỀN
                 </label>
-                <div className="w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg px-3 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#0F172A]">
-                    {displayExpiryDate}
-                  </span>
-                  <span className="inline-flex items-center px-2 py-0.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded text-xs font-semibold text-[#047857]">
-                    {remainingText}
-                  </span>
+                <div className="relative flex items-center w-full">
+                  <input
+                    ref={datePickerRef}
+                    type="date"
+                    value={expiryDateInput}
+                    onChange={(e) => handleDateInputChange(e.target.value)}
+                    onClick={() => {
+                      if (status !== "pending") {
+                        try { datePickerRef.current?.showPicker?.(); } catch (err) {}
+                      }
+                    }}
+                    disabled={status === "pending"}
+                    className="w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-3 pr-28 text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:opacity-0"
+                  />
+                  <div className="absolute right-3 flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold pointer-events-none ${displayRemainingDays > 0
+                        ? "bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]"
+                        : "bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626]"
+                        }`}
+                    >
+                      {remainingText}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={status === "pending"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (status !== "pending") {
+                          try { datePickerRef.current?.showPicker?.(); } catch (err) { datePickerRef.current?.focus(); }
+                        }
+                      }}
+                      className="p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Chọn ngày trên lịch"
+                    >
+                      <Calendar className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
