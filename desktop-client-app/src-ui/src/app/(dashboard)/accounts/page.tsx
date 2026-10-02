@@ -357,7 +357,7 @@ export default function AccountsPage() {
       </section>
 
       <DynamicImportModal isOpen={isDynamicImportOpen} onClose={() => setIsDynamicImportOpen(false)} onImport={handleImportBulk} existingAccounts={accounts} />
-      <SingleAccountModal isOpen={isSingleModalOpen} editUid={editUid} onClose={() => setIsSingleModalOpen(false)} onSuccess={fetchAccounts} />
+      <SingleAccountModal isOpen={isSingleModalOpen} editUid={editUid} onClose={() => setIsSingleModalOpen(false)} onSuccess={fetchAccounts} existingAccounts={accounts} />
       <ConfirmDialog
         isOpen={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}

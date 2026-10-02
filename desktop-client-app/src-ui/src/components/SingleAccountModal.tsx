@@ -3,16 +3,17 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { localApi } from "@/lib/api_client";
-import { Check, UserRoundPlus, X } from "lucide-react";
+import { AlertTriangle, Check, UserRoundPlus, X } from "lucide-react";
 
 interface Props {
   isOpen: boolean;
   editUid: string | null;
   onClose: () => void;
   onSuccess: () => void;
+  existingAccounts?: { uid: string }[];
 }
 
-export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess }: Props) {
+export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess, existingAccounts = [] }: Props) {
   const [mounted, setMounted] = useState(false);
   const [uid, setUid] = useState("");
   const [password, setPassword] = useState("");
@@ -27,6 +28,7 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
   const [proxy, setProxy] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [errorField, setErrorField] = useState<"uid" | "password" | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -36,6 +38,7 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
     if (!isOpen) return;
 
     setError("");
+    setErrorField(null);
     if (editUid) {
       setLoading(true);
       localApi
@@ -86,18 +89,56 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!uid.trim()) {
+    const trimmedUid = uid.trim();
+    const trimmedPassword = password.trim();
+
+    // 1. Validate UID bắt buộc
+    if (!trimmedUid) {
       setError("Vui lòng nhập UID tài khoản Facebook!");
+      setErrorField("uid");
+      return;
+    }
+
+    // 2. Validate định dạng UID:
+    // - Chỉ chứa chữ số (0-9), không chứa chữ cái, ký tự đặc biệt và khoảng trắng
+    // - Không bắt đầu bằng chữ số 0
+    // - Độ dài từ 4 đến 16 chữ số
+    const uidRegex = /^[1-9][0-9]{3,15}$/;
+    if (!uidRegex.test(trimmedUid)) {
+      setError("UID không hợp lệ: Chỉ chứa 4-16 chữ số, không chứa chữ cái, ký tự đặc biệt, khoảng trắng và không bắt đầu bằng số 0.");
+      setErrorField("uid");
+      return;
+    }
+
+    // 3. Chặn thêm tài khoản bị trùng UID
+    if (!editUid && existingAccounts.some((acc) => acc.uid === trimmedUid)) {
+      setError("Tài khoản có UID này đã tồn tại");
+      setErrorField("uid");
+      return;
+    }
+
+    // 4. Validate Mật khẩu bắt buộc
+    if (!trimmedPassword) {
+      setError("Vui lòng nhập Mật khẩu tài khoản!");
+      setErrorField("password");
+      return;
+    }
+
+    // 5. Validate độ dài Mật khẩu: 6 đến 250 ký tự
+    if (trimmedPassword.length < 6 || trimmedPassword.length > 250) {
+      setError("Mật khẩu không hợp lệ: Yêu cầu độ dài tối thiểu từ 6 đến 250 ký tự.");
+      setErrorField("password");
       return;
     }
 
     setLoading(true);
     setError("");
+    setErrorField(null);
 
     try {
       await localApi.addOrUpdateSingleAccount({
-        uid: uid.trim(),
-        password: password.trim(),
+        uid: trimmedUid,
+        password: trimmedPassword,
         two_fa: twoFa.trim(),
         cookie: cookie.trim(),
         token: token.trim(),
@@ -118,43 +159,62 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
   };
 
   const fields = [
-    { number: 1, label: "UID (Facebook ID) *", placeholder: "Nhập UID (Facebook ID)", value: uid, setValue: setUid, required: true, disabled: Boolean(editUid) },
-    { number: 2, label: "Mật khẩu (Pass) *", placeholder: "Nhập Mật khẩu (Pass)", value: password, setValue: setPassword, required: true },
-    { number: 3, label: "Mã bảo mật (2FA Key)", placeholder: "Nhập Mã bảo mật (2FA Key)", value: twoFa, setValue: setTwoFa },
-    { number: 4, label: "Cookie chuỗi", placeholder: "Nhập Cookie chuỗi", value: cookie, setValue: setCookie },
-    { number: 5, label: "Access Token (EAAB...)", placeholder: "Nhập Access Token (EAAB...)", value: token, setValue: setToken },
-    { number: 6, label: "Email đăng nhập", placeholder: "Nhập Email đăng nhập", value: email, setValue: setEmail, type: "email" },
-    { number: 7, label: "Mật khẩu Email (Passmail)", placeholder: "Nhập Mật khẩu Email (Passmail)", value: passMail, setValue: setPassMail },
-    { number: 8, label: "Mail khôi phục (Mailkhoiphuc)", placeholder: "Nhập Mail khôi phục", value: mailRecovery, setValue: setMailRecovery },
-    { number: 9, label: "Token Hotmail (Tokenhotmail)", placeholder: "Nhập Token Hotmail", value: tokenHotmail, setValue: setTokenHotmail },
-    { number: 10, label: "Client ID (ClientID)", placeholder: "Nhập Client ID (ClientID)", value: clientId, setValue: setClientId },
-    { number: 11, label: "Proxy (IP:Port:User:Pass)", placeholder: "Nhập Proxy (IP:Port:User:Pass)", value: proxy, setValue: setProxy },
+    { number: 1, key: "uid", label: "UID (Facebook ID) *", placeholder: "Nhập UID (Facebook ID)", value: uid, setValue: setUid, required: true, disabled: Boolean(editUid) },
+    { number: 2, key: "password", label: "Mật khẩu (Pass) *", placeholder: "Nhập Mật khẩu (Pass)", value: password, setValue: setPassword, required: true },
+    { number: 3, key: "two_fa", label: "Mã bảo mật (2FA Key)", placeholder: "Nhập Mã bảo mật (2FA Key)", value: twoFa, setValue: setTwoFa },
+    { number: 4, key: "cookie", label: "Cookie chuỗi", placeholder: "Nhập Cookie chuỗi", value: cookie, setValue: setCookie },
+    { number: 5, key: "token", label: "Access Token (EAAB...)", placeholder: "Nhập Access Token (EAAB...)", value: token, setValue: setToken },
+    { number: 6, key: "email", label: "Email đăng nhập", placeholder: "Nhập Email đăng nhập", value: email, setValue: setEmail, type: "email" },
+    { number: 7, key: "pass_mail", label: "Mật khẩu Email (Passmail)", placeholder: "Nhập Mật khẩu Email (Passmail)", value: passMail, setValue: setPassMail },
+    { number: 8, key: "mail_recovery", label: "Mail khôi phục (Mailkhoiphuc)", placeholder: "Nhập Mail khôi phục", value: mailRecovery, setValue: setMailRecovery },
+    { number: 9, key: "token_hotmail", label: "Token Hotmail (Tokenhotmail)", placeholder: "Nhập Token Hotmail", value: tokenHotmail, setValue: setTokenHotmail },
+    { number: 10, key: "client_id", label: "Client ID (ClientID)", placeholder: "Nhập Client ID (ClientID)", value: clientId, setValue: setClientId },
+    { number: 11, key: "proxy", label: "Proxy (IP:Port:User:Pass)", placeholder: "Nhập Proxy (IP:Port:User:Pass)", value: proxy, setValue: setProxy },
   ];
 
-  const renderField = (field: (typeof fields)[number]) => (
-    <label
-      key={field.number}
-      className="flex min-h-[46px] min-w-0 items-center gap-2.5 rounded-[12px] border border-[#263043] bg-[#151D2A] px-3.5 py-1.5 focus-within:border-[#4B8EFF]/60 transition-colors"
-    >
-      <span className="flex min-w-0 items-center gap-2.5 sm:w-[190px] sm:shrink-0">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#2868B2] bg-[#17355D] text-[11px] font-semibold text-[#65A7FF]">
-          {field.number}
+  const renderField = (field: (typeof fields)[number]) => {
+    const isFieldInvalid = errorField === field.key;
+    return (
+      <label
+        key={field.number}
+        className={`flex min-h-[46px] min-w-0 items-center gap-2.5 rounded-[12px] border bg-[#151D2A] px-3.5 py-1.5 transition-colors ${
+          isFieldInvalid
+            ? "border-red-500/80 ring-1 ring-red-500/30 focus-within:border-red-500"
+            : "border-[#263043] focus-within:border-[#4B8EFF]/60"
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-2.5 sm:w-[190px] sm:shrink-0">
+          <span
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${
+              isFieldInvalid
+                ? "border-red-500/80 bg-red-950/50 text-red-300"
+                : "border-[#2868B2] bg-[#17355D] text-[#65A7FF]"
+            }`}
+          >
+            {field.number}
+          </span>
+          <span className="truncate text-[13px] font-medium text-[#CBD3E3] font-inter" title={field.label}>
+            {field.label}
+          </span>
         </span>
-        <span className="truncate text-[13px] font-medium text-[#CBD3E3] font-inter" title={field.label}>
-          {field.label}
-        </span>
-      </span>
-      <input
-        type={field.type || "text"}
-        required={field.required}
-        disabled={field.disabled || loading}
-        value={field.value}
-        onChange={(event) => field.setValue(event.target.value)}
-        placeholder={field.placeholder}
-        className="h-[36px] min-w-0 flex-1 rounded-[8px] border border-[#2B3548] bg-[#0E1522] px-3 text-[13px] font-inter text-[#E2E8F5] outline-none transition placeholder:text-[#5B667A] focus:border-[#4B8EFF] focus:ring-1 focus:ring-[#4B8EFF]/20 disabled:cursor-not-allowed disabled:opacity-50"
-      />
-    </label>
-  );
+        <input
+          type={field.type || "text"}
+          required={field.required}
+          disabled={field.disabled || loading}
+          value={field.value}
+          onChange={(event) => {
+            field.setValue(event.target.value);
+            if (errorField === field.key) {
+              setError("");
+              setErrorField(null);
+            }
+          }}
+          placeholder={field.placeholder}
+          className="h-[36px] min-w-0 flex-1 rounded-[8px] border border-[#2B3548] bg-[#0E1522] px-3 text-[13px] font-inter text-[#E2E8F5] outline-none transition placeholder:text-[#5B667A] focus:border-[#4B8EFF] focus:ring-1 focus:ring-[#4B8EFF]/20 disabled:cursor-not-allowed disabled:opacity-50"
+        />
+      </label>
+    );
+  };
 
   const modalContent = (
     <div
@@ -195,8 +255,9 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
         </div>
 
         {error && (
-          <div className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
-            {error}
+          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400 font-inter">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+            <div className="min-w-0 flex-1">{error}</div>
           </div>
         )}
 
