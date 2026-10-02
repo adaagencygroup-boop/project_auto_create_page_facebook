@@ -471,17 +471,34 @@ export default function UserDetailPage() {
             <div className="ud-actions-stack">
               <button
                 type="button"
-                onClick={() => setIsExtendModalOpen(true)}
-                disabled={actionLoading || user.status === "banned" || user.status === "rejected"}
+                onClick={() => {
+                  if (user.status === "pending") {
+                    window.dispatchEvent(
+                      new CustomEvent("app_toast", {
+                        detail: {
+                          msg: "Tài khoản đang chờ duyệt. Vui lòng phê duyệt tài khoản trước khi gia hạn.",
+                          type: "error",
+                        },
+                      })
+                    );
+                    return;
+                  }
+                  setIsExtendModalOpen(true);
+                }}
+                disabled={actionLoading || user.status === "banned" || user.status === "rejected" || user.status === "pending"}
                 title={
-                  user.status === "banned"
+                  user.status === "pending"
+                    ? "Tài khoản đang chờ duyệt. Vui lòng phê duyệt tài khoản trước khi gia hạn."
+                    : user.status === "banned"
                     ? "Tài khoản đang bị khóa"
                     : user.status === "rejected"
                     ? "Tài khoản đang bị từ chối"
                     : undefined
                 }
                 className={`ud-btn ud-btn--renew ${
-                  user.status === "banned" || user.status === "rejected" ? "opacity-50 cursor-not-allowed" : ""
+                  user.status === "banned" || user.status === "rejected" || user.status === "pending"
+                    ? "opacity-50 cursor-not-allowed"
+                    : ""
                 }`}
               >
                 <Zap className="w-4 h-4 fill-white stroke-none" />

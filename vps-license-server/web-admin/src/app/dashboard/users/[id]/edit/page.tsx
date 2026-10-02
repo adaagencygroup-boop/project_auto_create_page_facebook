@@ -249,7 +249,12 @@ export default function UserEditPage() {
         payload.password = password.trim();
       }
 
-      if (packageOption !== "keep") {
+      if (status === "pending" && packageOption !== "keep") {
+        alert("Tài khoản ở trạng thái Chờ duyệt không thể cấp hoặc gia hạn thời hạn sử dụng. Vui lòng chuyển trạng thái sang Đã duyệt.");
+        return;
+      }
+
+      if (packageOption !== "keep" && status !== "pending") {
         const days = parseInt(packageOption, 10);
         if (!isNaN(days) && days > 0) {
           payload.days = days;
@@ -507,11 +512,14 @@ export default function UserEditPage() {
                 </label>
                 <div className="relative flex items-center w-full">
                   <select
-                    value={packageOption}
+                    value={status === "pending" ? "keep" : packageOption}
                     onChange={(e) => setPackageOption(e.target.value)}
-                    className="appearance-none w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-3 pr-9 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer"
+                    disabled={status === "pending"}
+                    className="appearance-none w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-3 pr-9 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-400"
                   >
-                    <option value="keep">Giữ nguyên thời hạn hiện tại</option>
+                    <option value="keep">
+                      {status === "pending" ? "Chưa kích hoạt (Cần phê duyệt)" : "Giữ nguyên thời hạn hiện tại"}
+                    </option>
                     <option value="7">Gói 7 ngày</option>
                     <option value="30">Gói 30 ngày (1 tháng)</option>
                     <option value="90">Gói 90 ngày (3 tháng)</option>
@@ -520,6 +528,11 @@ export default function UserEditPage() {
                   </select>
                   <ChevronDown className="absolute right-3 text-slate-400 w-4 h-4 pointer-events-none" />
                 </div>
+                {status === "pending" && (
+                  <p className="text-[11px] text-amber-600 font-medium">
+                    Tài khoản đang chờ duyệt không thể cấp hạn sử dụng. Hãy chuyển trạng thái sang &quot;Đã duyệt&quot; để cấp hạn.
+                  </p>
+                )}
               </div>
 
               {/* Field 4: HWID Box + Reset Button */}

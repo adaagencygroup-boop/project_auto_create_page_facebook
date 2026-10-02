@@ -357,6 +357,19 @@ async def edit_user_by_admin(
     if payload.days is not None:
         changes.append(f"hạn dùng (+{payload.days} ngày)")
 
+    effective_status = payload.status if payload.status is not None else user.status
+    if payload.days is not None:
+        if effective_status == "pending":
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể cấp hoặc gia hạn thời hạn sử dụng cho tài khoản đang ở trạng thái Chờ duyệt. Vui lòng Phê duyệt tài khoản trước."
+            )
+        if effective_status == "rejected":
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể cấp hoặc gia hạn thời hạn sử dụng cho tài khoản đã bị từ chối."
+            )
+
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
@@ -367,12 +380,14 @@ async def edit_user_by_admin(
                     status_code=400,
                     detail="Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng. Vui lòng cấp số ngày sử dụng."
                 )
+        elif payload.status == "pending":
+            user.expired_at = None
         user.status = payload.status
     if payload.role is not None:
         user.role = payload.role
     if payload.password:
         user.password_hash = hash_password(payload.password)
-    if payload.days is not None:
+    if payload.days is not None and user.status != "pending":
         user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
         now = datetime.utcnow()
         if user.status != "banned":
@@ -588,6 +603,23 @@ async def extend_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
+
+    # Chặn gia hạn cho người dùng chưa được phê duyệt hoặc đang bị từ chối / khóa
+    if user.status == "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Tài khoản đang ở trạng thái Chờ duyệt. Không thể gia hạn cho tài khoản chưa được phê duyệt. Vui lòng Phê duyệt tài khoản trước."
+        )
+    if user.status == "rejected":
+        raise HTTPException(
+            status_code=400,
+            detail="Tài khoản đã bị từ chối không thể gia hạn. Vui lòng phê duyệt lại tài khoản trước khi cấp hạn sử dụng."
+        )
+    if user.status == "banned":
+        raise HTTPException(
+            status_code=400,
+            detail="Tài khoản đang bị khóa không thể gia hạn. Vui lòng mở khóa tài khoản trước."
+        )
 
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
     old_expired = user.expired_at.isoformat() if user.expired_at else None
