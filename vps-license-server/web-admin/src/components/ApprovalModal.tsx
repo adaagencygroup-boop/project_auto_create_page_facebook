@@ -20,7 +20,7 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
   const [copiedHwid, setCopiedHwid] = useState(false);
   const datePickerRef = useRef<HTMLInputElement>(null);
 
-  const isExtend = mode === "extend" || (user && (user.status === "approved" || user.status === "expired"));
+  const isExtend = user?.status !== "pending" && (mode === "extend" || (user && (user.status === "approved" || user.status === "expired")));
   const isRejected = user?.status === "rejected";
 
   useEffect(() => {
@@ -82,6 +82,11 @@ export default function ApprovalModal({ user, onClose, onSuccess, mode }: Props)
     try {
       let successMsg = "";
       if (isExtend) {
+        if (user.status === "pending") {
+          setError("Tài khoản đang chờ duyệt không thể gia hạn. Vui lòng phê duyệt tài khoản trước.");
+          setLoadingApprove(false);
+          return;
+        }
         await api.extendUser(user.id, days);
         successMsg =
           days >= 0

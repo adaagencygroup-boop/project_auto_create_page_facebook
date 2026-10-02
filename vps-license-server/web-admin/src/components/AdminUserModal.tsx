@@ -142,7 +142,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
         await api.editUser(user.id, {
           contact_info: contactInfo.trim(),
           status,
-          days,
+          ...(status === "pending" ? {} : { days }),
           ...(password.trim() ? { password: password.trim() } : {}),
         });
       } else {
@@ -329,65 +329,74 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
               <h4 className="aum-section-title">2. CẤP BẢN QUYỀN (LICENSE) & THIẾT BỊ HWID</h4>
             </div>
 
-            <div className="aum-form-group">
-              <label className="aum-label">
-                Thời hạn bản quyền <span className="aum-required">*</span>
-              </label>
+            {status === "pending" ? (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-center gap-2 mb-4">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>
+                  Tài khoản đang ở trạng thái <strong>Chờ duyệt</strong>. Thời hạn bản quyền sẽ không được cấp trước mà sẽ do Admin thiết lập khi Phê duyệt tài khoản.
+                </span>
+              </div>
+            ) : (
+              <div className="aum-form-group">
+                <label className="aum-label">
+                  Thời hạn bản quyền <span className="aum-required">*</span>
+                </label>
 
-              <div className="aum-durations-grid">
-                {PRESET_DURATIONS.map((preset) => {
-                  const isSelected = !isCustomDays && days === preset.days;
-                  return (
-                    <div
-                      key={preset.days}
-                      onClick={() => handleSelectPresetDays(preset.days)}
-                      className={`aum-duration-card ${isSelected ? "aum-duration-card--active" : ""}`}
-                    >
-                      {isSelected && (
-                        <div className="aum-duration-badge">
-                          <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
-                        </div>
-                      )}
-                      <div className="aum-duration-title">{preset.label}</div>
-                      <div className="aum-duration-sub">{preset.sub}</div>
-                    </div>
-                  );
-                })}
+                <div className="aum-durations-grid">
+                  {PRESET_DURATIONS.map((preset) => {
+                    const isSelected = !isCustomDays && days === preset.days;
+                    return (
+                      <div
+                        key={preset.days}
+                        onClick={() => handleSelectPresetDays(preset.days)}
+                        className={`aum-duration-card ${isSelected ? "aum-duration-card--active" : ""}`}
+                      >
+                        {isSelected && (
+                          <div className="aum-duration-badge">
+                            <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                          </div>
+                        )}
+                        <div className="aum-duration-title">{preset.label}</div>
+                        <div className="aum-duration-sub">{preset.sub}</div>
+                      </div>
+                    );
+                  })}
 
-                {/* Custom days */}
-                <div
-                  onClick={handleSelectCustomDays}
-                  className={`aum-duration-card aum-duration-card--custom ${
-                    isCustomDays ? "aum-duration-card--active" : ""
-                  }`}
-                >
-                  {isCustomDays && (
-                    <div className="aum-duration-badge">
-                      <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                  {/* Custom days */}
+                  <div
+                    onClick={handleSelectCustomDays}
+                    className={`aum-duration-card aum-duration-card--custom ${
+                      isCustomDays ? "aum-duration-card--active" : ""
+                    }`}
+                  >
+                    {isCustomDays && (
+                      <div className="aum-duration-badge">
+                        <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                      </div>
+                    )}
+                    <div className="aum-duration-title">Tùy chỉnh</div>
+                    <div className="aum-duration-sub">
+                      {isCustomDays ? `${days} ngày` : "Chọn ngày..."}
                     </div>
-                  )}
-                  <div className="aum-duration-title">Tùy chỉnh</div>
-                  <div className="aum-duration-sub">
-                    {isCustomDays ? `${days} ngày` : "Chọn ngày..."}
                   </div>
                 </div>
-              </div>
 
-              {isCustomDays && (
-                <div className="aum-custom-input-row">
-                  <span className="aum-label" style={{ fontSize: "11px" }}>Nhập số ngày:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={customDaysInput}
-                    onChange={(e) => handleCustomDaysChange(e.target.value)}
-                    className="aum-custom-days-input"
-                    placeholder="Số ngày"
-                  />
-                  <span className="aum-label" style={{ fontSize: "11px" }}>ngày</span>
-                </div>
-              )}
-            </div>
+                {isCustomDays && (
+                  <div className="aum-custom-input-row">
+                    <span className="aum-label" style={{ fontSize: "11px" }}>Nhập số ngày:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={customDaysInput}
+                      onChange={(e) => handleCustomDaysChange(e.target.value)}
+                      className="aum-custom-days-input"
+                      placeholder="Số ngày"
+                    />
+                    <span className="aum-label" style={{ fontSize: "11px" }}>ngày</span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* HWID Field */}
             <div className="aum-form-group">

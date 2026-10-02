@@ -689,7 +689,7 @@ export default function UserTable({
               </button>
             ) : (
               <>
-                {menuUser.status === "pending" && (
+                {menuUser.status === "pending" ? (
                   <button
                     type="button"
                     className="ut-menu-item ut-menu-item--approve"
@@ -701,18 +701,19 @@ export default function UserTable({
                     <span className="ut-menu-icon ut-menu-icon--approve" aria-hidden />
                     Phê duyệt người dùng
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ut-menu-item"
+                    onClick={() => {
+                      setSelectedUserForExtend(menuUser);
+                      closeMenu();
+                    }}
+                  >
+                    <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
+                    Gia hạn
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className="ut-menu-item"
-                  onClick={() => {
-                    setSelectedUserForExtend(menuUser);
-                    closeMenu();
-                  }}
-                >
-                  <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
-                  Gia hạn
-                </button>
                 <button
                   type="button"
                   className="ut-menu-item"
