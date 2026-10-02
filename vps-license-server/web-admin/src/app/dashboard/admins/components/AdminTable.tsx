@@ -28,6 +28,19 @@ interface AdminTableProps {
   onUnban: (user: User) => void;
 }
 
+function getPageNumbers(current: number, total: number): (number | string)[] {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 3) {
+    return [1, 2, 3, "...", total];
+  }
+  if (current >= total - 2) {
+    return [1, "...", total - 2, total - 1, total];
+  }
+  return [1, "...", current, "...", total];
+}
+
 export function AdminTable({
   loading,
   pageItems,
@@ -233,6 +246,11 @@ export function AdminTable({
             {rangeStart} - {rangeEnd}
           </strong>{" "}
           trong <strong>{totalFiltered} admin</strong>
+          {totalPages > 0 && (
+            <span>
+              {" "}(Trang <strong>{safePage} / {totalPages}</strong>)
+            </span>
+          )}
         </p>
         <div className="adm-pager">
           <button
@@ -243,18 +261,24 @@ export function AdminTable({
           >
             Trước
           </button>
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`adm-pager-btn${
-                p === safePage ? " adm-pager-btn--active" : ""
-              }`}
-              onClick={() => setPage(p)}
-            >
-              {p}
-            </button>
-          ))}
+          {getPageNumbers(safePage, totalPages).map((p, i) =>
+            typeof p === "number" ? (
+              <button
+                key={p}
+                type="button"
+                className={`adm-pager-btn${
+                  p === safePage ? " adm-pager-btn--active" : ""
+                }`}
+                onClick={() => setPage(p)}
+              >
+                {p}
+              </button>
+            ) : (
+              <span key={`ellipsis-${i}`} className="adm-pager-ellipsis" style={{ padding: "0 4px", color: "#94a3b8" }}>
+                ...
+              </span>
+            )
+          )}
           <button
             type="button"
             className="adm-pager-btn"
