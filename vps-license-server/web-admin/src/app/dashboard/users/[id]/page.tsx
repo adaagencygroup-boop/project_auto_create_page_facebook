@@ -125,8 +125,25 @@ export default function UserDetailPage() {
     if (!confirm(`Mở khóa tài khoản ${user.username}?`)) return;
     setActionLoading(true);
     try {
-      await api.unbanUser(user.id);
+      const res: any = await api.unbanUser(user.id);
       await loadUserDetail();
+      const statusMap: Record<string, string> = {
+        pending: "Chờ duyệt",
+        approved: "Đã duyệt",
+        rejected: "Bị từ chối",
+        expired: "Hết hạn",
+      };
+      const restoredName = (res && res.status && statusMap[res.status]) || "";
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: {
+            msg: restoredName
+              ? `Đã mở khóa và khôi phục trạng thái: ${restoredName}`
+              : "Đã mở khóa tài khoản thành công",
+            type: "success",
+          },
+        })
+      );
     } catch (e: any) {
       alert(e.message || "Lỗi khi mở khóa");
     } finally {
@@ -282,7 +299,7 @@ export default function UserDetailPage() {
               <div className="ud-user-header-left">
                 <div className="ud-avatar">
                   <FigmaUserAvatarIcon />
-                  <span className="ud-avatar-online" />
+                  {user.is_online && <span className="ud-avatar-online" />}
                 </div>
                 <div className="ud-user-name-group">
                   <h2 className="ud-username">{user.username}</h2>
@@ -454,17 +471,34 @@ export default function UserDetailPage() {
             <div className="ud-actions-stack">
               <button
                 type="button"
-                onClick={() => setIsExtendModalOpen(true)}
-                disabled={actionLoading || user.status === "banned" || user.status === "rejected"}
+                onClick={() => {
+                  if (user.status === "pending") {
+                    window.dispatchEvent(
+                      new CustomEvent("app_toast", {
+                        detail: {
+                          msg: "Tài khoản đang chờ duyệt. Vui lòng phê duyệt tài khoản trước khi gia hạn.",
+                          type: "error",
+                        },
+                      })
+                    );
+                    return;
+                  }
+                  setIsExtendModalOpen(true);
+                }}
+                disabled={actionLoading || user.status === "banned" || user.status === "rejected" || user.status === "pending"}
                 title={
-                  user.status === "banned"
+                  user.status === "pending"
+                    ? "Tài khoản đang chờ duyệt. Vui lòng phê duyệt tài khoản trước khi gia hạn."
+                    : user.status === "banned"
                     ? "Tài khoản đang bị khóa"
                     : user.status === "rejected"
                     ? "Tài khoản đang bị từ chối"
                     : undefined
                 }
                 className={`ud-btn ud-btn--renew ${
-                  user.status === "banned" || user.status === "rejected" ? "opacity-50 cursor-not-allowed" : ""
+                  user.status === "banned" || user.status === "rejected" || user.status === "pending"
+                    ? "opacity-50 cursor-not-allowed"
+                    : ""
                 }`}
               >
                 <Zap className="w-4 h-4 fill-white stroke-none" />

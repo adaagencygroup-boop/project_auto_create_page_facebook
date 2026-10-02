@@ -96,35 +96,59 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
   );
 }
 
-function formatRelativeActivity(lastLoginAt: string): { label: string; tone: "green" | "amber" | "slate" } {
-  const s = lastLoginAt.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(lastLoginAt) ? lastLoginAt : `${lastLoginAt}Z`;
+function formatRelativeActivity(
+  lastActiveAt?: string | null,
+  isOnline?: boolean,
+  lastLoginAt?: string | null
+): { label: string; tone: "green" | "amber" | "slate" } {
+  if (isOnline) {
+    return { label: "Online", tone: "green" };
+  }
+
+  const effectiveTimeStr = lastActiveAt || lastLoginAt;
+  if (!effectiveTimeStr) {
+    return { label: "—", tone: "slate" };
+  }
+
+  const s = effectiveTimeStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(effectiveTimeStr) ? effectiveTimeStr : `${effectiveTimeStr}Z`;
   const time = new Date(s).getTime();
-  const diffMs = Date.now() - (isNaN(time) ? new Date(lastLoginAt).getTime() : time);
-  if (Number.isNaN(diffMs) || diffMs < 0) return { label: "Online", tone: "green" };
+  const diffMs = Date.now() - (isNaN(time) ? new Date(effectiveTimeStr).getTime() : time);
+  if (Number.isNaN(diffMs) || diffMs < 0) return { label: "Vừa xong", tone: "green" };
 
   const mins = Math.floor(diffMs / 60000);
-  if (mins < 5) return { label: "Online", tone: "green" };
-  if (mins < 60) return { label: mins <= 1 ? "Vừa xong" : `${mins} phút trước`, tone: "green" };
+  if (mins < 1) return { label: "Vừa xong", tone: "green" };
+  if (mins < 60) return { label: `${mins} phút trước`, tone: "green" };
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return { label: hours === 1 ? "1 giờ trước" : `${hours} giờ trước`, tone: "amber" };
+  if (hours < 24) return { label: `${hours} giờ trước`, tone: "amber" };
   const days = Math.floor(hours / 24);
-  if (days < 7) return { label: days === 1 ? "1 ngày trước" : `${days} ngày trước`, tone: "slate" };
+  if (days < 7) return { label: `${days} ngày trước`, tone: "slate" };
   return { label: new Date(s).toLocaleDateString("vi-VN"), tone: "slate" };
 }
 
-function ActivityCell({ status, lastLoginAt }: { status: string; lastLoginAt?: string | null }) {
-  // Với tài khoản Chờ duyệt hoặc chưa từng đăng nhập: hiển thị dấu gạch ngang (—)
-  if (status === "pending" || !lastLoginAt) {
+function ActivityCell({
+  status,
+  lastLoginAt,
+  lastActiveAt,
+  isOnline,
+}: {
+  status: string;
+  lastLoginAt?: string | null;
+  lastActiveAt?: string | null;
+  isOnline?: boolean;
+}) {
+  const effectiveTimeStr = lastActiveAt || lastLoginAt;
+  // Với tài khoản Chờ duyệt hoặc chưa từng có hoạt động/đăng nhập: hiển thị dấu gạch ngang (—)
+  if (status === "pending" || (!effectiveTimeStr && !isOnline)) {
     return <span className="ut-dash" title="Chưa đăng nhập">—</span>;
   }
 
-  const { label, tone } = formatRelativeActivity(lastLoginAt);
+  const { label, tone } = formatRelativeActivity(lastActiveAt, isOnline, lastLoginAt);
 
   if (label === "Online") {
     return (
       <span
         className="ut-pill ut-pill--activity ut-pill--approved"
-        title={`Đăng nhập gần nhất: ${new Date(lastLoginAt).toLocaleString("vi-VN")}`}
+        title={effectiveTimeStr ? `Đang hoạt động (Đăng nhập: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")})` : "Đang hoạt động"}
       >
         <StatusDot tone="green" />
         Online
@@ -144,7 +168,7 @@ function ActivityCell({ status, lastLoginAt }: { status: string; lastLoginAt?: s
   return (
     <span
       className={`ut-pill ut-pill--activity ${pillClass}`}
-      title={`Đăng nhập gần nhất: ${new Date(lastLoginAt).toLocaleString("vi-VN")}`}
+      title={effectiveTimeStr ? `Hoạt động/Đăng xuất gần nhất: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")}` : ""}
     >
       <StatusDot tone={tone} />
       {label}
@@ -330,7 +354,22 @@ export default function UserTable({
     if (!confirm(`Xác nhận MỞ KHÓA tài khoản ${user.username}?`)) return;
     setActionLoading(user.id);
     try {
-      await api.unbanUser(user.id);
+      const res: any = await api.unbanUser(user.id);
+      const statusMap: Record<string, string> = {
+        pending: "Chờ duyệt",
+        approved: "Đã duyệt",
+        rejected: "Bị từ chối",
+        expired: "Hết hạn",
+      };
+      const restoredStatusName = (res && res.status && statusMap[res.status]) || "";
+      const toastMsg = restoredStatusName
+        ? `Đã mở khóa tài khoản ${user.username} và khôi phục trạng thái: ${restoredStatusName}`
+        : `Đã mở khóa tài khoản ${user.username}`;
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: toastMsg, type: "success" },
+        })
+      );
       onRefresh();
     } catch (e: any) {
       alert(e.message || "Lỗi khi mở khóa tài khoản");
@@ -485,6 +524,10 @@ export default function UserTable({
                                   <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
                                   {new Date(u.expired_at).toLocaleDateString("vi-VN")}
                                 </span>
+                              ) : u.status === "approved" ? (
+                                <span className="ut-expiry text-amber-600 font-medium text-xs">
+                                  Chưa cấp hạn
+                                </span>
                               ) : (
                                 <span className="ut-dash">—</span>
                               )}
@@ -493,7 +536,12 @@ export default function UserTable({
 
                           {visibleColumns.activity && (
                             <td className="ut-td ut-td--center">
-                              <ActivityCell status={u.status} lastLoginAt={u.last_login_at} />
+                              <ActivityCell
+                                status={u.status}
+                                lastLoginAt={u.last_login_at}
+                                lastActiveAt={u.last_active_at}
+                                isOnline={u.is_online}
+                              />
                             </td>
                           )}
 
@@ -670,7 +718,7 @@ export default function UserTable({
               </button>
             ) : (
               <>
-                {menuUser.status === "pending" && (
+                {menuUser.status === "pending" ? (
                   <button
                     type="button"
                     className="ut-menu-item ut-menu-item--approve"
@@ -682,18 +730,19 @@ export default function UserTable({
                     <span className="ut-menu-icon ut-menu-icon--approve" aria-hidden />
                     Phê duyệt người dùng
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ut-menu-item"
+                    onClick={() => {
+                      setSelectedUserForExtend(menuUser);
+                      closeMenu();
+                    }}
+                  >
+                    <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
+                    Gia hạn
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className="ut-menu-item"
-                  onClick={() => {
-                    setSelectedUserForExtend(menuUser);
-                    closeMenu();
-                  }}
-                >
-                  <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
-                  Gia hạn
-                </button>
                 <button
                   type="button"
                   className="ut-menu-item"

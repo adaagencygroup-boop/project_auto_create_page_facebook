@@ -28,8 +28,16 @@ async def lifespan(app: FastAPI):
     from app.models.user import User
     from app.models.notification import SystemNotification
     from app.models.user_session import UserSession
+    from sqlalchemy import text
     try:
         Base.metadata.create_all(bind=engine)
+        with engine.connect() as conn:
+            # Tự động khắc phục các tài khoản thường có status 'approved' nhưng chưa từng được cấp hạn -> đưa về 'pending'
+            conn.execute(text(
+                "UPDATE users SET status = 'pending' "
+                "WHERE status = 'approved' AND expired_at IS NULL AND (role NOT IN ('admin', 'superadmin') OR role IS NULL)"
+            ))
+            conn.commit()
         logger.info("✅ VPS License Server started. Database initialized.")
     except Exception as e:
         logger.warning(f"⚠️ Database init warning: {e}")

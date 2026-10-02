@@ -173,29 +173,43 @@ def _days_remaining(user: User) -> Optional[int]:
 
 # ─────────────── USER MANAGEMENT ───────────────
 
-@router.get("/users", response_model=List[UserResponse])
-async def list_users(
-    status_filter: Optional[str] = None,
-    db: Session = Depends(get_db)
-):
-    """Lấy danh sách user người dùng thường (loại trừ admin/superadmin), tùy chọn lọc theo status."""
-    now = datetime.utcnow()
-    db.query(User).filter(
-        User.status == "approved",
-        User.expired_at != None,
-        User.expired_at <= now
-    ).update({"status": "expired"}, synchronize_session=False)
-    db.commit()
+def _populate_user_activity(db: Session, users: List[User]) -> List[UserResponse]:
+    """Tạo danh sách UserResponse kèm thông tin is_online và last_active_at thực tế từ UserSession."""
+    if not users:
+        return []
 
-    query = db.query(User).filter(
-        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
-    )
-    if status_filter:
-        query = query.filter(User.status == status_filter)
-    users = query.order_by(User.created_at.desc()).all()
+    user_ids = [u.id for u in users]
+    cutoff = datetime.utcnow() - timedelta(minutes=15)
+
+    # 1. Tìm danh sách user_id có session đang active (is_active=True, logout_at=None, last_active_at >= cutoff)
+    active_rows = db.query(UserSession.user_id).filter(
+        UserSession.user_id.in_(user_ids),
+        UserSession.is_active == True,
+        UserSession.logout_at == None,
+        UserSession.last_active_at >= cutoff
+    ).distinct().all()
+    active_set = {r[0] for r in active_rows}
+
+    # 2. Tìm mốc thời gian hoạt động / đăng xuất / đăng nhập mới nhất của từng user
+    sessions = db.query(UserSession).filter(
+        UserSession.user_id.in_(user_ids)
+    ).order_by(
+        UserSession.user_id,
+        UserSession.logout_at.desc().nullslast(),
+        UserSession.last_active_at.desc(),
+        UserSession.login_at.desc()
+    ).all()
+
+    last_active_map = {}
+    for s in sessions:
+        if s.user_id not in last_active_map:
+            last_time = s.logout_at or s.last_active_at or s.login_at
+            last_active_map[s.user_id] = last_time
 
     result = []
     for u in users:
+        is_online = u.id in active_set
+        last_active = last_active_map.get(u.id) or u.last_login_at
         r = UserResponse(
             id=u.id,
             username=u.username,
@@ -209,9 +223,42 @@ async def list_users(
             last_login_at=getattr(u, 'last_login_at', None),
             last_login_ip=getattr(u, 'last_login_ip', None),
             last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
+            is_online=is_online,
+            last_active_at=last_active,
         )
         result.append(r)
     return result
+
+
+@router.get("/users", response_model=List[UserResponse])
+async def list_users(
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    """Lấy danh sách user người dùng thường (loại trừ admin/superadmin), tùy chọn lọc theo status."""
+    now = datetime.utcnow()
+    db.query(User).filter(
+        User.status == "approved",
+        User.expired_at != None,
+        User.expired_at <= now
+    ).update({"status": "expired"}, synchronize_session=False)
+    # Đảm bảo luồng phê duyệt: Tài khoản thường ở trạng thái approved bắt buộc phải có expired_at
+    # Nếu chưa từng được cấp expired_at -> đưa về pending để admin phê duyệt và cấp thời hạn
+    db.query(User).filter(
+        User.status == "approved",
+        User.expired_at == None,
+        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
+    ).update({"status": "pending"}, synchronize_session=False)
+    db.commit()
+
+    query = db.query(User).filter(
+        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
+    )
+    if status_filter:
+        query = query.filter(User.status == status_filter)
+    users = query.order_by(User.created_at.desc()).all()
+
+    return _populate_user_activity(db, users)
 
 
 @router.get("/admins", response_model=List[UserResponse])
@@ -239,24 +286,7 @@ async def list_admins(
         query = query.filter(User.status == status_filter)
     users = query.order_by(User.created_at.desc()).all()
     
-    result = []
-    for u in users:
-        r = UserResponse(
-            id=u.id,
-            username=u.username,
-            contact_info=u.contact_info,
-            hwid=u.hwid,
-            role=u.role,
-            status=u.status,
-            expired_at=u.expired_at,
-            created_at=u.created_at,
-            days_remaining=_days_remaining(u),
-            last_login_at=getattr(u, 'last_login_at', None),
-            last_login_ip=getattr(u, 'last_login_ip', None),
-            last_hwid_reset_at=getattr(u, 'last_hwid_reset_at', None),
-        )
-        result.append(r)
-    return result
+    return _populate_user_activity(db, users)
 
 
 @router.post("/users", response_model=UserResponse)
@@ -273,7 +303,12 @@ async def create_user_by_admin(
     if existing:
         raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại trên hệ thống")
 
-    expired_at = datetime.utcnow() + timedelta(days=payload.days)
+    # Nếu trạng thái là pending thì không cấp thời hạn cho đến khi admin phê duyệt
+    if payload.status == "pending":
+        expired_at = None
+    else:
+        expired_at = datetime.utcnow() + timedelta(days=payload.days)
+
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),
@@ -303,18 +338,7 @@ async def create_user_by_admin(
     )
 
     logger.info(f"Admin created user {user.username} with role={user.role} and {payload.days} days")
-    return UserResponse(
-        id=user.id,
-        username=user.username,
-        contact_info=user.contact_info,
-        hwid=user.hwid,
-        role=user.role,
-        status=user.status,
-        expired_at=user.expired_at,
-        created_at=user.created_at,
-        days_remaining=_days_remaining(user),
-        last_hwid_reset_at=getattr(user, 'last_hwid_reset_at', None),
-    )
+    return _populate_user_activity(db, [user])[0]
 
 
 @router.put("/users/{user_id}", response_model=UserResponse)
@@ -345,15 +369,37 @@ async def edit_user_by_admin(
     if payload.days is not None:
         changes.append(f"hạn dùng (+{payload.days} ngày)")
 
+    effective_status = payload.status if payload.status is not None else user.status
+    if payload.days is not None:
+        if effective_status == "pending":
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể cấp hoặc gia hạn thời hạn sử dụng cho tài khoản đang ở trạng thái Chờ duyệt. Vui lòng Phê duyệt tài khoản trước."
+            )
+        if effective_status == "rejected":
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể cấp hoặc gia hạn thời hạn sử dụng cho tài khoản đã bị từ chối."
+            )
+
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
+        if payload.status == "approved":
+            # Đảm bảo luồng Phê duyệt: Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng
+            if not user.expired_at and (payload.days is None or payload.days <= 0):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng. Vui lòng cấp số ngày sử dụng."
+                )
+        elif payload.status == "pending":
+            user.expired_at = None
         user.status = payload.status
     if payload.role is not None:
         user.role = payload.role
     if payload.password:
         user.password_hash = hash_password(payload.password)
-    if payload.days is not None:
+    if payload.days is not None and user.status != "pending":
         user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
         now = datetime.utcnow()
         if user.status != "banned":
@@ -477,20 +523,7 @@ async def edit_user_by_admin(
             extra={"status": user.status, "expired_at": user.expired_at.isoformat() if user.expired_at else None}
         )
 
-    return UserResponse(
-        id=user.id,
-        username=user.username,
-        contact_info=user.contact_info,
-        hwid=user.hwid,
-        role=user.role,
-        status=user.status,
-        expired_at=user.expired_at,
-        created_at=user.created_at,
-        days_remaining=_days_remaining(user),
-        last_login_at=getattr(user, 'last_login_at', None),
-        last_login_ip=getattr(user, 'last_login_ip', None),
-        last_hwid_reset_at=getattr(user, 'last_hwid_reset_at', None),
-    )
+    return _populate_user_activity(db, [user])[0]
 
 
 @router.put("/users/{user_id}/approve")
@@ -569,6 +602,23 @@ async def extend_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
+
+    # Chặn gia hạn cho người dùng chưa được phê duyệt hoặc đang bị từ chối / khóa
+    if user.status == "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Tài khoản đang ở trạng thái Chờ duyệt. Không thể gia hạn cho tài khoản chưa được phê duyệt. Vui lòng Phê duyệt tài khoản trước."
+        )
+    if user.status == "rejected":
+        raise HTTPException(
+            status_code=400,
+            detail="Tài khoản đã bị từ chối không thể gia hạn. Vui lòng phê duyệt lại tài khoản trước khi cấp hạn sử dụng."
+        )
+    if user.status == "banned":
+        raise HTTPException(
+            status_code=400,
+            detail="Tài khoản đang bị khóa không thể gia hạn. Vui lòng mở khóa tài khoản trước."
+        )
 
     base = user.expired_at if user.expired_at and user.expired_at > datetime.utcnow() else datetime.utcnow()
     old_expired = user.expired_at.isoformat() if user.expired_at else None
@@ -704,7 +754,7 @@ async def unban_user(
     user_id: int,
     db: Session = Depends(get_db)
 ):
-    """Mở khóa tài khoản."""
+    """Mở khóa tài khoản: Khôi phục về đúng trạng thái ban đầu trước khi bị khóa (pending/approved/expired/rejected)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
@@ -714,13 +764,49 @@ async def unban_user(
         require_superadmin(request)
     
     old_status = user.status
-    user.status = "approved"
+    target_status = None
+
+    # Cách 1: Tận dụng bảng admin_activity_logs có sẵn để lấy trạng thái trước khi bị ban
+    log = db.query(AdminActivityLog).filter(
+        AdminActivityLog.target_uid == user.id,
+        AdminActivityLog.action_type == "ban_user"
+    ).order_by(AdminActivityLog.created_at.desc()).first()
+    if log and "->" in (log.change_detail or ""):
+        cand = log.change_detail.split("->")[0].strip()
+        if cand in ("pending", "approved", "rejected", "expired"):
+            target_status = cand
+
+    # Cách 2: Suy luận từ trường expired_at sẵn có nếu không tìm thấy log phù hợp
+    if not target_status or target_status == "banned":
+        if not user.expired_at:
+            target_status = "pending"
+        elif user.expired_at <= datetime.utcnow():
+            target_status = "expired"
+        else:
+            target_status = "approved"
+
+    # Đảm bảo luồng Phê duyệt:
+    # Tài khoản chỉ được phép ở trạng thái approved nếu đã có expired_at hợp lệ
+    if target_status == "approved":
+        if not user.expired_at:
+            target_status = "pending"
+        elif user.expired_at <= datetime.utcnow():
+            target_status = "expired"
+
+    user.status = target_status
+
+    status_name_vi = {
+        "pending": "Chờ duyệt",
+        "approved": "Đã duyệt",
+        "rejected": "Bị từ chối",
+        "expired": "Hết hạn",
+    }.get(target_status, target_status)
 
     notif = SystemNotification(
         user_id=user.id,
         type="ACCOUNT_ALERT",
         target="user",
-        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!"
+        message=f"Tài khoản của bạn đã được MỞ KHÓA bởi Admin! Trạng thái hiện tại: {status_name_vi}"
     )
     db.add(notif)
     db.commit()
@@ -733,7 +819,7 @@ async def unban_user(
         action_type="unban_user",
         target_username=user.username,
         target_uid=user.id,
-        change_detail=f"{old_status} -> approved (mo khoa)",
+        change_detail=f"{old_status} -> {target_status} (mo khoa)",
         result="success",
         ip_address=ip_address,
         user_agent=ua,
@@ -742,15 +828,16 @@ async def unban_user(
     broadcast_client_event(
         user.username,
         action="unbanned",
-        message="Tài khoản của bạn đã được MỞ KHÓA bởi Admin!",
+        message=f"Tài khoản của bạn đã được MỞ KHÓA bởi Admin! Trạng thái: {status_name_vi}",
         extra={
             "id": notif.id,
             "type": notif.type,
+            "status": target_status,
             "created_at": notif.created_at.isoformat() if notif.created_at else datetime.utcnow().isoformat()
         }
     )
 
-    return {"message": f"User {user.username} unbanned"}
+    return {"message": f"User {user.username} unbanned", "status": target_status}
 
 
 @router.delete("/users/{user_id}")
