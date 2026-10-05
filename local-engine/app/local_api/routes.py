@@ -263,7 +263,10 @@ async def _check_imported_account_statuses(uids: List[str], owner_username: Opti
             checked += len(batch)
             live += sum(status == "live" for status in batch.values())
             die += sum(status == "die" for status in batch.values())
-            broadcast("info", f"Đã kiểm tra Live/Die sau import: {checked}/{len(uids)} UID")
+            broadcast(
+                "info", f"Đã kiểm tra Live/Die sau import: {checked}/{len(uids)} UID",
+                extra={"event": "account_statuses_updated", "statuses": batch},
+            )
 
         broadcast("success", f"Hoàn tất kiểm tra sau import: {live} Live, {die} Die, {unknown} chưa xác định")
     except Exception as exc:

@@ -195,49 +195,161 @@ export function parsePageLines(rawText: string, sep: string): ParsedPageData[] {
 export interface PageValidationResult {
   isValid: boolean;
   errors: string[];
+  isNameMissing: boolean;
   isPhoneMissing: boolean;
   isPhoneInvalid: boolean;
+  isEmailMissing: boolean;
   isEmailInvalid: boolean;
+  isAddressMissing: boolean;
+  isAddressInvalid: boolean;
+  isDuplicateInList?: boolean;
+  isDuplicateForUid?: boolean;
+  earlierRound?: number;
 }
 
-export function validatePageItem(item: ParsedPageData): PageValidationResult {
+export function validatePageItem(
+  item: ParsedPageData,
+  duplicateContext?: {
+    isDuplicateInList?: boolean;
+    isDuplicateForUid?: boolean;
+    earlierRound?: number;
+  }
+): PageValidationResult {
   const errors: string[] = [];
 
   // 1. Tên Page: bắt buộc
-  if (!item.page_name || item.page_name.trim().length === 0) {
+  const isNameMissing = !item.page_name || item.page_name.trim().length === 0;
+  if (isNameMissing) {
     errors.push("Thiếu tên Fanpage");
   }
 
-  // 2. Số điện thoại: bắt buộc và phải là định dạng số (8 - 15 chữ số)
+  // 2. Số điện thoại: bắt buộc, chuẩn hóa ký tự phân tách và kiểm tra định dạng
   const rawPhone = (item.phone || "").trim();
   const isPhoneMissing = rawPhone.length === 0;
   let isPhoneInvalid = false;
   if (isPhoneMissing) {
     errors.push("Thiếu số điện thoại");
   } else {
+    // Làm sạch dấu cách, chấm, gạch nối, ngoặc
     const cleanDigits = rawPhone.replace(/[\s\-\.\(\)]/g, "");
-    if (!/^\+?[0-9]{8,15}$/.test(cleanDigits)) {
+    // Chuẩn Việt Nam: 10 chữ số, đầu 03, 05, 07, 08, 09 hoặc +84/84
+    const isVnPhone = /^(0|\+?84)(3|5|7|8|9)[0-9]{8}$/.test(cleanDigits);
+    // Chuẩn quốc tế E.164: 8 đến 15 chữ số
+    const isIntlPhone = /^\+?[1-9][0-9]{7,14}$/.test(cleanDigits);
+    // Chặn số giả lập lặp vô nghĩa (như 0000000000, 1111111111)
+    const isRepeatedDigits = /^(\d)\1{7,}$/.test(cleanDigits.replace(/^\+/, ""));
+
+    if ((!isVnPhone && !isIntlPhone) || isRepeatedDigits) {
       isPhoneInvalid = true;
-      errors.push("Số điện thoại không hợp lệ (cần 8 - 15 chữ số)");
+      errors.push("Số điện thoại không hợp lệ (cần 10 số đầu 03/05/07/08/09 hoặc 8-15 số quốc tế)");
     }
   }
 
-  // 3. Email: nếu có nhập thì phải chứa @ và tên miền hợp lệ
+  // 3. Email: bắt buộc và phải chứa @ và tên miền hợp lệ
   const rawEmail = (item.email || "").trim();
+  const isEmailMissing = rawEmail.length === 0;
   let isEmailInvalid = false;
-  if (rawEmail.length > 0) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
-      isEmailInvalid = true;
-      errors.push("Email không đúng cấu trúc (thiếu @ hoặc tên miền)");
+  if (isEmailMissing) {
+    errors.push("Thiếu Email");
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    isEmailInvalid = true;
+    errors.push("Email không đúng cấu trúc (thiếu @ hoặc tên miền)");
+  }
+
+  // 4. Địa chỉ: bắt buộc, tối thiểu 5 ký tự và phải chứa tên địa danh có nghĩa
+  const rawAddress = (item.address || "").trim();
+  const isAddressMissing = rawAddress.length === 0;
+  let isAddressInvalid = false;
+  if (isAddressMissing) {
+    errors.push("Thiếu Địa chỉ");
+  } else {
+    const isTooShort = rawAddress.length < 5;
+    const isOnlyNumbers = /^\d+$/.test(rawAddress.replace(/[\s\-\.\,\/]/g, ""));
+    const isOnlySpecial = /^[^a-zA-Z0-9\u00C0-\u1EF9]+$/.test(rawAddress);
+    const letterMatches = rawAddress.match(/[a-zA-Z\u00C0-\u1EF9]/g);
+    const hasEnoughLetters = letterMatches && letterMatches.length >= 3;
+
+    if (isTooShort || isOnlyNumbers || isOnlySpecial || !hasEnoughLetters) {
+      isAddressInvalid = true;
+      errors.push("Địa chỉ không hợp lệ (cần tối thiểu 5 ký tự và có tên địa danh cụ thể)");
     }
+  }
+
+  // 5. Kiểm tra trùng lặp
+  const isDuplicateForUid = !!duplicateContext?.isDuplicateForUid;
+  const isDuplicateInList = !!duplicateContext?.isDuplicateInList;
+  if (duplicateContext?.earlierRound) {
+    errors.push(`Tài khoản này đã được gán tạo page '${item.page_name}' ở Vòng ${duplicateContext.earlierRound} (Trùng lặp qua các vòng)`);
+  } else if (isDuplicateForUid) {
+    errors.push(`Tài khoản này bị gán tạo page '${item.page_name}' nhiều lần ở các vòng khác nhau (Trùng lặp)`);
+  } else if (isDuplicateInList) {
+    errors.push(`Trùng tên Fanpage '${item.page_name}' trong danh sách`);
   }
 
   return {
     isValid: errors.length === 0,
     errors,
+    isNameMissing,
     isPhoneMissing,
     isPhoneInvalid,
+    isEmailMissing,
     isEmailInvalid,
+    isAddressMissing,
+    isAddressInvalid,
+    isDuplicateInList,
+    isDuplicateForUid,
+    earlierRound: duplicateContext?.earlierRound,
+  };
+}
+
+export function deduplicatePageLines(
+  rawText: string,
+  sep: string
+): { newText: string; duplicateCount: number } {
+  const effectiveSep = !sep || sep.trim() === "" ? "|" : sep;
+  const lines = rawText.split("\n");
+  const seenNames = new Set<string>();
+  const uniqueLines: string[] = [];
+  let duplicateCount = 0;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    let parts: string[] = [];
+    if (effectiveSep === "\\t" || effectiveSep === "\t") {
+      parts = trimmed.split("\t");
+    } else {
+      parts = trimmed.split(effectiveSep);
+    }
+    parts = parts.map((p) => p.trim().replace(/^["']|["']$/g, "").trim());
+
+    if (parts.length === 0 || !parts[0]) continue;
+
+    const firstColLower = parts[0].toLowerCase();
+    if (
+      firstColLower === "tên page" ||
+      firstColLower === "page name" ||
+      firstColLower === "ten page" ||
+      firstColLower === "name"
+    ) {
+      uniqueLines.push(line);
+      continue;
+    }
+
+    const normName = firstColLower;
+    if (seenNames.has(normName)) {
+      duplicateCount++;
+      continue;
+    }
+
+    seenNames.add(normName);
+    uniqueLines.push(line);
+  }
+
+  return {
+    newText: uniqueLines.join("\n"),
+    duplicateCount,
   };
 }
 
@@ -269,12 +381,21 @@ export function getAvatarInfo(name?: string, uid?: string) {
 }
 
 export function getAccountBadge(account: Account) {
-  const rawStatus = String(account.status || "live").toLowerCase();
+  if (!account.status) {
+    return {
+      label: "--",
+      className: "text-[#8B90A0] text-[12px] font-medium",
+      dot: "hidden",
+      isUnchecked: true,
+    };
+  }
+  const rawStatus = String(account.status).toLowerCase();
   if (rawStatus === "die" || rawStatus === "dead") {
     return {
       label: "Die",
       className: "bg-[#481D27] border border-[#743A45] text-[#FFAAA9]",
       dot: "bg-[#FF7B7B]",
+      isUnchecked: false,
     };
   }
   if (rawStatus === "checkpoint") {
@@ -282,12 +403,22 @@ export function getAccountBadge(account: Account) {
       label: "Checkpoint",
       className: "bg-[#4B351E] border border-[#8C5E28] text-[#FFC977]",
       dot: "bg-[#FFB95C]",
+      isUnchecked: false,
+    };
+  }
+  if (rawStatus === "live") {
+    return {
+      label: "Live",
+      className: "bg-emerald-950/70 border border-emerald-800/70 text-emerald-400",
+      dot: "bg-emerald-400",
+      isUnchecked: false,
     };
   }
   return {
-    label: "Sống",
-    className: "bg-emerald-950/70 border border-emerald-800/70 text-emerald-400",
-    dot: "bg-emerald-400",
+    label: "--",
+    className: "text-[#8B90A0] text-[12px] font-medium",
+    dot: "hidden",
+    isUnchecked: true,
   };
 }
 
