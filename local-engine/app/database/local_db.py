@@ -193,6 +193,8 @@ class AccountRepo:
 
         if existing:
             for key, value in data.items():
+                if key == "login_status" and existing.login_status == "logged_in" and value == "not_logged_in":
+                    continue
                 setattr(existing, key, value)
             db.commit()
             db.refresh(existing)

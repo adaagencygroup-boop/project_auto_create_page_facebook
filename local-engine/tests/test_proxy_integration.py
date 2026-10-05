@@ -323,20 +323,26 @@ class CreateDriverProxyFlowTests(unittest.TestCase):
         self.assertIsNone(get_active_bridge("TEST_USER_1"))
 
     @patch("app.automation.browser_manager.test_proxy_connectivity")
-    def test_create_driver_fails_when_preflight_fails(self, mock_test_conn):
-        """Khi kiểm tra proxy thất bại -> Phải ném ngoại lệ và TUYỆT ĐỐI không mở Chrome."""
+    @patch("app.automation.browser_manager.webdriver.Chrome")
+    @patch("app.automation.browser_manager.ChromeDriverManager")
+    def test_create_driver_falls_back_when_preflight_fails(self, mock_cdm, mock_chrome_class, mock_test_conn):
+        """Khi kiểm tra proxy thất bại -> Tự động fallback sang Direct IP của máy và tạo driver thành công."""
+        mock_cdm.return_value.install.return_value = "chromedriver.exe"
+        mock_driver_instance = MagicMock()
+        mock_chrome_class.return_value = mock_driver_instance
         mock_test_conn.side_effect = ProxyConnectionError("Proxy timeout")
 
-        with self.assertRaises(ProxyConnectionError):
-            create_driver(
-                uid="TEST_FAIL_USER",
-                proxy="1.2.3.4:8080:baduser:badpass",
-                headless=True,
-                verify_egress=False,
-            )
+        driver = create_driver(
+            uid="TEST_FAIL_USER",
+            proxy="1.2.3.4:8080:baduser:badpass",
+            headless=True,
+            verify_egress=False,
+        )
 
+        self.assertIsNotNone(driver)
         # Không có bridge nào bị rò rỉ
         self.assertIsNone(get_active_bridge("TEST_FAIL_USER"))
+        driver.quit()
 
     @patch("app.automation.browser_manager.test_proxy_connectivity")
     @patch("app.automation.browser_manager.verify_chrome_egress_ip")

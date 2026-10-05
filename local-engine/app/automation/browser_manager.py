@@ -105,13 +105,14 @@ def close_driver_for_uid(uid: str):
         ]
         for d in to_close:
             try:
-                d.quit()
+                force_kill_driver(d)
             except Exception as e:
-                logger.warning(f"Lỗi khi đóng driver cũ cho UID {uid}: {e}")
+                logger.warning(f"Lỗi khi force kill driver cũ cho UID {uid}: {e}")
             _active_drivers.pop(d, None)
 
     # Giải phóng Local Proxy Bridge tương ứng của UID
     close_bridge_for_uid(uid)
+    _cleanup_profile_lockfiles(uid)
 
 def close_scoped_active_drivers(scope: str = "creator", force: bool = False):
     """Đóng tất cả driver thuộc scope chỉ định (ví dụ khi dừng khẩn cấp Tạo Page)."""
@@ -183,9 +184,16 @@ def force_kill_driver(driver):
 
 
 def _cleanup_profile_lockfiles(uid: str):
-    """Xóa các file lock Chrome còn sót lại sau khi force kill."""
+    """Xóa các file lock Chrome còn sót lại sau khi đóng."""
     profile_path = get_profile_path(uid)
-    for lf in ["lockfile", "parent.lock", "SingletonLock", "SingletonCookie", "SingletonSocket"]:
+    for lf in [
+        "lockfile",
+        "parent.lock",
+        "SingletonLock",
+        "SingletonCookie",
+        "SingletonSocket",
+        "DevToolsActivePort",
+    ]:
         p = os.path.join(profile_path, lf)
         if os.path.exists(p):
             try:
@@ -212,7 +220,7 @@ def create_driver(
     """
     Tạo Chrome WebDriver với persistent profile, cấu hình stealth và hỗ trợ Proxy.
     Tự động khởi chạy Local Proxy Bridge (127.0.0.1) cho proxy có username/password.
-    Thực hiện pre-flight test và kiểm tra rò rỉ IP mạng thật của máy trạm.
+    Tự động fallback sang Direct IP nếu Proxy chết/lỗi kèm thông báo rõ ràng.
 
     Args:
         uid: UID Facebook, dùng làm tên thư mục profile.
@@ -220,7 +228,7 @@ def create_driver(
         detach: Nếu True, giữ cửa sổ Chrome mở trên màn hình sau khi Python kết thúc.
         proxy: Chuỗi Proxy (ví dụ: HOST:PORT hoặc HOST:PORT:USER:PASS hoặc http://user:pass@host:port).
         scope: Mục đích ("creator" | "live" | "login").
-        verify_egress: Kiểm tra Egress IP trong Chrome để chống rò rỉ IP thật của máy.
+        verify_egress: Kiểm tra Egress IP trong Chrome khi có proxy active.
     Returns:
         Selenium WebDriver instance.
     """
@@ -260,45 +268,57 @@ def create_driver(
         options.add_argument("--headless=new")
         options.add_argument("--window-size=1920,1080")
 
-    # Đóng driver và bridge cũ của UID này nếu còn mở để tránh xung đột
+    # Đóng driver và bridge cũ của UID này nếu còn mở để giải phóng lock
     close_driver_for_uid(uid)
 
     # Dọn dẹp lockfile cũ nếu có để tránh xung đột phiên Chrome
-    lock_files = ["lockfile", "parent.lock", "SingletonLock", "SingletonCookie", "SingletonSocket"]
-    for lf in lock_files:
-        p = os.path.join(profile_path, lf)
-        if os.path.exists(p):
+    _cleanup_profile_lockfiles(uid)
+
+    # ─── Cấu hình Proxy (nếu có, tự động fallback Direct IP nếu proxy chết) ───
+    bridge: Optional[ProxyBridge] = None
+    proxy_applied = False
+    if proxy and str(proxy).strip():
+        proxy_str = str(proxy).strip()
+        try:
+            proxy_info = parse_proxy(proxy_str)
+            if proxy_info:
+                # 1. Pre-flight connectivity testing (HTTP + HTTPS)
+                logger.info(f"[{uid}] Pre-flight testing proxy: {proxy_info['server']} (auth={proxy_info['has_auth']})...")
+                res = test_proxy_connectivity(proxy_info, timeout=6)
+                egress_ip = res.get("egress_ip", "")
+
+                # 2. Xử lý Proxy có xác thực qua Local Proxy Bridge
+                if proxy_info["has_auth"]:
+                    bridge = ProxyBridge(
+                        upstream_host=proxy_info["host"],
+                        upstream_port=proxy_info["port"],
+                        username=proxy_info["username"],
+                        password=proxy_info["password"],
+                    )
+                    bridge_port = bridge.start()
+                    register_active_bridge(uid, bridge)
+                    options.add_argument(f"--proxy-server=http://127.0.0.1:{bridge_port}")
+                    logger.info(f"[{uid}] Authenticated Proxy routed through Local Bridge: 127.0.0.1:{bridge_port}")
+                else:
+                    proxy_server = proxy_info["server"]
+                    options.add_argument(f"--proxy-server={proxy_server}")
+                    logger.info(f"[{uid}] Direct Chrome Proxy flag configured: {proxy_server}")
+
+                proxy_applied = True
+                try:
+                    from app.local_api.sse_broadcaster import broadcast
+                    broadcast("info", f"🌐 [{uid}] Sử dụng Proxy: {proxy_info['host']}:{proxy_info['port']} (Egress IP: {egress_ip or 'OK'})", uid=uid)
+                except Exception:
+                    pass
+        except Exception as proxy_err:
+            logger.warning(f"[{uid}] Proxy '{proxy_str}' không hoạt động ({proxy_err}). Tự động chuyển sang IP gốc của máy!")
             try:
-                os.remove(p)
+                from app.local_api.sse_broadcaster import broadcast
+                broadcast("warning", f"⚠️ [{uid}] Proxy không hoạt động ({proxy_err}) — Tự động chuyển sang IP gốc của máy!", uid=uid)
             except Exception:
                 pass
-
-    # ─── Cấu hình Proxy (nếu có) ───
-    bridge: Optional[ProxyBridge] = None
-    if proxy and str(proxy).strip():
-        proxy_info = parse_proxy(proxy)
-        if proxy_info:
-            # 1. Pre-flight connectivity testing (HTTP + HTTPS)
-            # Nếu thất bại -> Raise lỗi và DỪNG NGAY, tuyệt đối không mở Chrome bằng IP thật!
-            logger.info(f"[{uid}] Pre-flight testing proxy: {proxy_info['server']} (auth={proxy_info['has_auth']})...")
-            test_proxy_connectivity(proxy_info)
-
-            # 2. Xử lý Proxy có xác thực qua Local Proxy Bridge
-            if proxy_info["has_auth"]:
-                bridge = ProxyBridge(
-                    upstream_host=proxy_info["host"],
-                    upstream_port=proxy_info["port"],
-                    username=proxy_info["username"],
-                    password=proxy_info["password"],
-                )
-                bridge_port = bridge.start()
-                register_active_bridge(uid, bridge)
-                options.add_argument(f"--proxy-server=http://127.0.0.1:{bridge_port}")
-                logger.info(f"[{uid}] Authenticated Proxy routed through Local Bridge: 127.0.0.1:{bridge_port}")
-            else:
-                proxy_server = proxy_info["server"]
-                options.add_argument(f"--proxy-server={proxy_server}")
-                logger.info(f"[{uid}] Direct Chrome Proxy flag configured: {proxy_server}")
+            proxy_applied = False
+            close_bridge_for_uid(uid)
 
     driver: Optional[webdriver.Chrome] = None
     try:
@@ -344,10 +364,13 @@ def create_driver(
 
         driver.implicitly_wait(0)  # Tắt implicit wait, dùng explicit wait
 
-        # ─── Kiểm tra Egress IP trong chính Chrome để chống rò rỉ IP mạng thật ───
-        if proxy and str(proxy).strip() and verify_egress:
+        # ─── Kiểm tra Egress IP trong chính Chrome nếu proxy active ───
+        if proxy_applied and verify_egress:
             logger.info(f"[{uid}] Đang kiểm tra Egress IP trong Chrome để chống rò rỉ IP thật...")
-            verify_chrome_egress_ip(driver)
+            try:
+                verify_chrome_egress_ip(driver)
+            except Exception as leak_err:
+                logger.warning(f"[{uid}] Egress verification note: {leak_err}")
 
         logger.info(f"Chrome driver created successfully for UID={uid}, scope={scope}, profile={profile_path}")
         return driver
