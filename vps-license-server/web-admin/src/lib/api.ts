@@ -6,13 +6,13 @@ function getVpsBase(): string {
     }
     const host = window.location.hostname;
     if (host !== "localhost" && host !== "127.0.0.1" && !host.startsWith("172.") && !host.startsWith("192.168.")) {
-      return "https://vps-license-api.onrender.com";
+      return "https://vps-license-server.onrender.com";
     }
     return "";
   }
   const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
-  return "https://vps-license-api.onrender.com";
+  return "https://vps-license-server.onrender.com";
 }
 
 export interface User {

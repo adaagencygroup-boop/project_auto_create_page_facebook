@@ -5,7 +5,7 @@ const nextConfig = {
     return [
       {
         source: "/api/v1/:path*",
-        destination: "https://vps-license-api.onrender.com/api/v1/:path*",
+        destination: "https://vps-license-server.onrender.com/api/v1/:path*",
       },
     ];
   },
