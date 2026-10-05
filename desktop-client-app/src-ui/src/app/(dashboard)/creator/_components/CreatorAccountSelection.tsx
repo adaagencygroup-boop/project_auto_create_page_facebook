@@ -120,31 +120,6 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
             </button>
           </div>
 
-          {/* Quick Select Actions */}
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              type="button"
-              onClick={() => {
-                const targetUids = creator.filteredAccounts.map((a) => a.uid);
-                creator.setSelectedUids((prev) => Array.from(new Set([...prev, ...targetUids])));
-              }}
-              className="text-[11px] text-sky-400 hover:text-sky-300 hover:underline font-semibold cursor-pointer"
-            >
-              Chọn tất cả đang lọc ({creator.filteredAccounts.length})
-            </button>
-            {creator.selectedUids.length > 0 && (
-              <>
-                <span className="text-gray-600">|</span>
-                <button
-                  type="button"
-                  onClick={() => creator.setSelectedUids([])}
-                  className="text-[11px] text-gray-400 hover:text-rose-400 hover:underline font-semibold cursor-pointer"
-                >
-                  Bỏ chọn tất cả
-                </button>
-              </>
-            )}
-          </div>
         </div>
 
         {/* Table Contents */}
