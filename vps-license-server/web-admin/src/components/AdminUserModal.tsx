@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { User, api } from "@/lib/api";
-import { isValidPhoneNumber } from "@/lib/validation";
+import { isValidPhoneNumber, isValidPassword, validatePassword } from "@/lib/validation";
 import { Eye, EyeOff, Phone, Monitor, Clock, Plus, Check, AlertCircle } from "lucide-react";
 import "./AdminUserModal.css";
 
@@ -25,7 +25,12 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{ username?: boolean; contactInfo?: boolean; password?: boolean }>({});
+  const [fieldErrors, setFieldErrors] = useState<{
+    username?: boolean;
+    contactInfo?: boolean;
+    password?: boolean;
+    customDays?: boolean;
+  }>({});
 
   const PRESET_DURATIONS = [
     { label: "7 ngày", sub: "Dùng thử", days: 7 },
@@ -80,6 +85,9 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     setIsCustomDays(false);
     setDays(selectedDays);
     setCustomDaysInput(String(selectedDays));
+    if (fieldErrors.customDays) {
+      setFieldErrors((prev) => ({ ...prev, customDays: false }));
+    }
   };
 
   const handleSelectCustomDays = () => {
@@ -95,6 +103,9 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     const parsed = parseInt(val, 10);
     if (!isNaN(parsed) && parsed > 0) {
       setDays(parsed);
+      if (fieldErrors.customDays) {
+        setFieldErrors((prev) => ({ ...prev, customDays: false }));
+      }
     }
   };
 
@@ -108,7 +119,7 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     }
 
     // Custom Validation
-    const errors: { username?: boolean; contactInfo?: boolean; password?: boolean } = {};
+    const errors: { username?: boolean; contactInfo?: boolean; password?: boolean; customDays?: boolean } = {};
 
     if (!username.trim()) {
       errors.username = true;
@@ -116,8 +127,20 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
     if (!contactInfo.trim() || !isValidPhoneNumber(contactInfo)) {
       errors.contactInfo = true;
     }
-    if (!user && !password.trim()) {
-      errors.password = true;
+    if (!user) {
+      if (!password.trim() || !isValidPassword(password)) {
+        errors.password = true;
+      }
+    } else {
+      if (password.trim() && !isValidPassword(password)) {
+        errors.password = true;
+      }
+    }
+    if (isCustomDays) {
+      const parsedDays = parseInt(customDaysInput, 10);
+      if (isNaN(parsedDays) || parsedDays <= 0) {
+        errors.customDays = true;
+      }
     }
 
     setFieldErrors(errors);
@@ -132,7 +155,14 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
           setError("Số điện thoại không đúng định dạng. Vui lòng nhập SĐT hợp lệ (ví dụ: 0988123456 hoặc +84988123456)");
         }
       } else if (errors.password) {
-        setError("Vui lòng nhập Mật khẩu khởi tạo!");
+        if (!password.trim() && !user) {
+          setError("Vui lòng nhập Mật khẩu khởi tạo!");
+        } else {
+          const passRes = validatePassword(password);
+          setError(passRes.message || "Mật khẩu không thỏa mãn các yêu cầu bảo mật!");
+        }
+      } else if (errors.customDays) {
+        setError("Số ngày hết hạn bản quyền phải là số nguyên dương lớn hơn 0 (ví dụ: 1, 30, 90...)!");
       } else {
         setError("Vui lòng điền đầy đủ các thông tin bắt buộc (*)");
       }
@@ -321,7 +351,11 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                     }
                   }}
                   placeholder={user ? "Nhập mật khẩu mới nếu muốn đổi" : "Nhập mật khẩu khởi tạo"}
-                  className={`aum-pass-input ${fieldErrors.password ? "aum-input-error" : ""}`}
+                  className={`aum-pass-input ${
+                    fieldErrors.password || (password.trim() !== "" && !isValidPassword(password))
+                      ? "aum-input-error"
+                      : ""
+                  }`}
                 />
                 <button
                   type="button"
@@ -331,6 +365,14 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+
+              {(fieldErrors.password || (password.trim() !== "" && !isValidPassword(password))) && (
+                <span className="text-[11px] text-red-500 mt-1 block font-medium">
+                  {!password.trim()
+                    ? "Vui lòng nhập mật khẩu khởi tạo!"
+                    : validatePassword(password).message}
+                </span>
+              )}
             </div>
           </div>
 
@@ -341,59 +383,56 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
               <h4 className="aum-section-title">2. CẤP BẢN QUYỀN (LICENSE) & THIẾT BỊ HWID</h4>
             </div>
 
-            {status === "pending" ? (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-center gap-2 mb-4">
-                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>
-                  Tài khoản đang ở trạng thái <strong>Chờ duyệt</strong>. Thời hạn bản quyền sẽ không được cấp trước mà sẽ do Admin thiết lập khi Phê duyệt tài khoản.
-                </span>
-              </div>
-            ) : (
-              <div className="aum-form-group">
-                <label className="aum-label">
-                  Thời hạn bản quyền <span className="aum-required">*</span>
-                </label>
+            <div className="aum-form-group">
+              <label className="aum-label">
+                Thời hạn bản quyền <span className="aum-required">*</span>
+              </label>
 
-                <div className="aum-durations-grid">
-                  {PRESET_DURATIONS.map((preset) => {
-                    const isSelected = !isCustomDays && days === preset.days;
-                    return (
-                      <div
-                        key={preset.days}
-                        onClick={() => handleSelectPresetDays(preset.days)}
-                        className={`aum-duration-card ${isSelected ? "aum-duration-card--active" : ""}`}
-                      >
-                        {isSelected && (
-                          <div className="aum-duration-badge">
-                            <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
-                          </div>
-                        )}
-                        <div className="aum-duration-title">{preset.label}</div>
-                        <div className="aum-duration-sub">{preset.sub}</div>
-                      </div>
-                    );
-                  })}
-
-                  {/* Custom days */}
-                  <div
-                    onClick={handleSelectCustomDays}
-                    className={`aum-duration-card aum-duration-card--custom ${
-                      isCustomDays ? "aum-duration-card--active" : ""
-                    }`}
-                  >
-                    {isCustomDays && (
-                      <div className="aum-duration-badge">
-                        <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
-                      </div>
-                    )}
-                    <div className="aum-duration-title">Tùy chỉnh</div>
-                    <div className="aum-duration-sub">
-                      {isCustomDays ? `${days} ngày` : "Chọn ngày..."}
+              <div className="aum-durations-grid">
+                {PRESET_DURATIONS.map((preset) => {
+                  const isSelected = !isCustomDays && days === preset.days;
+                  return (
+                    <div
+                      key={preset.days}
+                      onClick={() => handleSelectPresetDays(preset.days)}
+                      className={`aum-duration-card ${isSelected ? "aum-duration-card--active" : ""}`}
+                    >
+                      {isSelected && (
+                        <div className="aum-duration-badge">
+                          <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                        </div>
+                      )}
+                      <div className="aum-duration-title">{preset.label}</div>
+                      <div className="aum-duration-sub">{preset.sub}</div>
                     </div>
+                  );
+                })}
+
+                {/* Custom days */}
+                <div
+                  onClick={handleSelectCustomDays}
+                  className={`aum-duration-card aum-duration-card--custom ${
+                    isCustomDays ? "aum-duration-card--active" : ""
+                  }`}
+                >
+                  {isCustomDays && (
+                    <div className="aum-duration-badge">
+                      <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                    </div>
+                  )}
+                  <div className="aum-duration-title">Tùy chỉnh</div>
+                  <div className="aum-duration-sub">
+                    {isCustomDays
+                      ? !isNaN(parseInt(customDaysInput, 10)) && parseInt(customDaysInput, 10) > 0
+                        ? `${parseInt(customDaysInput, 10)} ngày`
+                        : "Không hợp lệ"
+                      : "Chọn ngày..."}
                   </div>
                 </div>
+              </div>
 
-                {isCustomDays && (
+              {isCustomDays && (
+                <div>
                   <div className="aum-custom-input-row">
                     <span className="aum-label" style={{ fontSize: "11px" }}>Nhập số ngày:</span>
                     <input
@@ -401,14 +440,27 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                       min={1}
                       value={customDaysInput}
                       onChange={(e) => handleCustomDaysChange(e.target.value)}
-                      className="aum-custom-days-input"
+                      className={`aum-custom-days-input ${
+                        fieldErrors.customDays ||
+                        (customDaysInput !== "" &&
+                          (isNaN(parseInt(customDaysInput, 10)) || parseInt(customDaysInput, 10) <= 0))
+                          ? "aum-input-error"
+                          : ""
+                      }`}
                       placeholder="Số ngày"
                     />
                     <span className="aum-label" style={{ fontSize: "11px" }}>ngày</span>
                   </div>
-                )}
-              </div>
-            )}
+                  {(fieldErrors.customDays ||
+                    (customDaysInput !== "" &&
+                      (isNaN(parseInt(customDaysInput, 10)) || parseInt(customDaysInput, 10) <= 0))) && (
+                    <span className="text-[11px] text-red-500 mt-1 block font-medium">
+                      Số ngày hết hạn phải là số nguyên dương lớn hơn 0 (ví dụ: 1, 30, 90...)
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* HWID Field */}
             <div className="aum-form-group">
@@ -429,64 +481,6 @@ export default function AdminUserModal({ user, isOpen, onClose, onSuccess }: Pro
                   placeholder="Để trống nếu muốn tự động gán HWID khi user login lần đầu"
                   className="aum-hwid-input"
                 />
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 3: INITIAL STATUS & APPROVAL */}
-          <div className="aum-section-3">
-            <div className="aum-section-header">
-              <div className="aum-pill-bar" />
-              <h4 className="aum-section-title">3. THIẾT LẬP TRẠNG THÁI BAN ĐẦU</h4>
-            </div>
-
-            <div className="aum-status-grid">
-              {/* Option 1: Approved */}
-              <div
-                onClick={() => setStatus("approved")}
-                className={`aum-status-card ${
-                  status === "approved"
-                    ? "aum-status-card--approved-active"
-                    : "aum-status-card--approved-inactive"
-                }`}
-              >
-                {status === "approved" ? (
-                  <div className="aum-radio-checked-green">
-                    <div className="aum-radio-dot" />
-                  </div>
-                ) : (
-                  <div className="aum-radio-unchecked" />
-                )}
-                <div className="aum-status-info">
-                  <div className="aum-status-title-green">Đã duyệt & Kích hoạt ngay</div>
-                  <p className="aum-status-desc-green">
-                    Tài khoản có thể đăng nhập vào Tool và sử dụng ngay lập tức.
-                  </p>
-                </div>
-              </div>
-
-              {/* Option 2: Pending */}
-              <div
-                onClick={() => setStatus("pending")}
-                className={`aum-status-card ${
-                  status === "pending"
-                    ? "aum-status-card--pending-active"
-                    : "aum-status-card--pending-inactive"
-                }`}
-              >
-                {status === "pending" ? (
-                  <div className="aum-radio-checked-dark">
-                    <div className="aum-radio-dot" />
-                  </div>
-                ) : (
-                  <div className="aum-radio-unchecked" />
-                )}
-                <div className="aum-status-info">
-                  <div className="aum-status-title-dark">Chờ duyệt (Pending)</div>
-                  <p className="aum-status-desc-dark">
-                    Tài khoản ở chế độ tạm dừng, cần Admin mở khóa thủ công sau.
-                  </p>
-                </div>
               </div>
             </div>
           </div>

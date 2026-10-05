@@ -54,7 +54,7 @@
 .ut-row {
   border-top: 1px solid #f1f5f9;
   background: #ffffff;
-  cursor: pointer;
+  cursor: default;
 }
 
 .ut-row:hover {
