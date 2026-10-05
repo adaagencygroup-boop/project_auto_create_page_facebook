@@ -328,6 +328,25 @@
   font-weight: 500;
   color: #e11d48;
   cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.users-btn-delete:hover:not(:disabled) {
+  background: #ffe4e6;
+}
+
+.users-btn-delete:disabled,
+.users-btn-delete--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+
+.users-btn-delete:disabled img,
+.users-btn-delete--disabled img {
+  opacity: 0.45;
 }
 
 .users-loading {
