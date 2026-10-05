@@ -139,13 +139,22 @@ export default function DesktopLoginPage() {
       if (res.access_token) {
         if (res.status === "expired") {
           localStorage.setItem("user_status", "expired");
-          setSuccessMsg("Đăng nhập thành công (Bản quyền đã hết hạn).");
-          toast.warning("Bản quyền của bạn đã hết hạn! Vui lòng gia hạn để sử dụng đầy đủ tính năng.", "BẢN QUYỀN HẾT HẠN");
-        } else {
-          localStorage.setItem("user_status", res.status || "approved");
-          setSuccessMsg("Đăng nhập thành công! Đang vào phần mềm...");
-          toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", "XÁC THỰC THÀNH CÔNG");
+          localStorage.setItem("expired_username", trimmedUser);
+          saveAuthSession(res.access_token, trimmedUser, rememberMe);
+          setSuccessMsg("Tài khoản đã hết hạn bản quyền. Đang chuyển hướng...");
+          toast.warning(
+            "Bản quyền của bạn đã hết hạn! Vui lòng gia hạn để tiếp tục sử dụng.",
+            "BẢN QUYỀN HẾT HẠN"
+          );
+          setTimeout(() => {
+            router.push("/expired");
+          }, 600);
+          return;
         }
+
+        localStorage.setItem("user_status", res.status || "approved");
+        setSuccessMsg("Đăng nhập thành công! Đang vào phần mềm...");
+        toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", "XÁC THỰC THÀNH CÔNG");
         saveAuthSession(res.access_token, trimmedUser, rememberMe);
         setTimeout(() => {
           router.push("/dashboard");
@@ -196,6 +205,20 @@ export default function DesktopLoginPage() {
         toast.error("Tài khoản đang bị khóa! Đang chuyển hướng...", "TÀI KHOẢN KHÓA");
         setTimeout(() => {
           router.push("/lock-account");
+        }, 400);
+        return;
+      }
+
+      if (
+        errorMsg.includes("LICENSE_EXPIRED") ||
+        errorMsg.toLowerCase().includes("hết hạn")
+      ) {
+        localStorage.setItem("user_status", "expired");
+        localStorage.setItem("expired_username", username.trim());
+        localStorage.setItem("username", username.trim());
+        toast.warning("Tài khoản đã hết hạn bản quyền! Đang chuyển hướng...", "BẢN QUYỀN HẾT HẠN");
+        setTimeout(() => {
+          router.push("/expired");
         }, 400);
         return;
       }

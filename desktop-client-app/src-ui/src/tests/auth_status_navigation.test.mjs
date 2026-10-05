@@ -19,10 +19,7 @@ function resolvePostLoginRoute(res) {
   }
   if (res.access_token) {
     if (res.status === "expired") {
-      // Hiện tại trong login/page.tsx:
-      // localStorage.setItem("user_status", "expired");
-      // router.push("/dashboard");
-      return { route: "/dashboard", action: "redirect_dashboard", userStatus: "expired" };
+      return { route: "/expired", action: "redirect_status", userStatus: "expired" };
     }
     return { route: "/dashboard", action: "redirect_dashboard", userStatus: res.status || "approved" };
   }
