@@ -312,7 +312,7 @@ async def create_user_by_admin(
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),
-        contact_info=payload.contact_info,
+        contact_info=payload.contact_info or "",
         status=payload.status,
         expired_at=expired_at,
         role=payload.role or "user",

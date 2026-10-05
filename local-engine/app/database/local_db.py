@@ -165,14 +165,18 @@ class AccountRepo:
     def get_all(db: Session, owner_username: Optional[str] = None) -> List[FbAccount]:
         query = db.query(FbAccount)
         if owner_username and owner_username.strip():
-            query = query.filter(FbAccount.owner_username == owner_username.strip())
+            query = query.filter(
+                (FbAccount.owner_username == owner_username.strip()) | (FbAccount.owner_username.is_(None))
+            )
         return query.all()
 
     @staticmethod
     def get_by_uid(db: Session, uid: str, owner_username: Optional[str] = None) -> Optional[FbAccount]:
         query = db.query(FbAccount).filter(FbAccount.uid == uid)
         if owner_username and owner_username.strip():
-            query = query.filter(FbAccount.owner_username == owner_username.strip())
+            query = query.filter(
+                (FbAccount.owner_username == owner_username.strip()) | (FbAccount.owner_username.is_(None))
+            )
         return query.first()
 
     @staticmethod
@@ -251,7 +255,9 @@ class PageRepo:
     def get_all(db: Session, owner_username: Optional[str] = None) -> List[CreatedPage]:
         query = db.query(CreatedPage)
         if owner_username and owner_username.strip():
-            query = query.filter(CreatedPage.owner_username == owner_username.strip())
+            query = query.filter(
+                (CreatedPage.owner_username == owner_username.strip()) | (CreatedPage.owner_username.is_(None))
+            )
         return query.order_by(CreatedPage.created_at.desc()).all()
 
     @staticmethod

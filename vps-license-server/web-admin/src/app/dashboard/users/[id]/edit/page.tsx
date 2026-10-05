@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
-import { isValidPhoneNumber } from "@/lib/validation";
+import { isValidPhoneNumber, isValidPassword, validatePassword } from "@/lib/validation";
 import {
   ArrowLeft,
   RotateCw,
@@ -82,6 +82,7 @@ export default function UserEditPage() {
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [phoneError, setPhoneError] = useState<string>("");
+  const [passwordError, setPasswordError] = useState<string>("");
   const [expiryDateInput, setExpiryDateInput] = useState<string>("");
   const datePickerRef = useRef<HTMLInputElement>(null);
 
@@ -283,6 +284,13 @@ export default function UserEditPage() {
       return;
     }
     setPhoneError("");
+
+    if (password.trim() && !isValidPassword(password)) {
+      const passRes = validatePassword(password);
+      setPasswordError(passRes.message || "Mật khẩu không thỏa mãn các yêu cầu bảo mật!");
+      return;
+    }
+    setPasswordError("");
 
     setActionLoading(true);
     try {
@@ -649,9 +657,16 @@ export default function UserEditPage() {
                   <input
                     type={showPassword ? "text" : "password"}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (passwordError) setPasswordError("");
+                    }}
                     placeholder="Nhập nếu muốn đổi mật khẩu mới"
-                    className="w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
+                    className={`w-full h-[42px] bg-white border ${
+                      passwordError || (password.trim() !== "" && !isValidPassword(password))
+                        ? "border-red-500 focus:border-red-500 focus:ring-red-100"
+                        : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
+                    } rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all`}
                   />
                   <button
                     type="button"
@@ -666,6 +681,11 @@ export default function UserEditPage() {
                     )}
                   </button>
                 </div>
+                {(passwordError || (password.trim() !== "" && !isValidPassword(password))) && (
+                  <p className="text-[11px] text-red-500 font-medium mt-0.5">
+                    {passwordError || validatePassword(password).message}
+                  </p>
+                )}
               </div>
 
               {/* Field 6: Expiry Date Box with Datepicker */}

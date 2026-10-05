@@ -49,10 +49,10 @@ export function useCreatorPage() {
   const [adminSearchTerm, setAdminSearchTerm] = useState<string>("");
   const adminDropdownRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
-  const [maxThreads, setMaxThreads] = useState<number>(3);
+  const [maxThreads, setMaxThreads] = useState<number | string>(3);
   const [delayMin, setDelayMin] = useState<number | string>(120);
   const [delayMax, setDelayMax] = useState<number | string>(240);
-  const [repeatCount, setRepeatCount] = useState<number>(1);
+  const [repeatCount, setRepeatCount] = useState<number | string>(1);
   const [countryCode, setCountryCode] = useState<string>("+84");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
   const [geminiModel, setGeminiModel] = useState<string>(() => {
@@ -313,11 +313,22 @@ export function useCreatorPage() {
     if (threadMode === "auto") {
       return maxAllowedThreads;
     }
-    return Math.max(1, Math.min(maxThreads, maxAllowedThreads));
+    const num = typeof maxThreads === "string" ? parseInt(maxThreads, 10) : maxThreads;
+    return Math.max(1, Math.min(isNaN(num) || num < 1 ? 1 : num, maxAllowedThreads));
   }, [threadMode, maxAllowedThreads, maxThreads]);
 
-  const handleUpdateThreads = (val: number) => {
-    const safe = Math.max(1, Math.min(val, maxAllowedThreads));
+  const handleUpdateThreads = (val: number | string) => {
+    if (val === "" || val === undefined || val === null) {
+      setMaxThreads("");
+      return;
+    }
+    const parsed = typeof val === "string" ? parseInt(val.replace(/\D/g, ""), 10) : val;
+    if (isNaN(parsed) || parsed < 1) {
+      setMaxThreads(1);
+      localApi.saveSetting("threads", "1").catch(() => {});
+      return;
+    }
+    const safe = Math.max(1, Math.min(parsed, maxAllowedThreads));
     setMaxThreads(safe);
     localApi.saveSetting("threads", String(safe)).catch(() => {});
   };
@@ -330,8 +341,18 @@ export function useCreatorPage() {
     }
   }, [threadMode, maxAllowedThreads, isMounted]);
 
-  const handleUpdateRepeatCount = (val: number) => {
-    const safe = Math.max(1, Math.min(val, 100));
+  const handleUpdateRepeatCount = (val: number | string) => {
+    if (val === "" || val === undefined || val === null) {
+      setRepeatCount("");
+      return;
+    }
+    const parsed = typeof val === "string" ? parseInt(val.replace(/\D/g, ""), 10) : val;
+    if (isNaN(parsed) || parsed < 1) {
+      setRepeatCount(1);
+      localApi.saveSetting("repeat_count", "1").catch(() => {});
+      return;
+    }
+    const safe = Math.max(1, Math.min(parsed, 100));
     setRepeatCount(safe);
     localApi.saveSetting("repeat_count", String(safe)).catch(() => {});
   };
@@ -399,7 +420,7 @@ export function useCreatorPage() {
   useEffect(() => {
     if (threadMode === "auto") {
       handleUpdateThreads(maxAllowedThreads);
-    } else if (selectedUids.length > 0 && maxThreads > selectedUids.length) {
+    } else if (selectedUids.length > 0 && Number(maxThreads) > selectedUids.length) {
       handleUpdateThreads(selectedUids.length);
     }
   }, [selectedUids.length, threadMode, maxAllowedThreads]);
@@ -812,7 +833,12 @@ export function useCreatorPage() {
     return Math.min(100, Math.max(1, Math.ceil(parsedItems.length / selectedUids.length)));
   }, [parsedItems.length, selectedUids.length]);
 
-  const effectiveRepeatCount = repeatMode === "auto" ? autoCalculatedRounds : repeatCount;
+  const effectiveRepeatCount =
+    repeatMode === "auto"
+      ? autoCalculatedRounds
+      : typeof repeatCount === "string"
+      ? parseInt(repeatCount, 10) || 1
+      : repeatCount || 1;
 
   const repeatOptions = useMemo<SelectOption<string>[]>(() => {
     const autoLabel =
