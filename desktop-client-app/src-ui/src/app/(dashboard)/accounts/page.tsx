@@ -39,6 +39,7 @@ export default function AccountsPage() {
   const { logs, connected, clearLogs } = useLocalSSE();
   const logListRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  const accountsRequestRef = useRef(0);
 
   useEffect(() => {
     if (shouldAutoScrollRef.current && logListRef.current) {
@@ -58,8 +59,39 @@ export default function AccountsPage() {
   const effectiveThreads = selectedUids.length > 0 ? Math.min(threads, maxThreads) : threads;
 
   const fetchAccounts = async () => {
-    try { setAccounts(await localApi.getAccounts()); } catch (error) { console.error(error); }
+    const requestId = ++accountsRequestRef.current;
+    try {
+      const updatedAccounts = await localApi.getAccounts();
+      if (requestId === accountsRequestRef.current) setAccounts(updatedAccounts);
+    } catch (error) { console.error(error); }
   };
+
+  useEffect(() => {
+    const handleLocalEngineEvent = (event: Event) => {
+      const data = (event as CustomEvent).detail;
+      if (!data || isExpired) return;
+      const message = typeof data.message === "string" ? data.message.toLocaleLowerCase("vi-VN") : "";
+      // Older running engines send logs without structured status events.
+      // Handle each SSE message before React batches terminal log updates.
+      const importCheckUpdated = message.includes("đã kiểm tra live/die sau import")
+        || message.includes("hoàn tất kiểm tra sau import")
+        || message.includes("kiểm tra live/die sau import bị gián đoạn");
+      if (data.event !== "account_statuses_updated" && !importCheckUpdated && data.type !== "connected") return;
+
+      const statuses = data.statuses as Record<string, Account["status"]> | undefined;
+      if (statuses) {
+        setAccounts((currentAccounts) => currentAccounts.map((account) => {
+          const status = statuses[account.uid];
+          return status === "live" || status === "die" ? { ...account, status } : account;
+        }));
+      }
+
+      // Reconcile with SQLite after the background check commits its batch.
+      fetchAccounts();
+    };
+    window.addEventListener("local_engine_event", handleLocalEngineEvent);
+    return () => window.removeEventListener("local_engine_event", handleLocalEngineEvent);
+  }, [isExpired]);
 
   useEffect(() => {
     if (!isExpired) {
@@ -108,7 +140,7 @@ export default function AccountsPage() {
     if (msg.includes("Hoàn tất đăng nhập tất cả tài khoản!")) {
       setIsLoggingIn(false);
     }
-    if (msg.includes("Đăng nhập thành công") || msg.includes("Đăng nhập thất bại") || msg.includes("Đăng nhập lỗi (checkpoint)") || msg.includes("Hoàn tất đăng nhập") || msg.includes("Trình duyệt nick") || msg.includes("Không xác nhận được profile") || msg.toLocaleLowerCase("vi-VN").includes("kiểm tra live/die sau import")) {
+    if (msg.includes("Đăng nhập thành công") || msg.includes("Đăng nhập thất bại") || msg.includes("Đăng nhập lỗi (checkpoint)") || msg.includes("Hoàn tất đăng nhập") || msg.includes("Trình duyệt nick") || msg.includes("Không xác nhận được profile")) {
       fetchAccounts();
     }
   }, [logs.length]);
