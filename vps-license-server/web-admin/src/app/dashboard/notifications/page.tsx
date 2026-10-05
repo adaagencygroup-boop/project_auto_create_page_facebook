@@ -110,6 +110,7 @@ function mapActivityLogToItem(log: ActivityLog): ActivityLogItem {
 
 export default function ActivityLogsPage() {
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
+  const [adminUsernames, setAdminUsernames] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -140,7 +141,11 @@ export default function ActivityLogsPage() {
   const fetchLiveLogs = async () => {
     setLoading(true);
     try {
-      const activityLogs = await api.getActivityLogs(200);
+      const [activityLogs, admins] = await Promise.all([
+        api.getActivityLogs(200),
+        api.getAdmins().catch(() => null),
+      ]);
+      setAdminUsernames(Array.isArray(admins) ? admins.map((u) => u.username) : null);
       if (Array.isArray(activityLogs) && activityLogs.length > 0) {
         setLogs(activityLogs.map(mapActivityLogToItem));
       } else {
@@ -302,10 +307,13 @@ export default function ActivityLogsPage() {
     setIsModalOpen(true);
   };
 
-  // Distinct admins for dropdown
-  const adminOptions = Array.from(
-    new Set(logs.map((l) => l.admin.username))
-  );
+  // Lấy từ API để có cả admin chưa phát sinh log; chỉ suy từ log khi API admin lỗi
+  const logAdminUsernames = Array.from(new Set(logs.map((l) => l.admin.username)));
+  const adminOptions = adminUsernames ?? logAdminUsernames;
+  // Admin đã bị xóa nhưng còn log: vẫn cho lọc, không tính vào tổng để khớp màn Quản lý Admin
+  const deletedAdminOptions = adminUsernames
+    ? logAdminUsernames.filter((u) => !adminUsernames.includes(u))
+    : [];
 
   return (
     <div className="act-page">
@@ -406,6 +414,11 @@ export default function ActivityLogsPage() {
               {adminOptions.map((admin) => (
                 <option key={admin} value={admin}>
                   {admin}
+                </option>
+              ))}
+              {deletedAdminOptions.map((admin) => (
+                <option key={`deleted-${admin}`} value={admin}>
+                  {admin} (đã xóa)
                 </option>
               ))}
             </select>
