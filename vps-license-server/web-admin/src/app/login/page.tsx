@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { AlertCircle, ArrowRight, Eye, EyeOff, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, X, CheckCircle2 } from "lucide-react";
 import "./login.css";
 
 const REMEMBER_KEY = "admin_remember_username";
@@ -25,6 +25,7 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -40,15 +41,23 @@ export default function LoginPage() {
 
     const params = new URLSearchParams(window.location.search);
     const queryError = params.get("error");
+    const querySuccess = params.get("success");
+    const queryUsername = params.get("username");
     const sessionError = sessionStorage.getItem("auth_error");
     const initialError = queryError || sessionError;
 
+    if (queryUsername) {
+      setUsername(queryUsername);
+    }
+    if (querySuccess) {
+      setSuccessMsg(querySuccess);
+    }
     if (initialError) {
       setError(initialError);
       sessionStorage.removeItem("auth_error");
-      if (queryError) {
-        window.history.replaceState({}, document.title, window.location.pathname);
-      }
+    }
+    if (queryError || querySuccess || queryUsername) {
+      window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
 
@@ -317,6 +326,30 @@ export default function LoginPage() {
                       {!loading && <ArrowRight size={13} />}
                     </button>
                   </div>
+
+                  {successMsg && !error && (
+                    <div className="admin-login-error-wrap">
+                      <div className="admin-login-error" style={{ background: "#ecfdf5", borderColor: "#a7f3d0" }} role="alert">
+                        <div className="admin-login-error-icon" style={{ background: "#d1fae5", color: "#059669" }}>
+                          <CheckCircle2 size={16} strokeWidth={2.5} />
+                        </div>
+                        <div className="admin-login-error-text">
+                          <p className="admin-login-error-title" style={{ color: "#065f46" }}>
+                            Thông báo
+                          </p>
+                          <p className="admin-login-error-msg" style={{ color: "#047857" }}>{successMsg}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="admin-login-error-close"
+                          aria-label="Đóng"
+                          onClick={() => setSuccessMsg("")}
+                        >
+                          <X size={14} strokeWidth={2.5} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {error && (
                     <div className="admin-login-error-wrap">

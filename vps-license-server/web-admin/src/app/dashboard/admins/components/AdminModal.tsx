@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { api, User } from "@/lib/api";
+import { api, User, getCurrentAdminUser } from "@/lib/api";
 import { isValidPassword, validatePassword } from "@/lib/validation";
+import { LogoutNoticeModal } from "@/components/LogoutNoticeModal";
 import {
   IconClose,
   IconLockField,
@@ -43,6 +44,13 @@ export function AdminModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [logoutNotice, setLogoutNotice] = useState<{
+    isOpen: boolean;
+    newUsername: string;
+  }>({
+    isOpen: false,
+    newUsername: "",
+  });
 
   useEffect(() => {
     if (isOpen) {
@@ -59,8 +67,18 @@ export function AdminModal({
       );
       setErrorMsg("");
       setSubmitted(false);
+      setLogoutNotice({ isOpen: false, newUsername: "" });
     }
   }, [isOpen, editTarget, isEdit]);
+
+  if (logoutNotice.isOpen) {
+    return (
+      <LogoutNoticeModal
+        isOpen={logoutNotice.isOpen}
+        newUsername={logoutNotice.newUsername}
+      />
+    );
+  }
 
   if (!isOpen) return null;
 
@@ -124,12 +142,38 @@ export function AdminModal({
 
     try {
       if (isEdit && editTarget) {
+        const currentUser = getCurrentAdminUser();
+        const isCurrent = Boolean(
+          (currentUser?.username && editTarget.username.toLowerCase() === currentUser.username.toLowerCase()) ||
+          (currentUser?.id && editTarget.id === currentUser.id)
+        );
+        const isUsernameChanged = username.trim().toLowerCase() !== editTarget.username.toLowerCase();
+
+        if (isCurrent && isUsernameChanged) {
+          // Bắt đầu quy trình đổi username của chính tài khoản đang đăng nhập
+          sessionStorage.setItem("pending_logout_modal", "true");
+          await api.editUser(editTarget.id, {
+            username: username.trim(),
+            status: status === "active" ? "approved" : "banned",
+            role: editTarget.role || "admin",
+            ...(password ? { password } : {}),
+          });
+
+          // Hiển thị modal popup logout trước khi thoát ra màn hình đăng nhập
+          setLogoutNotice({
+            isOpen: true,
+            newUsername: username.trim(),
+          });
+          return;
+        }
+
         await api.editUser(editTarget.id, {
+          username: username.trim(),
           status: status === "active" ? "approved" : "banned",
           role: editTarget.role || "admin",
           ...(password ? { password } : {}),
         });
-        onSuccess(`Đã cập nhật thông tin admin ${editTarget.username}`);
+        onSuccess(`Đã cập nhật thông tin admin ${username.trim()}`);
       } else {
         await api.createUser({
           username: username.trim(),
@@ -143,6 +187,7 @@ export function AdminModal({
       }
       onClose();
     } catch (e: any) {
+      sessionStorage.removeItem("pending_logout_modal");
       setErrorMsg(e.message || "Lỗi khi lưu thông tin");
     } finally {
       setSaving(false);
@@ -253,11 +298,7 @@ export function AdminModal({
               Tên đăng nhập{" "}
               {!isEdit && <span className="adm-req">*</span>}
             </label>
-            <div
-              className={`adm-input-wrap${
-                isEdit ? " adm-input-wrap--disabled" : ""
-              }`}
-            >
+            <div className="adm-input-wrap">
               <span className="adm-input-icon">
                 <IconUsernameAt />
               </span>
@@ -267,12 +308,11 @@ export function AdminModal({
                 placeholder="admin01"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                disabled={isEdit}
               />
             </div>
             <span className="adm-form-hint">
               {isEdit
-                ? "Không thể thay đổi để đảm bảo tính toàn vẹn kiểm toán (Audit Trail)."
+                ? "Tên đăng nhập phải chứa cả chữ (a-z/A-Z) và số (0-9), không chứa khoảng trắng."
                 : "Dùng để đăng nhập vào portal quản trị."}
             </span>
           </div>

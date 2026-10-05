@@ -146,13 +146,24 @@ async function fetchApi(path: string, options?: RequestInit) {
 
     // Tự động đăng xuất bị động (passive logout) nếu tài khoản bị khóa hoặc phiên bị hủy
     if (typeof window !== "undefined" && !path.includes("/admin/login")) {
+      // Nếu đang trong quá trình hiển thị popup thông báo logout (ví dụ sau khi đổi username),
+      // tạm dừng tự động điều hướng để popup hiển thị trọn vẹn cho người dùng
+      if (sessionStorage.getItem("pending_logout_modal")) {
+        throw new Error(translatedMsg);
+      }
+
       const isLocked = /bị khóa|banned|locked|account_banned/i.test(rawDetail) || /bị khóa|banned|locked/i.test(translatedMsg);
       const isSessionRevoked = /session_revoked|revoked/i.test(rawDetail);
 
-      if (isLocked || (res.status === 401 && isSessionRevoked)) {
+      if (isLocked) {
         localStorage.removeItem("admin_token");
         sessionStorage.setItem("auth_error", "Tài khoản của bạn đã bị khóa");
         window.location.href = `/login?error=${encodeURIComponent("Tài khoản của bạn đã bị khóa")}`;
+      } else if (res.status === 401 && isSessionRevoked) {
+        localStorage.removeItem("admin_token");
+        const msg = "Phiên làm việc đã hết hạn hoặc thông tin đăng nhập đã thay đổi. Vui lòng đăng nhập lại.";
+        sessionStorage.setItem("auth_error", msg);
+        window.location.href = `/login?error=${encodeURIComponent(msg)}`;
       } else if (res.status === 401 && path.includes("/admin/me")) {
         localStorage.removeItem("admin_token");
         sessionStorage.setItem("auth_error", translatedMsg);
@@ -163,6 +174,41 @@ async function fetchApi(path: string, options?: RequestInit) {
     throw new Error(translatedMsg);
   }
   return res.json();
+}
+
+export function getCurrentAdminUser(): { username: string; id?: number } | null {
+  if (typeof window === "undefined") return null;
+  const token = localStorage.getItem("admin_token");
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length >= 2) {
+      const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const json = decodeURIComponent(
+        Array.prototype.map
+          .call(atob(base64), (c: string) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+          .join("")
+      );
+      const payload = JSON.parse(json);
+      const storedUsername = localStorage.getItem("admin_username");
+      const storedId = localStorage.getItem("admin_id");
+      return {
+        username: storedUsername || payload.sub || "",
+        id: storedId ? Number(storedId) : (payload.user_id ? Number(payload.user_id) : undefined),
+      };
+    }
+  } catch {
+    // fallback to stored values
+  }
+  const storedUsername = localStorage.getItem("admin_username");
+  if (storedUsername) {
+    const storedId = localStorage.getItem("admin_id");
+    return {
+      username: storedUsername,
+      id: storedId ? Number(storedId) : undefined,
+    };
+  }
+  return null;
 }
 
 export interface AdminMe {
@@ -180,8 +226,14 @@ export const api = {
   adminLogin: (username: string, password: string) =>
     fetchApi(`/api/v1/admin/login?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`, { method: "POST" }),
 
-  getAdminMe: (): Promise<AdminMe> =>
-    fetchApi("/api/v1/admin/me"),
+  getAdminMe: async (): Promise<AdminMe> => {
+    const data: AdminMe = await fetchApi("/api/v1/admin/me");
+    if (typeof window !== "undefined" && data) {
+      if (data.username) localStorage.setItem("admin_username", data.username);
+      if (data.id) localStorage.setItem("admin_id", String(data.id));
+    }
+    return data;
+  },
 
   getStats: (): Promise<Stats> => fetchApi("/api/v1/admin/stats"),
 

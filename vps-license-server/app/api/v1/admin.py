@@ -4,6 +4,7 @@ admin.py — Endpoints quản trị: duyệt user, thêm/sửa/xóa, gia hạn, 
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import List, Optional, Dict
 
@@ -363,11 +364,16 @@ async def edit_user_by_admin(
     changes = []
     if payload.username is not None and payload.username.strip() and payload.username.strip() != user.username:
         new_uname = payload.username.strip()
+        if re.search(r"\s", new_uname):
+            raise HTTPException(status_code=400, detail="Tên đăng nhập không được chứa khoảng trắng")
+        if not (re.search(r"[a-zA-Z]", new_uname) and re.search(r"[0-9]", new_uname)):
+            raise HTTPException(status_code=400, detail="Tên đăng nhập phải chứa cả chữ (a-z/A-Z) và số (0-9)")
         dup = db.query(User).filter(User.username == new_uname, User.id != user_id).first()
         if dup:
             raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại trên hệ thống")
         changes.append(f"tên đăng nhập ({user.username} -> {new_uname})")
         user.username = new_uname
+        revoke_active_sessions(db, user.id)
 
     if payload.contact_info is not None and payload.contact_info != user.contact_info:
         changes.append("liên hệ")
@@ -396,7 +402,8 @@ async def edit_user_by_admin(
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
-        if payload.status == "approved":
+        effective_role = payload.role if payload.role is not None else user.role
+        if payload.status == "approved" and effective_role not in ("admin", "superadmin"):
             # Đảm bảo luồng Phê duyệt: Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng
             if not user.expired_at and (payload.days is None or payload.days <= 0):
                 raise HTTPException(
@@ -1218,6 +1225,15 @@ async def admin_login(
         device_type, browser, os_name = _detect_device_info(user_agent)
         ip_address = request.client.host if request and request.client else None
 
+        now = datetime.utcnow()
+        db.query(UserSession).filter(
+            UserSession.user_id == user.id,
+            UserSession.is_active == True,
+            UserSession.logout_at == None,
+            UserSession.device_type == device_type,
+            UserSession.browser == browser
+        ).update({"is_active": False, "logout_at": now, "last_active_at": now}, synchronize_session=False)
+
         session = UserSession(
             user_id=user.id,
             ip_address=ip_address,
@@ -1225,13 +1241,13 @@ async def admin_login(
             browser=browser,
             os=os_name,
             user_agent=user_agent,
-            login_at=datetime.utcnow(),
-            last_active_at=datetime.utcnow(),
+            login_at=now,
+            last_active_at=now,
             is_active=True,
             token_hash=token_fingerprint(token),
         )
         db.add(session)
-        user.last_login_at = datetime.utcnow()
+        user.last_login_at = now
         user.last_login_ip = ip_address
         db.commit()
 
@@ -1262,6 +1278,15 @@ async def admin_login(
         device_type, browser, os = _detect_device_info(user_agent)
         ip_address = request.client.host if request and request.client else None
         
+        now = datetime.utcnow()
+        db.query(UserSession).filter(
+            UserSession.user_id == user.id,
+            UserSession.is_active == True,
+            UserSession.logout_at == None,
+            UserSession.device_type == device_type,
+            UserSession.browser == browser
+        ).update({"is_active": False, "logout_at": now, "last_active_at": now}, synchronize_session=False)
+
         session = UserSession(
             user_id=user.id,
             ip_address=ip_address,
@@ -1269,15 +1294,15 @@ async def admin_login(
             browser=browser,
             os=os,
             user_agent=user_agent,
-            login_at=datetime.utcnow(),
-            last_active_at=datetime.utcnow(),
+            login_at=now,
+            last_active_at=now,
             is_active=True,
             token_hash=token_fingerprint(token),
         )
         db.add(session)
         
         # Cap nhat last_login fields
-        user.last_login_at = datetime.utcnow()
+        user.last_login_at = now
         user.last_login_ip = ip_address
         
         db.commit()

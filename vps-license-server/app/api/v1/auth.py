@@ -550,14 +550,14 @@ async def get_user_sessions(
         UserSession.user_id == user_id
     ).order_by(UserSession.login_at.desc()).all()
     
-    active_sessions = [s for s in sessions if s.is_active]
+    active_sessions = [s for s in sessions if s.is_active and s.logout_at is None]
     
     # Lấy session gần nhất
     last_session = sessions[0] if sessions else None
     
     return UserSessionSummary(
-        last_login_at=last_session.login_at if last_session else None,
-        last_login_ip=last_session.ip_address if last_session else None,
+        last_login_at=last_session.login_at if last_session else user.last_login_at,
+        last_login_ip=last_session.ip_address if last_session else user.last_login_ip,
         last_device_type=last_session.device_type if last_session else None,
         last_browser=last_session.browser if last_session else None,
         last_os=last_session.os if last_session else None,

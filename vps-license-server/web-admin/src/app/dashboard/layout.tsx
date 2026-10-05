@@ -69,6 +69,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           setAdminInfo(data);
         })
         .catch((err: any) => {
+          if (sessionStorage.getItem("pending_logout_modal")) {
+            return;
+          }
           const rawMsg = err?.message || "";
           const isHardAuthError = /bị khóa|banned|locked|account_banned|session_revoked|invalid.*token|hết hạn|không hợp lệ|unauthorized/i.test(rawMsg);
           if (isHardAuthError) {
@@ -94,6 +97,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     // Đồng bộ trạng thái khi có tab khác cùng trình duyệt đăng nhập tài khoản khác hoặc đăng xuất
     const handleStorageChange = (e: StorageEvent) => {
+      if (sessionStorage.getItem("pending_logout_modal")) return;
       if (e.key === "admin_token") {
         if (!e.newValue) {
           router.push("/login");
@@ -111,6 +115,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       es = new EventSource(`${VPS_BASE}/api/v1/admin/notifications/stream`);
       es.onmessage = (event) => {
         try {
+          if (sessionStorage.getItem("pending_logout_modal")) return;
           const payload = JSON.parse(event.data);
           const currentUsername = adminInfoRef.current?.username;
           if (payload.type === "USER_LOCKED" && currentUsername && payload.username === currentUsername) {
