@@ -1,4 +1,4 @@
-function getVpsBase(): string {
+export function getVpsBase(): string {
   if (typeof window !== "undefined") {
     const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
     if (fromEnv && !fromEnv.includes("127.0.0.1") && !fromEnv.includes("localhost")) {
