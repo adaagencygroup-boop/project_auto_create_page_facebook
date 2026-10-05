@@ -1065,7 +1065,7 @@ async def reset_hwid(
     logger.info(f"HWID reset for user {user.username}, reason: {payload.reason}")
     return {
         "message": f"HWID reset for {user.username}",
-        "last_hwid_reset_at": user.last_hwid_reset_at.isoformat() if user.last_hwid_reset_at else None,
+        "last_hwid_reset_at": (user.last_hwid_reset_at.isoformat() + "Z") if user.last_hwid_reset_at else None,
     }
 
 
@@ -1330,8 +1330,8 @@ async def get_current_admin(
                 "role": user.role,
                 "contact_info": user.contact_info or ("root@fbtool.internal" if user.role == "superadmin" else ""),
                 "status": user.status or "approved",
-                "created_at": user.created_at.isoformat() if user.created_at else None,
-                "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+                "created_at": (user.created_at.isoformat() + "Z") if user.created_at else None,
+                "last_login_at": (user.last_login_at.isoformat() + "Z") if user.last_login_at else None,
                 "last_login_ip": user.last_login_ip,
             }
 
@@ -1355,7 +1355,7 @@ async def get_current_admin(
                 "role": new_admin.role,
                 "contact_info": new_admin.contact_info,
                 "status": new_admin.status,
-                "created_at": new_admin.created_at.isoformat() if new_admin.created_at else None,
+                "created_at": (new_admin.created_at.isoformat() + "Z") if new_admin.created_at else None,
                 "last_login_at": None,
                 "last_login_ip": None,
             }
@@ -1406,7 +1406,7 @@ async def list_activity_logs(
             "ip_address": log.ip_address,
             "user_agent": log.user_agent,
             "note": log.note,
-            "created_at": log.created_at.isoformat() if log.created_at else None,
+            "created_at": (log.created_at.isoformat() + "Z") if log.created_at else None,
         })
 
     return result

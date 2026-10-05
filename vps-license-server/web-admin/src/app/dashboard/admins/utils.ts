@@ -1,8 +1,20 @@
-/** Format datetime string → "DD/MM/YYYY HH:mm" */
+export function parseApiDate(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  try {
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) return dt;
+    const fallback = new Date(iso);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  } catch {
+    return null;
+  }
+}
+
+/** Format datetime string → "DD/MM/YYYY HH:mm" (theo giờ địa phương/local của máy) */
 export function fmtDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "—";
+  const d = parseApiDate(iso);
+  if (!d) return "—";
   const dd = String(d.getDate()).padStart(2, "0");
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const yyyy = d.getFullYear();
@@ -11,17 +23,17 @@ export function fmtDateTime(iso: string | null): string {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
-/** Format date only → "DD/MM/YYYY" */
-export function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "—";
+/** Format date only → "DD/MM/YYYY" (theo giờ địa phương/local của máy) */
+export function fmtDate(iso: string | null | undefined): string {
+  const d = parseApiDate(iso);
+  if (!d) return "—";
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
 /** True if the date is today (local time) */
 export function isToday(iso: string | null): boolean {
-  if (!iso) return false;
-  const d = new Date(iso);
+  const d = parseApiDate(iso);
+  if (!d) return false;
   const now = new Date();
   return (
     d.getDate() === now.getDate() &&

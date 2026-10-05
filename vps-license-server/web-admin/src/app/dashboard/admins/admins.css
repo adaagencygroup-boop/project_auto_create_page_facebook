@@ -363,8 +363,8 @@
 .adm-pill-dot--red   { background: #e11d48; }
 
 /* ── Last login cell ── */
-.adm-login-time { font-size: 14px; color: #374151; white-space: nowrap; }
-.adm-login-time--today { color: #2563eb; font-weight: 600; }
+.adm-login-time { font-size: 14px; color: #111827; white-space: nowrap; }
+.adm-login-time--today { color: #111827; font-weight: 400; }
 
 .adm-date { font-size: 14px; color: #374151; white-space: nowrap; }
 

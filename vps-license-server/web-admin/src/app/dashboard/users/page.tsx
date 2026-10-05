@@ -19,6 +19,19 @@ const COLUMN_CONFIG: { key: keyof VisibleColumns; label: string }[] = [
   { key: "createdAt", label: "Ngày tạo" },
 ];
 
+function parseApiDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  try {
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) return dt;
+    const fallback = new Date(iso);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  } catch {
+    return null;
+  }
+}
+
 function UsersPageContent() {
   const searchParams = useSearchParams();
   const initialStatus = searchParams.get("status") || "all";
@@ -179,13 +192,14 @@ function UsersPageContent() {
 
         // Date range filter based on created_at
         if (dateFilter !== "all") {
-          const createdTime = new Date(u.created_at).getTime();
+          const d = parseApiDate(u.created_at);
+          const createdTime = d ? d.getTime() : NaN;
           if (isNaN(createdTime)) return true;
 
           if (dateFilter === "today") {
-            const d = new Date(u.created_at);
             const now = new Date();
             if (
+              !d ||
               d.getFullYear() !== now.getFullYear() ||
               d.getMonth() !== now.getMonth() ||
               d.getDate() !== now.getDate()
@@ -264,11 +278,11 @@ function UsersPageContent() {
       u.hwid || "Chưa liên kết",
       getStatusText(u.status, u.days_remaining),
       u.expired_at
-        ? new Date(u.expired_at).toLocaleDateString("vi-VN")
+        ? (parseApiDate(u.expired_at)?.toLocaleDateString("vi-VN") || "—")
         : u.status === "approved"
         ? "Chưa cấp hạn"
         : "—",
-      new Date(u.created_at).toLocaleDateString("vi-VN"),
+      parseApiDate(u.created_at)?.toLocaleDateString("vi-VN") || "—",
     ]);
 
     const headerXml = headers

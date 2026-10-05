@@ -108,7 +108,7 @@ export function AdminTable({
                 const isLocked = u.status === "banned";
                 const ordinal = (safePage - 1) * pageSize + idx + 1;
                 const admId = `#ADM-${String(u.id).padStart(3, "0")}`;
-                const loginAt = u.expired_at;
+                const loginAt = u.last_login_at || u.expired_at;
                 const loginToday = isToday(loginAt);
 
                 return (

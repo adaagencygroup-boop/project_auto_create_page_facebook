@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle } from "lucide-react";
 import { api, ActivityLog } from "@/lib/api";
@@ -108,7 +109,8 @@ function mapActivityLogToItem(log: ActivityLog): ActivityLogItem {
   };
 }
 
-export default function ActivityLogsPage() {
+function ActivityLogsContent() {
+  const searchParams = useSearchParams();
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
   const [adminUsernames, setAdminUsernames] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -136,6 +138,25 @@ export default function ActivityLogsPage() {
   // Detail Modal
   const [activeLog, setActiveLog] = useState<ActivityLogItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+
+  // Synchronize URL search params (?search=..., ?admin=..., ?admin_id=...)
+  useEffect(() => {
+    const q = searchParams.get("search") || searchParams.get("q") || "";
+    const adm = searchParams.get("admin") || searchParams.get("admin_username") || "";
+    const admId = searchParams.get("admin_id") || "";
+    const action = searchParams.get("action") || "";
+
+    const query = q || adm || (admId ? `#${admId}` : "");
+    if (query) {
+      setSearchQuery(query);
+      setDateRange("30d");
+      setCurrentPage(1);
+    }
+    if (action) {
+      setSelectedAction(action);
+      setCurrentPage(1);
+    }
+  }, [searchParams]);
 
   // Fetch real data from backend /activity-logs API
   const fetchLiveLogs = async () => {
@@ -183,13 +204,15 @@ export default function ActivityLogsPage() {
       // 1. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
+        const cleanDigits = q.replace(/\D/g, "");
         const matchAdmin = item.admin.username.toLowerCase().includes(q);
         const matchTarget = item.target.name.toLowerCase().includes(q);
         const matchSub = (item.target.subtext || "").toLowerCase().includes(q);
         const matchAction = item.action.name.toLowerCase().includes(q);
         const matchDetail = item.changeDetail.text.toLowerCase().includes(q);
         const matchId = String(item.id).toLowerCase().includes(q);
-        if (!matchAdmin && !matchTarget && !matchSub && !matchAction && !matchDetail && !matchId) {
+        const matchTargetUid = Boolean(cleanDigits && item.target.userId && String(item.target.userId) === cleanDigits);
+        if (!matchAdmin && !matchTarget && !matchSub && !matchAction && !matchDetail && !matchId && !matchTargetUid) {
           return false;
         }
       }
@@ -831,5 +854,19 @@ export default function ActivityLogsPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function ActivityLogsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="act-page" style={{ padding: 48, textAlign: "center", color: "#64748b" }}>
+          Đang tải nhật ký hoạt động...
+        </div>
+      }
+    >
+      <ActivityLogsContent />
+    </Suspense>
   );
 }

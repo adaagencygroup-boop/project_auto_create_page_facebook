@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { api, User } from "@/lib/api";
 import "./admins.css";
 
@@ -17,6 +18,7 @@ import { fmtDateTime } from "./utils";
 const PAGE_SIZE = 8;
 
 export default function AdminsPage() {
+  const router = useRouter();
   const [allAdmins, setAllAdmins] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -392,6 +394,10 @@ export default function AdminsPage() {
         onBan={handleBan}
         onUnban={handleUnban}
         onDelete={handleDelete}
+        onViewLogs={(u) => {
+          setDetailTarget(null);
+          router.push(`/dashboard/notifications?search=${encodeURIComponent(u.username)}`);
+        }}
       />
 
       {/* ── Add / Edit Modal ── */}

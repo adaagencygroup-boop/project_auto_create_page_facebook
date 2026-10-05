@@ -95,6 +95,31 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
   );
 }
 
+function parseApiDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  try {
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) return dt;
+    const fallback = new Date(iso);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  } catch {
+    return null;
+  }
+}
+
+function fmtLocalDate(iso?: string | null): string {
+  const d = parseApiDate(iso);
+  if (!d) return "—";
+  return d.toLocaleDateString("vi-VN");
+}
+
+function fmtLocalDateTime(iso?: string | null): string {
+  const d = parseApiDate(iso);
+  if (!d) return "—";
+  return d.toLocaleString("vi-VN");
+}
+
 function formatRelativeActivity(
   lastActiveAt?: string | null,
   isOnline?: boolean,
@@ -109,9 +134,9 @@ function formatRelativeActivity(
     return { label: "—", tone: "slate" };
   }
 
-  const s = effectiveTimeStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(effectiveTimeStr) ? effectiveTimeStr : `${effectiveTimeStr}Z`;
-  const time = new Date(s).getTime();
-  const diffMs = Date.now() - (isNaN(time) ? new Date(effectiveTimeStr).getTime() : time);
+  const dt = parseApiDate(effectiveTimeStr);
+  const time = dt ? dt.getTime() : 0;
+  const diffMs = Date.now() - time;
   if (Number.isNaN(diffMs) || diffMs < 0) return { label: "Vừa xong", tone: "green" };
 
   const mins = Math.floor(diffMs / 60000);
@@ -121,7 +146,7 @@ function formatRelativeActivity(
   if (hours < 24) return { label: `${hours} giờ trước`, tone: "amber" };
   const days = Math.floor(hours / 24);
   if (days < 7) return { label: `${days} ngày trước`, tone: "slate" };
-  return { label: new Date(s).toLocaleDateString("vi-VN"), tone: "slate" };
+  return { label: fmtLocalDate(effectiveTimeStr), tone: "slate" };
 }
 
 function ActivityCell({
@@ -147,7 +172,7 @@ function ActivityCell({
     return (
       <span
         className="ut-pill ut-pill--activity ut-pill--approved"
-        title={effectiveTimeStr ? `Đang hoạt động (Đăng nhập: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")})` : "Đang hoạt động"}
+        title={effectiveTimeStr ? `Đang hoạt động (Đăng nhập: ${fmtLocalDateTime(effectiveTimeStr)})` : "Đang hoạt động"}
       >
         <StatusDot tone="green" />
         Đang hoạt động
@@ -167,7 +192,7 @@ function ActivityCell({
   return (
     <span
       className={`ut-pill ut-pill--activity ${pillClass}`}
-      title={effectiveTimeStr ? `Hoạt động/Đăng xuất gần nhất: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")}` : ""}
+      title={effectiveTimeStr ? `Hoạt động/Đăng xuất gần nhất: ${fmtLocalDateTime(effectiveTimeStr)}` : ""}
     >
       <StatusDot tone={tone} />
       {label}
@@ -519,7 +544,7 @@ export default function UserTable({
                               {u.expired_at ? (
                                 <span className="ut-expiry">
                                   <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
-                                  {new Date(u.expired_at).toLocaleDateString("vi-VN")}
+                                  {fmtLocalDate(u.expired_at)}
                                 </span>
                               ) : u.status === "approved" ? (
                                 <span className="ut-expiry text-amber-600 font-medium text-xs">
@@ -544,7 +569,7 @@ export default function UserTable({
 
                           {visibleColumns.createdAt && (
                             <td className="ut-td ut-date">
-                              {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                              {fmtLocalDate(u.created_at)}
                             </td>
                           )}
 

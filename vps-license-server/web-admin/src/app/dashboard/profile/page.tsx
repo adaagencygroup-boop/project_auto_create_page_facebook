@@ -9,9 +9,22 @@ import { Toast, ToastState } from "@/app/dashboard/admins/components/Toast";
 import "@/app/dashboard/admins/admins.css";
 import "./profile.css";
 
+function parseApiDate(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  try {
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) return dt;
+    const fallback = new Date(iso);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  } catch {
+    return null;
+  }
+}
+
 function fmtDate(d: string | null | undefined) {
-  if (!d) return "—";
-  const dt = new Date(d);
+  const dt = parseApiDate(d);
+  if (!dt) return "—";
   const day = String(dt.getDate()).padStart(2, "0");
   const mon = String(dt.getMonth() + 1).padStart(2, "0");
   const yr = dt.getFullYear();
@@ -19,8 +32,8 @@ function fmtDate(d: string | null | undefined) {
 }
 
 function fmtDateTime(d: string | null | undefined) {
-  if (!d) return "—";
-  const dt = new Date(d);
+  const dt = parseApiDate(d);
+  if (!dt) return "—";
   const day = String(dt.getDate()).padStart(2, "0");
   const mon = String(dt.getMonth() + 1).padStart(2, "0");
   const yr = dt.getFullYear();

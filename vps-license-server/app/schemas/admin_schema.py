@@ -56,6 +56,14 @@ class UserResponse(BaseModel):
 
     # HWID reset info
     last_hwid_reset_at: Optional[datetime] = None
+
+    @field_serializer("created_at", "expired_at", "last_login_at", "last_active_at", "last_hwid_reset_at")
+    def serialize_datetimes(self, dt: Optional[datetime], _info):
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.isoformat() + "Z"
+        return dt.isoformat()
     
     class Config:
         from_attributes = True
