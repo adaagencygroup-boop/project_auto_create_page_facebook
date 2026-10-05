@@ -70,6 +70,14 @@
   border-color: #cbd5e1;
 }
 
+.act-btn-export:disabled {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
 .act-btn-refresh {
   height: 36px;
   padding: 0 16px;
@@ -286,6 +294,31 @@
 .act-custom-date-input:focus {
   border-color: #0866ff;
   background: #ffffff;
+}
+
+.act-custom-date-input.has-error {
+  border-color: #ef4444;
+  background-color: #fffafa;
+}
+
+.act-custom-date-input.has-error:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.15);
+}
+
+.act-custom-date-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #dc2626;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  animation: actFadeIn 0.15s ease;
 }
 
 .act-custom-date-clear {
