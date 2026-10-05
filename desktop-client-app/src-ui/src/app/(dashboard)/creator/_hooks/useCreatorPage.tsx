@@ -1210,6 +1210,9 @@ export function useCreatorPage() {
       }
     }
 
+    startingTaskRef.current = true;
+    setIsStartingTask(true);
+
     const pages = buildPages();
     // Validate all pages before starting
     const invalidItems = pages.filter((p) => !getPageValidation(p).isValid);
