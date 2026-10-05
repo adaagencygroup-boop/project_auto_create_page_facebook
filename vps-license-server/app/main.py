@@ -56,16 +56,6 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# CORS — Web Admin Dashboard + Desktop Client (tất cả IP / Origins)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=".*",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
 @app.middleware("http")
 async def reject_revoked_bearer_tokens(request, call_next):
     """Reject a JWT when its user is locked/banned or its exact login session has been revoked."""
@@ -97,6 +87,17 @@ async def reject_revoked_bearer_tokens(request, call_next):
                 db.close()
 
     return await call_next(request)
+
+
+# CORS — Web Admin Dashboard + Desktop Client (tất cả IP / Origins)
+# Đặt sau cùng để bọc ngoài mọi middleware khác, đảm bảo mọi response (kể cả lỗi middleware) đều có CORS headers
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=".*",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(auth.router)
 app.include_router(admin.router)

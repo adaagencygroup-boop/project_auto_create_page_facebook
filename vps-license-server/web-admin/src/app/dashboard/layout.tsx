@@ -79,13 +79,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             sessionStorage.setItem("auth_error", msg);
             window.location.href = `/login?error=${encodeURIComponent(msg)}`;
           } else {
-            console.warn("[DashboardLayout] Temporary loadMe error:", err);
+            console.warn("[DashboardLayout] Temporary loadMe error, retrying in 2.5s:", err);
+            setTimeout(() => {
+              if (!adminInfoRef.current) {
+                loadMe();
+              }
+            }, 2500);
           }
         });
     };
 
     loadMe();
     window.addEventListener("admin_updated", loadMe);
+
+    // Đồng bộ trạng thái khi có tab khác cùng trình duyệt đăng nhập tài khoản khác hoặc đăng xuất
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === "admin_token") {
+        if (!e.newValue) {
+          router.push("/login");
+        } else {
+          loadMe();
+        }
+      }
+    };
+    window.addEventListener("storage", handleStorageChange);
 
     // Lắng nghe sự kiện SSE realtime: nếu admin hiện tại bị khóa thì logout lập tức
     const VPS_BASE = process.env.NEXT_PUBLIC_VPS_SERVER_URL || "http://localhost:8000";
@@ -111,6 +128,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     return () => {
       window.removeEventListener("admin_updated", loadMe);
+      window.removeEventListener("storage", handleStorageChange);
       if (es) es.close();
     };
   }, [router]);

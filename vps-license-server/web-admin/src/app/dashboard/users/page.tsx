@@ -131,6 +131,9 @@ function UsersPageContent() {
       if (s) setStats(s);
     } catch (e) {
       console.error(e);
+      setTimeout(() => {
+        loadUsers(false);
+      }, 3000);
     } finally {
       if (showSpinner) setLoading(false);
     }
