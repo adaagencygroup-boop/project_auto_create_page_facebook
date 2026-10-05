@@ -46,6 +46,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/notifications", label: "Nhật ký hoạt động" },
   ];
 
+  const adminInfoRef = useRef<AdminMe | null>(null);
+  adminInfoRef.current = adminInfo;
+
   useEffect(() => {
     const token = localStorage.getItem("admin_token");
     if (!token) {
@@ -57,17 +60,59 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const loadMe = () => {
       api.getAdminMe()
         .then((data) => {
+          if (data.status === "banned" || data.status === "locked" || data.status === "rejected") {
+            localStorage.removeItem("admin_token");
+            sessionStorage.setItem("auth_error", "Tài khoản của bạn đã bị khóa");
+            window.location.href = "/login?error=" + encodeURIComponent("Tài khoản của bạn đã bị khóa");
+            return;
+          }
           setAdminInfo(data);
         })
-        .catch(() => {
-          localStorage.removeItem("admin_token");
-          router.push("/login");
+        .catch((err: any) => {
+          const rawMsg = err?.message || "";
+          const isHardAuthError = /bị khóa|banned|locked|account_banned|session_revoked|invalid.*token|hết hạn|không hợp lệ|unauthorized/i.test(rawMsg);
+          if (isHardAuthError) {
+            localStorage.removeItem("admin_token");
+            const msg = /bị khóa|banned|locked/i.test(rawMsg)
+              ? "Tài khoản của bạn đã bị khóa"
+              : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+            sessionStorage.setItem("auth_error", msg);
+            window.location.href = `/login?error=${encodeURIComponent(msg)}`;
+          } else {
+            console.warn("[DashboardLayout] Temporary loadMe error:", err);
+          }
         });
     };
 
     loadMe();
     window.addEventListener("admin_updated", loadMe);
-    return () => window.removeEventListener("admin_updated", loadMe);
+
+    // Lắng nghe sự kiện SSE realtime: nếu admin hiện tại bị khóa thì logout lập tức
+    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_SERVER_URL || "http://localhost:8000";
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`${VPS_BASE}/api/v1/admin/notifications/stream`);
+      es.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          const currentUsername = adminInfoRef.current?.username;
+          if (payload.type === "USER_LOCKED" && currentUsername && payload.username === currentUsername) {
+            localStorage.removeItem("admin_token");
+            sessionStorage.setItem("auth_error", "Tài khoản của bạn đã bị khóa");
+            window.location.href = "/login?error=" + encodeURIComponent("Tài khoản của bạn đã bị khóa");
+          }
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore
+    }
+
+    return () => {
+      window.removeEventListener("admin_updated", loadMe);
+      if (es) es.close();
+    };
   }, [router]);
 
   const handleLogout = async () => {

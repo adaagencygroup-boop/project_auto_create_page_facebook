@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { api, User } from "@/lib/api";
-import { isValidPhoneNumber } from "@/lib/validation";
+import { isValidPassword, validatePassword } from "@/lib/validation";
 import {
   IconClose,
   IconLockField,
@@ -42,6 +42,7 @@ export function AdminModal({
   const [status, setStatus] = useState<"active" | "locked">("active");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -57,6 +58,7 @@ export function AdminModal({
           : "active"
       );
       setErrorMsg("");
+      setSubmitted(false);
     }
   }, [isOpen, editTarget, isEdit]);
 
@@ -73,6 +75,7 @@ export function AdminModal({
     : 31;
 
   const handleSave = async () => {
+    setSubmitted(true);
     if (!username.trim()) {
       setErrorMsg("Vui lòng nhập tên đăng nhập.");
       return;
@@ -98,6 +101,14 @@ export function AdminModal({
       return;
     }
 
+    if (password) {
+      const passValidation = validatePassword(password);
+      if (!passValidation.isValid) {
+        setErrorMsg(passValidation.message || "Mật khẩu không thỏa mãn các điều kiện bảo mật.");
+        return;
+      }
+    }
+
     if (password && !confirmPassword.trim()) {
       setErrorMsg("Vui lòng nhập xác nhận lại mật khẩu.");
       return;
@@ -105,11 +116,6 @@ export function AdminModal({
 
     if (password && confirmPassword && password !== confirmPassword) {
       setErrorMsg("Mật khẩu xác nhận không khớp.");
-      return;
-    }
-
-    if (phone.trim() && !isValidPhoneNumber(phone)) {
-      setErrorMsg("Số điện thoại không đúng định dạng. Vui lòng nhập SĐT hợp lệ (ví dụ: 0988123456 hoặc +84988123456)");
       return;
     }
 
@@ -128,6 +134,7 @@ export function AdminModal({
         await api.createUser({
           username: username.trim(),
           password: password,
+          contact_info: "",
           days: 3650,
           status: status === "active" ? "approved" : "banned",
           role: "admin",
@@ -147,6 +154,12 @@ export function AdminModal({
     onClose();
     onDelete(editTarget);
   };
+
+  const isPasswordInvalid =
+    (password.length > 0 && !isValidPassword(password)) ||
+    (submitted && !isEdit && !password.trim());
+
+  const showPasswordError = isPasswordInvalid;
 
   return (
     <div
@@ -278,7 +291,11 @@ export function AdminModal({
                     </span>
                   )}
                 </label>
-                <div className="adm-input-wrap">
+                <div
+                  className={`adm-input-wrap ${
+                    isPasswordInvalid ? "adm-input-wrap--error" : ""
+                  }`}
+                >
                   <span className="adm-input-icon">
                     <IconLockField />
                   </span>
@@ -305,6 +322,25 @@ export function AdminModal({
                     <IconEyeModal />
                   </button>
                 </div>
+                {showPasswordError && (
+                  <span
+                    className="adm-match-text adm-match-text--error"
+                    style={{ fontSize: "11.5px", lineHeight: "1.4", marginTop: "4px", display: "flex", alignItems: "flex-start" }}
+                  >
+                    {!password.trim()
+                      ? "Vui lòng nhập mật khẩu khởi tạo."
+                      : validatePassword(password).message}
+                  </span>
+                )}
+                {password && isValidPassword(password) && (
+                  <span
+                    className="adm-match-text adm-match-text--success"
+                    style={{ fontSize: "11.5px", marginTop: "4px", display: "flex", alignItems: "center" }}
+                  >
+                    <IconCheckCircle />
+                    Mật khẩu mạnh hợp lệ
+                  </span>
+                )}
               </div>
 
               <div className="adm-form-group">

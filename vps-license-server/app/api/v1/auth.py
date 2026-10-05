@@ -531,10 +531,14 @@ async def get_user_sessions(
     token_str = authorization.split(" ")[1]
     try:
         payload = decode_token(token_str)
-        if payload.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Admin only")
+        role = payload.get("role")
+        sub = payload.get("sub")
+        if sub != settings.ADMIN_USERNAME and role not in ("admin", "superadmin"):
+            raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xem thông tin này")
+    except HTTPException:
+        raise
     except Exception:
-        raise HTTPException(status_code=401, detail="Invalid token")
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ")
     
     # Lấy user
     user = db.query(User).filter(User.id == user_id).first()

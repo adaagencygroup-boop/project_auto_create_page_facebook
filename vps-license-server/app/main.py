@@ -68,7 +68,7 @@ app.add_middleware(
 
 @app.middleware("http")
 async def reject_revoked_bearer_tokens(request, call_next):
-    """Reject a JWT when its exact login session has been revoked."""
+    """Reject a JWT when its user is locked/banned or its exact login session has been revoked."""
     authorization = request.headers.get("Authorization", "")
     if authorization.startswith("Bearer "):
         token = authorization[len("Bearer "):].strip()
@@ -81,6 +81,13 @@ async def reject_revoked_bearer_tokens(request, call_next):
         if username:
             db = SessionLocal()
             try:
+                from app.models.user import User
+                user = db.query(User).filter(User.username == username).first()
+                if user and user.status in ("banned", "locked", "rejected"):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Tài khoản của bạn đã bị khóa"},
+                    )
                 if not token_has_active_session(db, token, username):
                     return JSONResponse(
                         status_code=401,

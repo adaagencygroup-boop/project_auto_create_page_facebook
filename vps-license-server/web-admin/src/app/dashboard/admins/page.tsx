@@ -11,6 +11,7 @@ import { AdminTable } from "./components/AdminTable";
 import { AdminModal } from "./components/AdminModal";
 import { AdminDetailDrawer } from "./components/AdminDetailDrawer";
 import { Toast, ToastState } from "./components/Toast";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { fmtDateTime } from "./utils";
 
 const PAGE_SIZE = 8;
@@ -27,6 +28,19 @@ export default function AdminsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<User | null>(null);
   const [detailTarget, setDetailTarget] = useState<User | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    variant?: "danger" | "warning" | "info";
+    onConfirm: () => Promise<void> | void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
@@ -119,50 +133,68 @@ export default function AdminsPage() {
   };
 
   /* ── Actions ── */
-  const handleBan = async (user: User) => {
-    if (!confirm(`Khóa tài khoản Admin ${user.username}?`)) return;
-    try {
-      await api.banUser(user.id);
-      showToast(`Đã khóa Admin ${user.username}`);
-      setDetailTarget((prev) =>
-        prev?.id === user.id ? { ...prev, status: "banned" } : prev
-      );
-      loadAdmins(false);
-    } catch (e: any) {
-      showToast(e.message || "Lỗi khi khóa", "error");
-    }
+  const handleBan = (user: User) => {
+    setConfirmConfig({
+      isOpen: true,
+      title: "Khóa tài khoản Admin",
+      message: `Bạn có chắc muốn KHÓA tài khoản Admin "${user.username}"? Phiên đăng nhập của tài khoản này sẽ bị thu hồi ngay lập tức.`,
+      confirmText: "Khóa tài khoản",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          await api.banUser(user.id);
+          showToast(`Đã khóa Admin ${user.username}`);
+          setDetailTarget((prev) =>
+            prev?.id === user.id ? { ...prev, status: "banned" } : prev
+          );
+          loadAdmins(false);
+        } catch (e: any) {
+          showToast(e.message || "Lỗi khi khóa", "error");
+        }
+      },
+    });
   };
 
-  const handleUnban = async (user: User) => {
-    if (!confirm(`Mở khóa Admin ${user.username}?`)) return;
-    try {
-      await api.unbanUser(user.id);
-      showToast(`Đã mở khóa Admin ${user.username}`);
-      setDetailTarget((prev) =>
-        prev?.id === user.id ? { ...prev, status: "approved" } : prev
-      );
-      loadAdmins(false);
-    } catch (e: any) {
-      showToast(e.message || "Lỗi khi mở khóa", "error");
-    }
+  const handleUnban = (user: User) => {
+    setConfirmConfig({
+      isOpen: true,
+      title: "Mở khóa tài khoản Admin",
+      message: `Bạn có chắc muốn MỞ KHÓA tài khoản Admin "${user.username}"?`,
+      confirmText: "Mở khóa",
+      variant: "info",
+      onConfirm: async () => {
+        try {
+          await api.unbanUser(user.id);
+          showToast(`Đã mở khóa Admin ${user.username}`);
+          setDetailTarget((prev) =>
+            prev?.id === user.id ? { ...prev, status: "approved" } : prev
+          );
+          loadAdmins(false);
+        } catch (e: any) {
+          showToast(e.message || "Lỗi khi mở khóa", "error");
+        }
+      },
+    });
   };
 
-  const handleDelete = async (user: User) => {
-    if (
-      !confirm(
-        `Bạn có chắc chắn muốn xoá vĩnh viễn tài khoản Admin ${user.username}?\nThao tác này không thể hoàn tác!`
-      )
-    ) {
-      return;
-    }
-    try {
-      await api.deleteUser(user.id);
-      showToast(`Đã xoá tài khoản Admin ${user.username}`);
-      setDetailTarget(null);
-      loadAdmins(false);
-    } catch (e: any) {
-      showToast(e.message || "Lỗi khi xoá tài khoản", "error");
-    }
+  const handleDelete = (user: User) => {
+    setConfirmConfig({
+      isOpen: true,
+      title: "Xóa vĩnh viễn tài khoản Admin",
+      message: `Bạn có chắc chắn muốn XOÁ VĨNH VIỄN tài khoản Admin "${user.username}"? Thao tác này không thể hoàn tác!`,
+      confirmText: "Xóa vĩnh viễn",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          await api.deleteUser(user.id);
+          showToast(`Đã xoá tài khoản Admin ${user.username}`);
+          setDetailTarget(null);
+          loadAdmins(false);
+        } catch (e: any) {
+          showToast(e.message || "Lỗi khi xoá tài khoản", "error");
+        }
+      },
+    });
   };
 
   const handleExportExcel = () => {
@@ -379,6 +411,17 @@ export default function AdminsPage() {
 
       {/* ── Toast Alert ── */}
       <Toast toast={toast} />
+
+      {/* ── Custom Confirmation Modal ── */}
+      <ConfirmModal
+        isOpen={confirmConfig.isOpen}
+        title={confirmConfig.title}
+        message={confirmConfig.message}
+        confirmText={confirmConfig.confirmText}
+        variant={confirmConfig.variant}
+        onConfirm={confirmConfig.onConfirm}
+        onClose={() => setConfirmConfig((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

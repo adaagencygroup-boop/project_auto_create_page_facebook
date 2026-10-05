@@ -159,10 +159,10 @@ function ActivityCell({
     status === "banned"
       ? "ut-pill--banned"
       : tone === "green"
-      ? "ut-pill--approved"
-      : tone === "amber"
-      ? "ut-pill--pending"
-      : "ut-pill--banned";
+        ? "ut-pill--approved"
+        : tone === "amber"
+          ? "ut-pill--pending"
+          : "ut-pill--banned";
 
   return (
     <span
@@ -549,57 +549,57 @@ export default function UserTable({
                           )}
 
                           <td className="ut-td ut-td--actions">
-                        <div className="ut-actions">
-                          <Link
-                            href={`/dashboard/users/${u.id}`}
-                            className="ut-action-btn"
-                            title="Xem chi tiết"
-                          >
-                            <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
-                          </Link>
+                            <div className="ut-actions">
+                              <Link
+                                href={`/dashboard/users/${u.id}`}
+                                className="ut-action-btn"
+                                title="Xem chi tiết"
+                              >
+                                <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
+                              </Link>
 
-                          {u.status === "rejected" ? (
-                            <button
-                              type="button"
-                              className="ut-action-btn opacity-35 cursor-not-allowed pointer-events-auto"
-                              title="Tài khoản bị từ chối chỉ được phép xem"
-                              disabled
-                            >
-                              <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                            </button>
-                          ) : (
-                            <Link
-                              href={`/dashboard/users/${u.id}/edit`}
-                              className="ut-action-btn"
-                              title="Sửa"
-                            >
-                              <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                            </Link>
-                          )}
+                              {u.status === "rejected" ? (
+                                <button
+                                  type="button"
+                                  className="ut-action-btn opacity-35 cursor-not-allowed pointer-events-auto"
+                                  title="Tài khoản bị từ chối chỉ được phép xem"
+                                  disabled
+                                >
+                                  <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                                </button>
+                              ) : (
+                                <Link
+                                  href={`/dashboard/users/${u.id}/edit`}
+                                  className="ut-action-btn"
+                                  title="Sửa"
+                                >
+                                  <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                                </Link>
+                              )}
 
-                          <div className="ut-action-menu-wrap">
-                            <button
-                              type="button"
-                              ref={(el) => {
-                                menuBtnRefs.current[u.id] = el;
-                              }}
-                              onClick={() => toggleMenu(u.id)}
-                              className="ut-action-btn"
-                              title="Thêm thao tác"
-                              disabled={actionLoading === u.id}
-                              aria-expanded={menuUserId === u.id}
-                            >
-                              <img src="/icons/users-more.svg" alt="" width={4} height={16} />
-                            </button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                              <div className="ut-action-menu-wrap">
+                                <button
+                                  type="button"
+                                  ref={(el) => {
+                                    menuBtnRefs.current[u.id] = el;
+                                  }}
+                                  onClick={() => toggleMenu(u.id)}
+                                  className="ut-action-btn"
+                                  title="Thêm thao tác"
+                                  disabled={actionLoading === u.id}
+                                  aria-expanded={menuUserId === u.id}
+                                >
+                                  <img src="/icons/users-more.svg" alt="" width={4} height={16} />
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             );
           })()}
         </div>
@@ -653,9 +653,8 @@ export default function UserTable({
                     key={p}
                     type="button"
                     onClick={() => pagination.onPageChange(p)}
-                    className={`ut-pager-btn ${
-                      p === pagination.page ? "ut-pager-btn--current" : ""
-                    }`}
+                    className={`ut-pager-btn ${p === pagination.page ? "ut-pager-btn--current" : ""
+                      }`}
                   >
                     {p}
                   </button>

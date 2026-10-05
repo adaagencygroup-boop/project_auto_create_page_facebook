@@ -706,6 +706,15 @@
   cursor: not-allowed;
 }
 
+.adm-input-wrap--error {
+  border-color: #ef4444 !important;
+  background: #fef2f2 !important;
+}
+.adm-input-wrap--error:focus-within {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
+}
+
 .adm-input-wrap:focus-within {
   border-color: #0866ff;
   background: #ffffff;

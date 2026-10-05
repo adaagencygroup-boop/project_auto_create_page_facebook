@@ -406,6 +406,19 @@ async def edit_user_by_admin(
         elif payload.status == "pending":
             user.expired_at = None
         user.status = payload.status
+        if payload.status in ("banned", "locked", "rejected"):
+            revoke_active_sessions(db, user.id)
+            lock_event = {
+                "type": "USER_LOCKED",
+                "username": user.username,
+                "user_id": user.id,
+                "message": "Tài khoản của bạn đã bị khóa"
+            }
+            for q in list(_notification_queues):
+                try:
+                    q.put_nowait(lock_event)
+                except Exception:
+                    pass
     if payload.role is not None:
         user.role = payload.role
     if payload.password:
@@ -729,6 +742,9 @@ async def ban_user(
     old_status = user.status
     user.status = "banned"
 
+    # Vô hiệu hóa phiên đăng nhập (revoke session/tokens) ngay lập tức
+    revoke_active_sessions(db, user.id)
+
     notif = SystemNotification(
         user_id=user.id,
         type="ACCOUNT_ALERT",
@@ -737,6 +753,19 @@ async def ban_user(
     )
     db.add(notif)
     db.commit()
+
+    # Bắn sự kiện Realtime SSE tới Web Admin để ngay lập tức đá người dùng về trang đăng nhập
+    lock_event = {
+        "type": "USER_LOCKED",
+        "username": user.username,
+        "user_id": user.id,
+        "message": "Tài khoản của bạn đã bị khóa"
+    }
+    for q in list(_notification_queues):
+        try:
+            q.put_nowait(lock_event)
+        except Exception:
+            pass
 
     admin_username, admin_role = _get_admin_from_request(request, db)
     ip_address = request.client.host if request and request.client else None
@@ -797,16 +826,18 @@ async def unban_user(
 
     # Cách 2: Suy luận từ trường expired_at sẵn có nếu không tìm thấy log phù hợp
     if not target_status or target_status == "banned":
-        if not user.expired_at:
+        if user.role in ("admin", "superadmin"):
+            target_status = "approved"
+        elif not user.expired_at:
             target_status = "pending"
         elif user.expired_at <= datetime.utcnow():
             target_status = "expired"
         else:
             target_status = "approved"
 
-    # Đảm bảo luồng Phê duyệt:
-    # Tài khoản chỉ được phép ở trạng thái approved nếu đã có expired_at hợp lệ
-    if target_status == "approved":
+    # Đảm bảo luồng Phê duyệt cho user thông thường:
+    # Tài khoản người dùng thường chỉ được phép ở trạng thái approved nếu đã có expired_at hợp lệ
+    if target_status == "approved" and user.role not in ("admin", "superadmin"):
         if not user.expired_at:
             target_status = "pending"
         elif user.expired_at <= datetime.utcnow():
@@ -925,6 +956,7 @@ async def reject_user(request: Request, user_id: int, db: Session = Depends(get_
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     old_status = user.status
     user.status = "rejected"
+    revoke_active_sessions(db, user.id)
     db.commit()
 
     admin_username, admin_role = _get_admin_from_request(request, db)
@@ -1218,6 +1250,8 @@ async def admin_login(
     # 2. Admin trong database
     user = db.query(User).filter(User.username == username).first()
     if user and user.role in ("admin", "superadmin") and verify_password(password, user.password_hash):
+        if user.status in ("banned", "locked", "rejected"):
+            raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
         if user.status != "approved":
             raise HTTPException(status_code=403, detail="Tài khoản admin đang bị khóa hoặc chưa được duyệt")
         
@@ -1288,6 +1322,8 @@ async def get_current_admin(
         # 1. Lấy thông tin từ database trước
         user = db.query(User).filter(User.username == username).first()
         if user:
+            if user.status in ("banned", "locked", "rejected"):
+                raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
             return {
                 "id": user.id,
                 "username": user.username,

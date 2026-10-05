@@ -45,12 +45,14 @@ def token_fingerprint(token: str) -> str:
 
 
 def token_has_active_session(db, token: str, username: str) -> bool:
-    """Check that this exact JWT belongs to an active recorded session."""
+    """Check that this exact JWT belongs to an active recorded session and the user is not locked."""
     from app.models.user import User
     from app.models.user_session import UserSession
 
     user = db.query(User).filter(User.username == username).first()
     if not user:
+        return False
+    if user.status in ("banned", "locked", "rejected"):
         return False
 
     sessions = db.query(UserSession).filter(

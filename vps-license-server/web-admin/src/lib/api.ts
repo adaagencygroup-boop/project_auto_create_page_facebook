@@ -1,7 +1,6 @@
 function getVpsBase(): string {
   const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
-  if (typeof window !== "undefined") return "";
   return "http://127.0.0.1:8000";
 }
 
@@ -96,6 +95,12 @@ export function translateApiError(raw: any): string {
     }
   }
   str = str.trim();
+  if (/bị khóa|banned|locked|account_banned/i.test(str)) {
+    return "Tài khoản của bạn đã bị khóa";
+  }
+  if (/session_revoked|session.*revoked/i.test(str)) {
+    return "Phiên đăng nhập đã bị vô hiệu hóa";
+  }
   if (/username already exists/i.test(str)) {
     return "Tên đăng nhập đã tồn tại trên hệ thống.";
   }
@@ -130,7 +135,25 @@ async function fetchApi(path: string, options?: RequestInit) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     const rawDetail = typeof err.detail === "string" ? err.detail : (Array.isArray(err.detail) ? err.detail.map((d: any) => d.msg).join(", ") : res.statusText);
-    throw new Error(translateApiError(rawDetail || "Lỗi kết nối máy chủ"));
+    const translatedMsg = translateApiError(rawDetail || "Lỗi kết nối máy chủ");
+
+    // Tự động đăng xuất bị động (passive logout) nếu tài khoản bị khóa hoặc phiên bị hủy
+    if (typeof window !== "undefined" && !path.includes("/admin/login")) {
+      const isLocked = /bị khóa|banned|locked|account_banned/i.test(rawDetail) || /bị khóa|banned|locked/i.test(translatedMsg);
+      const isSessionRevoked = /session_revoked|revoked/i.test(rawDetail);
+
+      if (isLocked || (res.status === 401 && isSessionRevoked)) {
+        localStorage.removeItem("admin_token");
+        sessionStorage.setItem("auth_error", "Tài khoản của bạn đã bị khóa");
+        window.location.href = `/login?error=${encodeURIComponent("Tài khoản của bạn đã bị khóa")}`;
+      } else if (res.status === 401 && path.includes("/admin/me")) {
+        localStorage.removeItem("admin_token");
+        sessionStorage.setItem("auth_error", translatedMsg);
+        window.location.href = `/login?error=${encodeURIComponent(translatedMsg)}`;
+      }
+    }
+
+    throw new Error(translatedMsg);
   }
   return res.json();
 }
@@ -170,7 +193,7 @@ export const api = {
   banUser: (id: number) =>
     fetchApi(`/api/v1/admin/users/${id}/ban`, { method: "PUT" }),
 
-  createUser: (payload: { username: string; password: string; contact_info: string; days: number; status: string; role?: string }) =>
+  createUser: (payload: { username: string; password: string; contact_info?: string; days: number; status: string; role?: string }) =>
     fetchApi("/api/v1/admin/users", { method: "POST", body: JSON.stringify(payload) }),
 
   editUser: (id: number, payload: { username?: string; contact_info?: string; days?: number; password?: string; status?: string; role?: string }) =>

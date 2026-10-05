@@ -150,6 +150,110 @@ class SessionRevocationTests(unittest.TestCase):
             extra=unittest.mock.ANY,
         )
 
+    def test_ban_admin_revokes_sessions_and_denies_subsequent_requests(self):
+        # 1. Tao admin01
+        admin01 = User(
+            username="admin01",
+            password_hash=hash_password("AdminPass123!"),
+            contact_info="0987654321",
+            role="admin",
+            status="approved",
+        )
+        self.db.add(admin01)
+        self.db.commit()
+        self.db.refresh(admin01)
+
+        token = create_access_token({"sub": admin01.username, "role": admin01.role})
+        session = UserSession(
+            user_id=admin01.id,
+            is_active=True,
+            token_hash=token_fingerprint(token),
+            login_at=datetime.utcnow(),
+            last_active_at=datetime.utcnow(),
+        )
+        self.db.add(session)
+        self.db.commit()
+
+        # Truoc khi ban: token co active session
+        self.assertTrue(token_has_active_session(self.db, token, admin01.username))
+
+        # 2. Super Admin ban admin01
+        req_super = MagicMock(spec=Request)
+        req_super.headers = {
+            "Authorization": f"Bearer {create_access_token({'sub': 'root', 'role': 'superadmin'})}",
+            "user-agent": "test-superadmin"
+        }
+        req_super.client = MagicMock()
+        req_super.client.host = "127.0.0.1"
+
+        asyncio.run(admin.ban_user(req_super, admin01.id, db=self.db))
+        self.db.refresh(admin01)
+        self.db.refresh(session)
+
+        # 3. Kiem tra user da bi banned va session da bi vo hieu hoa (is_active = False)
+        self.assertEqual(admin01.status, "banned")
+        self.assertFalse(session.is_active)
+        self.assertFalse(token_has_active_session(self.db, token, admin01.username))
+
+        # 4. Request tiep theo tu admin01 toi /me phai bi tu choi voi HTTP 403 "Tài khoản của bạn đã bị khóa"
+        req_admin01 = MagicMock(spec=Request)
+        req_admin01.headers = {"Authorization": f"Bearer {token}"}
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(admin.get_current_admin(req_admin01, db=self.db))
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertEqual(ctx.exception.detail, "Tài khoản của bạn đã bị khóa")
+
+        # 5. Admin01 thu dang nhap lai qua /login phai bi tu choi voi HTTP 403 "Tài khoản của bạn đã bị khóa"
+        with self.assertRaises(HTTPException) as ctx_login:
+            asyncio.run(admin.admin_login("admin01", "AdminPass123!", request=self.request, db=self.db))
+        self.assertEqual(ctx_login.exception.status_code, 403)
+        self.assertEqual(ctx_login.exception.detail, "Tài khoản của bạn đã bị khóa")
+
+    def test_edit_user_status_banned_revokes_sessions(self):
+        admin02 = User(
+            username="admin02",
+            password_hash=hash_password("AdminPass123!"),
+            contact_info="0987654322",
+            role="admin",
+            status="approved",
+        )
+        self.db.add(admin02)
+        self.db.commit()
+        self.db.refresh(admin02)
+
+        token = create_access_token({"sub": admin02.username, "role": admin02.role})
+        session = UserSession(
+            user_id=admin02.id,
+            is_active=True,
+            token_hash=token_fingerprint(token),
+            login_at=datetime.utcnow(),
+            last_active_at=datetime.utcnow(),
+        )
+        self.db.add(session)
+        self.db.commit()
+
+        req_super = MagicMock(spec=Request)
+        req_super.headers = {
+            "Authorization": f"Bearer {create_access_token({'sub': 'root', 'role': 'superadmin'})}",
+            "user-agent": "test-superadmin"
+        }
+        req_super.client = MagicMock()
+        req_super.client.host = "127.0.0.1"
+
+        asyncio.run(admin.edit_user_by_admin(
+            req_super,
+            admin02.id,
+            UserEditPayload(status="banned"),
+            db=self.db
+        ))
+
+        self.db.refresh(admin02)
+        self.db.refresh(session)
+        self.assertEqual(admin02.status, "banned")
+        self.assertFalse(session.is_active)
+        self.assertFalse(token_has_active_session(self.db, token, admin02.username))
+
 
 if __name__ == "__main__":
     unittest.main()
