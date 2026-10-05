@@ -102,21 +102,21 @@ export default function NotificationCard({
   return (
     <article
       onClick={() => onToggleRead(id)}
-      className={`w-full min-h-[54px] px-[16px] py-[8px] rounded-[12px] flex flex-row items-center justify-between gap-4 transition-all duration-200 cursor-pointer select-none group ${
+      className={`w-full min-h-[54px] px-3.5 sm:px-4 py-2.5 sm:py-2 rounded-[12px] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-4 transition-all duration-200 cursor-pointer select-none group ${
         is_read
           ? "bg-[#1A202B]/60 opacity-85 hover:opacity-100 hover:bg-[#1A202B]/90 border border-[#414754]/20"
           : "bg-[#1A202B] hover:bg-[#202735] border border-[#414754]/30 shadow-[0px_2px_8px_rgba(0,0,0,0.15)]"
       }`}
     >
       {/* Left: Icon + Content */}
-      <div className="flex flex-row items-center gap-[10px] min-w-0 flex-1">
+      <div className="flex flex-row items-start sm:items-center gap-2.5 sm:gap-[10px] min-w-0 flex-1 w-full">
         {iconBox}
 
         <div className="flex flex-col justify-center min-w-0 flex-1">
           {/* Title Row + Tag */}
-          <div className="flex flex-row items-center gap-[6px] flex-wrap">
+          <div className="flex flex-row items-center gap-1.5 flex-wrap">
             <h3
-              className={`font-inter text-[13px] leading-[18px] tracking-[0.13px] truncate max-w-full ${
+              className={`font-inter text-xs sm:text-[13px] leading-[18px] tracking-[0.13px] truncate max-w-full ${
                 is_read
                   ? "font-medium text-[#DDE2F3]"
                   : "font-semibold text-[#DDE2F3] group-hover:text-white"
@@ -126,33 +126,33 @@ export default function NotificationCard({
             </h3>
 
             {defaultTag && (
-              <span className="font-inter font-medium text-[12px] leading-[16px] tracking-[0.24px] px-[6px] py-[0px] rounded-[4px] bg-[#2F3541] text-[#8B90A0] shrink-0">
+              <span className="font-inter font-medium text-[11px] sm:text-[12px] leading-[16px] tracking-[0.24px] px-1.5 py-0 rounded-[4px] bg-[#2F3541] text-[#8B90A0] shrink-0">
                 {defaultTag}
               </span>
             )}
           </div>
 
           {/* Description */}
-          <p className="font-vietnam font-normal text-[12px] leading-[18px] text-[#C1C6D6] truncate">
+          <p className="font-vietnam font-normal text-[11px] sm:text-[12px] leading-relaxed sm:leading-[18px] text-[#C1C6D6] break-words sm:truncate mt-0.5">
             {message}
           </p>
         </div>
       </div>
 
       {/* Right: Timestamp + Unread Glowing Dot */}
-      <div className="flex flex-row items-center gap-[8px] shrink-0">
-        <span className="font-inter font-medium text-[12px] leading-[16px] tracking-[0.24px] text-[#8B90A0] whitespace-nowrap">
+      <div className="flex flex-row items-center justify-between sm:justify-end gap-2 shrink-0 w-full sm:w-auto pl-11 sm:pl-0">
+        <span className="font-inter font-medium text-[11px] sm:text-[12px] leading-[16px] tracking-[0.24px] text-[#8B90A0] whitespace-nowrap">
           {timeFormatted}
         </span>
 
         {/* Glowing Unread Indicator Dot */}
         {!is_read ? (
           <span
-            className="w-[8px] h-[8px] rounded-full bg-[#ADC6FF] shadow-[0px_0px_8px_rgba(75,142,255,0.8)] shrink-0 animate-pulse"
+            className="w-[7px] h-[7px] sm:w-[8px] sm:h-[8px] rounded-full bg-[#ADC6FF] shadow-[0px_0px_8px_rgba(75,142,255,0.8)] shrink-0 animate-pulse"
             title="Chưa đọc"
           />
         ) : (
-          <span className="w-[8px] h-[8px] shrink-0" />
+          <span className="w-[7px] h-[7px] sm:w-[8px] sm:h-[8px] shrink-0" />
         )}
       </div>
     </article>

@@ -100,9 +100,9 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
         </div>
 
         {/* Table Contents */}
-        <div className="overflow-x-auto max-h-72 divide-y divide-white/5">
+        <div className="w-full overflow-x-auto">
           <table className="w-full text-left border-collapse">
-            <thead className="bg-[#1A202B]/90 sticky top-0 z-10 border-b border-white/5">
+            <thead className="bg-[#1A202B]/90 border-b border-white/5">
               <tr className="h-[48px]">
                 <th className="px-[16px] py-[12px] w-12 text-center">
                   <input
@@ -135,28 +135,32 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
             <tbody className="divide-y divide-white/5 font-inter">
               {creator.filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-[#8B90A0] text-[13px] font-inter">
+                  <td colSpan={7} className="px-4 py-8 sm:py-12 text-center text-[#8B90A0] text-xs sm:text-[13px] font-inter">
                     {(!creator.loggedInAccounts || creator.loggedInAccounts.length === 0) ? (
-                      <div className="flex flex-col items-center justify-center gap-3 max-w-md mx-auto py-2">
-                        <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                          <AlertCircle className="w-6 h-6" />
+                      <div className="flex flex-col items-center justify-center gap-3 w-full max-w-xs sm:max-w-md mx-auto py-2 px-2 sm:px-4">
+                        <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0 shadow-lg shadow-amber-500/5">
+                          <AlertCircle className="w-5 h-5 sm:w-6 sm:h-6" />
                         </div>
-                        <p className="text-gray-200 font-semibold text-sm">
-                          Chưa có tài khoản Facebook nào ở trạng thái <span className="text-emerald-400 font-bold">Đã đăng nhập</span>
-                        </p>
-                        <p className="text-xs text-gray-400 leading-relaxed">
-                          Vui lòng vào mục Quản lý tài khoản để đăng nhập tài khoản trước khi thực hiện tạo Fanpage.
-                        </p>
+                        <div className="space-y-1 text-center">
+                          <p className="text-gray-200 font-semibold text-xs sm:text-sm leading-snug">
+                            Chưa có tài khoản Facebook nào ở trạng thái <span className="text-emerald-400 font-bold">Đã đăng nhập</span>
+                          </p>
+                          <p className="text-[11px] sm:text-xs text-gray-400 leading-relaxed max-w-xs sm:max-w-sm mx-auto">
+                            Vui lòng vào mục Quản lý tài khoản để đăng nhập tài khoản trước khi thực hiện tạo Fanpage.
+                          </p>
+                        </div>
                         <Link
                           href="/accounts"
-                          className="mt-2 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-blue-500/20 transition-all cursor-pointer"
+                          className="mt-1 sm:mt-2 inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-blue-500/20 transition-all cursor-pointer hover:shadow-blue-500/30 active:scale-[0.98]"
                         >
                           <span>Đi tới Quản lý tài khoản</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                         </Link>
                       </div>
                     ) : (
-                      "Không tìm thấy tài khoản Facebook nào phù hợp với bộ lọc hiện tại."
+                      <div className="py-4 px-3 text-[#8B90A0] text-xs sm:text-[13px]">
+                        Không tìm thấy tài khoản Facebook nào phù hợp với bộ lọc hiện tại.
+                      </div>
                     )}
                   </td>
                 </tr>
