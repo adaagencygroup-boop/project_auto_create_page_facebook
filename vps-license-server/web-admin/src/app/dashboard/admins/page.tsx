@@ -74,7 +74,6 @@ export default function AdminsPage() {
       const matchSearch =
         !q ||
         u.username.toLowerCase().includes(q) ||
-        u.contact_info.toLowerCase().includes(q) ||
         String(u.id).includes(q);
       return matchStatus && matchSearch;
     });
@@ -175,7 +174,6 @@ export default function AdminsPage() {
     const headers = [
       "ID",
       "Username",
-      "Liên hệ",
       "Vai trò",
       "Trạng thái",
       "Ngày tạo",
@@ -193,7 +191,6 @@ export default function AdminsPage() {
     const rows = filtered.map((u) => [
       `#ADM-${String(u.id).padStart(3, "0")}`,
       u.username || "",
-      u.contact_info || "—",
       u.role === "superadmin" ? "Super Admin" : "Admin",
       u.status === "approved" ? "Hoạt động" : "Đã khóa",
       fmtDateTime(u.created_at),
@@ -255,7 +252,6 @@ export default function AdminsPage() {
     <Table>
       <Column ss:Width="90"/>
       <Column ss:Width="140"/>
-      <Column ss:Width="160"/>
       <Column ss:Width="120"/>
       <Column ss:Width="110"/>
       <Column ss:Width="150"/>

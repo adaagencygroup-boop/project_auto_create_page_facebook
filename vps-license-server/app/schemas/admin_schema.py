@@ -21,7 +21,7 @@ class ResetHwidPayload(BaseModel):
 class UserCreatePayload(BaseModel):
     username: str
     password: str
-    contact_info: str
+    contact_info: Optional[str] = None
     days: int = 30
     status: str = "approved"
     role: Optional[str] = "user"

@@ -2,7 +2,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { User, api } from "@/lib/api";
 import ApprovalModal from "./ApprovalModal";
@@ -219,7 +218,6 @@ export default function UserTable({
   pagination,
   visibleColumns = DEFAULT_VISIBLE_COLUMNS,
 }: Props) {
-  const router = useRouter();
   const [selectedUserForApprove, setSelectedUserForApprove] = useState<User | null>(null);
   const [selectedUserForExtend, setSelectedUserForExtend] = useState<User | null>(null);
   const [selectedUserForEdit, setSelectedUserForEdit] = useState<User | null>(null);
@@ -466,20 +464,6 @@ export default function UserTable({
                         <tr
                           key={u.id}
                           className={`ut-row${checked ? " ut-row--selected" : ""}`}
-                          onClick={(e) => {
-                            const target = e.target as HTMLElement;
-                            if (
-                              target.closest(".ut-td--check") ||
-                              target.closest(".ut-td--actions") ||
-                              target.closest(".ut-hwid-copy") ||
-                              target.closest("button") ||
-                              target.closest("a") ||
-                              target.closest("input")
-                            ) {
-                              return;
-                            }
-                            router.push(`/dashboard/users/${u.id}`);
-                          }}
                         >
                           <td className="ut-td ut-td--check">
                             <button
@@ -493,10 +477,10 @@ export default function UserTable({
                           </td>
 
                           <td className="ut-td">
-                            <Link href={`/dashboard/users/${u.id}`} className="ut-user-link">
+                            <div>
                               <div className="ut-user-name">{u.username}</div>
                               <div className="ut-user-uid">UID: #{u.id}</div>
-                            </Link>
+                            </div>
                           </td>
 
                           {visibleColumns.phone && (
@@ -770,8 +754,10 @@ export default function UserTable({
                     type="button"
                     className="ut-menu-item"
                     onClick={() => {
-                      setSelectedUserForExtend(menuUser);
-                      closeMenu();
+                      if (menuUser) {
+                        setSelectedUserForExtend(menuUser);
+                        closeMenu();
+                      }
                     }}
                   >
                     <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
@@ -781,7 +767,7 @@ export default function UserTable({
                 <button
                   type="button"
                   className="ut-menu-item"
-                  onClick={() => handleResetHwid(menuUser)}
+                  onClick={() => menuUser && handleResetHwid(menuUser)}
                 >
                   <span className="ut-menu-icon ut-menu-icon--hwid" aria-hidden />
                   Đặt lại HWID
@@ -789,7 +775,7 @@ export default function UserTable({
                 <button
                   type="button"
                   className="ut-menu-item"
-                  onClick={() => handleBan(menuUser)}
+                  onClick={() => menuUser && handleBan(menuUser)}
                 >
                   <span className="ut-menu-icon ut-menu-icon--lock" aria-hidden />
                   Khoá tài khoản
@@ -799,7 +785,7 @@ export default function UserTable({
             <button
               type="button"
               className="ut-menu-item"
-              onClick={() => handleDelete(menuUser)}
+              onClick={() => menuUser && handleDelete(menuUser)}
             >
               <span className="ut-menu-icon ut-menu-icon--delete" aria-hidden />
               Xoá người dùng

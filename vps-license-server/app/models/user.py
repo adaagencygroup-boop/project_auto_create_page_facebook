@@ -13,7 +13,7 @@ class User(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(50), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
-    contact_info = Column(String(100), nullable=False)
+    contact_info = Column(String(100), nullable=True, default=None)
     hwid = Column(String(64), nullable=True)
     role = Column(String(20), default="user")
     status = Column(String(20), default="pending")  # pending|approved|rejected|banned|expired
