@@ -19,6 +19,19 @@ const COLUMN_CONFIG: { key: keyof VisibleColumns; label: string }[] = [
   { key: "createdAt", label: "Ngày tạo" },
 ];
 
+function parseApiDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  try {
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) return dt;
+    const fallback = new Date(iso);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  } catch {
+    return null;
+  }
+}
+
 function UsersPageContent() {
   const searchParams = useSearchParams();
   const initialStatus = searchParams.get("status") || "all";
@@ -131,6 +144,9 @@ function UsersPageContent() {
       if (s) setStats(s);
     } catch (e) {
       console.error(e);
+      setTimeout(() => {
+        loadUsers(false);
+      }, 3000);
     } finally {
       if (showSpinner) setLoading(false);
     }
@@ -176,13 +192,14 @@ function UsersPageContent() {
 
         // Date range filter based on created_at
         if (dateFilter !== "all") {
-          const createdTime = new Date(u.created_at).getTime();
+          const d = parseApiDate(u.created_at);
+          const createdTime = d ? d.getTime() : NaN;
           if (isNaN(createdTime)) return true;
 
           if (dateFilter === "today") {
-            const d = new Date(u.created_at);
             const now = new Date();
             if (
+              !d ||
               d.getFullYear() !== now.getFullYear() ||
               d.getMonth() !== now.getMonth() ||
               d.getDate() !== now.getDate()
@@ -261,11 +278,11 @@ function UsersPageContent() {
       u.hwid || "Chưa liên kết",
       getStatusText(u.status, u.days_remaining),
       u.expired_at
-        ? new Date(u.expired_at).toLocaleDateString("vi-VN")
+        ? (parseApiDate(u.expired_at)?.toLocaleDateString("vi-VN") || "—")
         : u.status === "approved"
         ? "Chưa cấp hạn"
         : "—",
-      new Date(u.created_at).toLocaleDateString("vi-VN"),
+      parseApiDate(u.created_at)?.toLocaleDateString("vi-VN") || "—",
     ]);
 
     const headerXml = headers
@@ -377,16 +394,22 @@ function UsersPageContent() {
   const isBulkBanDisabled = selectedIds.length === 0 || allSelectedCannotBan;
   const bulkBanTitle =
     selectedIds.length === 0
-      ? "Chọn ít nhất một người dùng để khóa"
+      ? "Vui lòng chọn ít nhất một người dùng để thực hiện"
       : allSelectedCannotBan
       ? "Tài khoản được chọn đã ở trạng thái bị khóa hoặc bị từ chối"
       : "Khóa các tài khoản đã chọn";
+
+  const isBulkDeleteDisabled = selectedIds.length === 0;
+  const bulkDeleteTitle =
+    selectedIds.length === 0
+      ? "Vui lòng chọn ít nhất một người dùng để thực hiện"
+      : "Xóa vĩnh viễn các tài khoản đã chọn";
 
   const handleBulkBan = async () => {
     if (selectedIds.length === 0) {
       window.dispatchEvent(
         new CustomEvent("app_toast", {
-          detail: { msg: "Chọn ít nhất một người dùng để khóa.", type: "error" },
+          detail: { msg: "Vui lòng chọn ít nhất một người dùng để thực hiện", type: "error" },
         })
       );
       return;
@@ -428,7 +451,11 @@ function UsersPageContent() {
 
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) {
-      alert("Chọn ít nhất một người dùng để xóa.");
+      window.dispatchEvent(
+        new CustomEvent("app_toast", {
+          detail: { msg: "Vui lòng chọn ít nhất một người dùng để thực hiện", type: "error" },
+        })
+      );
       return;
     }
     if (!confirm(`XÓA VĨNH VIỄN ${selectedIds.length} tài khoản? Không thể hoàn tác.`)) return;
@@ -749,7 +776,13 @@ function UsersPageContent() {
             <img src="/icons/users-lock.svg" alt="" width={14} height={14} />
             Khóa tài khoản
           </button>
-          <button type="button" onClick={handleBulkDelete} className="users-btn-delete">
+          <button
+            type="button"
+            onClick={handleBulkDelete}
+            disabled={isBulkDeleteDisabled}
+            title={bulkDeleteTitle}
+            className={`users-btn-delete ${isBulkDeleteDisabled ? "users-btn-delete--disabled" : ""}`}
+          >
             <img src="/icons/users-trash.png" alt="" width={14} height={14} />
             Xóa người dùng
           </button>

@@ -39,6 +39,7 @@ export default function AccountsPage() {
   const { logs, connected, clearLogs } = useLocalSSE();
   const logListRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  const accountsRequestRef = useRef(0);
 
   useEffect(() => {
     if (shouldAutoScrollRef.current && logListRef.current) {
@@ -58,8 +59,39 @@ export default function AccountsPage() {
   const effectiveThreads = selectedUids.length > 0 ? Math.min(threads, maxThreads) : threads;
 
   const fetchAccounts = async () => {
-    try { setAccounts(await localApi.getAccounts()); } catch (error) { console.error(error); }
+    const requestId = ++accountsRequestRef.current;
+    try {
+      const updatedAccounts = await localApi.getAccounts();
+      if (requestId === accountsRequestRef.current) setAccounts(updatedAccounts);
+    } catch (error) { console.error(error); }
   };
+
+  useEffect(() => {
+    const handleLocalEngineEvent = (event: Event) => {
+      const data = (event as CustomEvent).detail;
+      if (!data || isExpired) return;
+      const message = typeof data.message === "string" ? data.message.toLocaleLowerCase("vi-VN") : "";
+      // Older running engines send logs without structured status events.
+      // Handle each SSE message before React batches terminal log updates.
+      const importCheckUpdated = message.includes("đã kiểm tra live/die sau import")
+        || message.includes("hoàn tất kiểm tra sau import")
+        || message.includes("kiểm tra live/die sau import bị gián đoạn");
+      if (data.event !== "account_statuses_updated" && !importCheckUpdated && data.type !== "connected") return;
+
+      const statuses = data.statuses as Record<string, Account["status"]> | undefined;
+      if (statuses) {
+        setAccounts((currentAccounts) => currentAccounts.map((account) => {
+          const status = statuses[account.uid];
+          return status === "live" || status === "die" ? { ...account, status } : account;
+        }));
+      }
+
+      // Reconcile with SQLite after the background check commits its batch.
+      fetchAccounts();
+    };
+    window.addEventListener("local_engine_event", handleLocalEngineEvent);
+    return () => window.removeEventListener("local_engine_event", handleLocalEngineEvent);
+  }, [isExpired]);
 
   useEffect(() => {
     if (!isExpired) {
@@ -108,7 +140,7 @@ export default function AccountsPage() {
     if (msg.includes("Hoàn tất đăng nhập tất cả tài khoản!")) {
       setIsLoggingIn(false);
     }
-    if (msg.includes("Đăng nhập thành công") || msg.includes("Đăng nhập thất bại") || msg.includes("Đăng nhập lỗi (checkpoint)") || msg.includes("Hoàn tất đăng nhập") || msg.includes("Trình duyệt nick") || msg.includes("Không xác nhận được profile") || msg.toLocaleLowerCase("vi-VN").includes("kiểm tra live/die sau import")) {
+    if (msg.includes("Đăng nhập thành công") || msg.includes("Đăng nhập thất bại") || msg.includes("Đăng nhập lỗi (checkpoint)") || msg.includes("Hoàn tất đăng nhập") || msg.includes("Trình duyệt nick") || msg.includes("Không xác nhận được profile")) {
       fetchAccounts();
     }
   }, [logs.length]);
@@ -271,41 +303,41 @@ export default function AccountsPage() {
   }
 
   return (
-    <div className="space-y-5 font-inter">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-4 sm:space-y-5 font-inter">
+      <header className="flex flex-col gap-3.5 sm:gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-[40px] font-vietnam">
+          <h1 className="text-2xl sm:text-[28px] font-bold text-[#DDE2F3] tracking-[-0.9px] leading-tight sm:leading-[40px] font-vietnam">
             Facebook Accounts
           </h1>
-          <p className="text-[14px] font-normal text-[#C1C6D6] mt-1 leading-[22px] font-vietnam">
+          <p className="text-xs sm:text-[14px] font-normal text-[#C1C6D6] mt-1 leading-relaxed sm:leading-[22px] font-vietnam">
             Quản lý tài khoản Facebook đã lưu trên máy
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button onClick={handleOpenAddSingle} className="flex h-[38px] items-center gap-[8px] rounded-[12px] border border-[#4B8EFF] bg-transparent px-4 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] transition hover:bg-[#4B8EFF]/10 cursor-pointer font-inter"><PlusCircle className="h-4 w-4" />Thêm một tài khoản</button>
-          <button onClick={() => setIsDynamicImportOpen(true)} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-4 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer font-inter"><Upload className="h-4 w-4" />Thêm nhiều tài khoản</button>
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <button onClick={handleOpenAddSingle} className="flex-1 sm:flex-initial flex h-[38px] items-center justify-center gap-[8px] rounded-[12px] border border-[#4B8EFF] bg-transparent px-3.5 sm:px-4 text-xs sm:text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] transition hover:bg-[#4B8EFF]/10 cursor-pointer font-inter"><PlusCircle className="h-4 w-4" />Thêm một tài khoản</button>
+          <button onClick={() => setIsDynamicImportOpen(true)} className="btn-blue-gradient flex-1 sm:flex-initial flex h-[38px] items-center justify-center gap-[8px] rounded-[12px] px-3.5 sm:px-4 text-xs sm:text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer font-inter"><Upload className="h-4 w-4" />Thêm nhiều tài khoản</button>
         </div>
       </header>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full select-none">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 w-full select-none">
         {metricCards.map(({ label, value, icon: Icon, color, iconBg, iconColor }) => (
           <div
             key={label}
-            className="w-full h-[104px] p-[16px] rounded-[12px] bg-[#161C27]/80 border border-white/5 shadow-[0px_1px_2px_rgba(0,0,0,0.05)] backdrop-blur-[6px] flex flex-row justify-between items-center"
+            className="w-full min-h-[96px] sm:h-[104px] p-3.5 sm:p-[16px] rounded-[12px] bg-[#161C27]/80 border border-white/5 shadow-[0px_1px_2px_rgba(0,0,0,0.05)] backdrop-blur-[6px] flex flex-row justify-between items-center"
           >
-            <div className="flex flex-col justify-center">
-              <span className="font-inter font-semibold text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+            <div className="flex flex-col justify-center min-w-0 pr-2">
+              <span className="font-inter font-semibold text-[10px] sm:text-[11px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] truncate">
                 {label}
               </span>
               <span
-                className="font-vietnam font-bold text-[28px] leading-[36px] tracking-[-0.42px] mt-1"
+                className="font-vietnam font-bold text-2xl sm:text-[28px] leading-tight sm:leading-[36px] tracking-[-0.42px] mt-0.5 sm:mt-1 truncate"
                 style={{ color }}
               >
                 {value}
               </span>
             </div>
-            <div className={`w-[48px] h-[48px] rounded-[12px] ${iconBg} flex items-center justify-center shrink-0`}>
-              <Icon className={`w-[22px] h-[22px] ${iconColor}`} />
+            <div className={`w-10 h-10 sm:w-[48px] sm:h-[48px] rounded-[12px] ${iconBg} flex items-center justify-center shrink-0`}>
+              <Icon className={`w-5 h-5 sm:w-[22px] sm:h-[22px] ${iconColor}`} />
             </div>
           </div>
         ))}
@@ -313,9 +345,9 @@ export default function AccountsPage() {
 
       <AccountTable accounts={accounts} selectedUids={selectedUids} onToggleSelect={(uid) => setSelectedUids((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid])} onSelectAll={handleSelectAll} onToggleSelectAllAccounts={handleToggleSelectAllAccounts} onEditAccount={handleOpenEdit} onDeleteAccount={handleDeleteSingle} onOpenBrowser={handleOpenBrowser} onBulkDelete={handleBulkDelete} onRefresh={handleCheckStatus} isCheckingStatus={isCheckingStatus} openingBrowserUids={openingBrowserUids} />
 
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <label className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#202838] px-3 text-[13px] text-[#C9D1DF] font-inter"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={maxThreads} value={effectiveThreads} onChange={(event) => setThreads(Math.max(1, Math.min(maxThreads, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
-        <button onClick={handleLogin} disabled={isLoggingIn || !selectedUids.length} className="btn-blue-gradient flex h-[38px] items-center gap-[8px] rounded-[12px] px-5 text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter">{isLoggingIn ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <LogIn className="h-4 w-4" />}{isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}{selectedUids.length > 0 ? ` (${selectedUids.length})` : ""}</button>
+      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3">
+        <label className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#202838] px-3 text-xs sm:text-[13px] text-[#C9D1DF] font-inter"><span className="text-[#62B9ED]">⚡</span> Luồng đồng thời:<input type="number" min={1} max={maxThreads} value={effectiveThreads} onChange={(event) => setThreads(Math.max(1, Math.min(maxThreads, Number(event.target.value))))} className="h-6 w-12 rounded-lg border border-[#344055] bg-[#0B1220] px-2 text-center text-white outline-none" /></label>
+        <button onClick={handleLogin} disabled={isLoggingIn || !selectedUids.length} className="btn-blue-gradient flex h-[38px] items-center justify-center gap-[8px] rounded-[12px] px-4 sm:px-5 text-xs sm:text-[13px] font-semibold text-white tracking-[0.13px] leading-[18px] cursor-pointer disabled:opacity-50 font-inter">{isLoggingIn ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <LogIn className="h-4 w-4" />}{isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}{selectedUids.length > 0 ? ` (${selectedUids.length})` : ""}</button>
       </div>
 
       <section className={`flex w-full flex-col overflow-hidden rounded-xl border border-[#263247] bg-[#0B1220] shadow-[0_12px_32px_rgba(0,0,0,.35)] transition-[height] duration-200 ${isLogExpanded ? "h-[360px]" : "h-[190px]"}`}>

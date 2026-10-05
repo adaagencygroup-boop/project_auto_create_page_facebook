@@ -24,18 +24,103 @@ function getLocalEngineBase(): string {
 }
 
 
-function formatApiError(data: any): string {
-  if (!data) return "Lỗi không xác định";
-  let detail = data.detail ?? data.message ?? data;
-  if (Array.isArray(detail)) {
-    return detail.map((item: any) => item.msg || item.message || JSON.stringify(item)).join(", ");
+export const FIELD_LABEL_MAP: Record<string, string> = {
+  threads: "Số luồng",
+  target_admin_uid: "UID Admin nhận quyền",
+  delay_min: "Độ trễ tối thiểu (Min)",
+  delay_max: "Độ trễ tối đa (Max)",
+  repeat_count: "Số vòng lặp",
+  country_code: "Mã quốc gia",
+  page_name: "Tên Fanpage",
+  phone: "Số điện thoại",
+  email: "Địa chỉ Email",
+  address: "Địa chỉ",
+  pages: "Danh sách Fanpage",
+  uids: "Danh sách tài khoản",
+  username: "Tên đăng nhập",
+  password: "Mật khẩu",
+  contact_info: "Thông tin liên hệ",
+  gemini_api_key: "Gemini API Key",
+  gemini_model: "Model AI Gemini",
+  batch_id: "Mã đợt tạo (Batch ID)",
+};
+
+export function translateErrorMessage(msg: string): string {
+  if (!msg) return "Dữ liệu không hợp lệ";
+  const trimmed = msg.trim();
+
+  if (/input should be a valid integer/i.test(trimmed)) {
+    return "Yêu cầu nhập số nguyên hợp lệ (không chứa chữ hoặc số thập phân)";
   }
-  if (typeof detail === "object" && detail !== null) {
-    return JSON.stringify(detail);
+  if (/input should be a valid number/i.test(trimmed)) {
+    return "Yêu cầu nhập giá trị số hợp lệ";
   }
-  return String(detail);
+  if (/field required/i.test(trimmed)) {
+    return "Thông tin bắt buộc, không được để trống";
+  }
+  if (/input should be a valid string/i.test(trimmed)) {
+    return "Dữ liệu phải là chuỗi văn bản";
+  }
+  if (/input should be a valid list/i.test(trimmed)) {
+    return "Dữ liệu phải ở dạng danh sách hợp lệ";
+  }
+  if (/input should be a valid boolean/i.test(trimmed)) {
+    return "Giá trị phải là Đúng/Sai hợp lệ";
+  }
+  const minMatch = trimmed.match(/string should have at least (\d+) characters/i);
+  if (minMatch) {
+    return `Độ dài tối thiểu phải từ ${minMatch[1]} ký tự trở lên`;
+  }
+  const maxMatch = trimmed.match(/string should have at most (\d+) characters/i);
+  if (maxMatch) {
+    return `Độ dài tối đa không được vượt quá ${maxMatch[1]} ký tự`;
+  }
+  if (/value error,\s*/i.test(trimmed)) {
+    const rawVal = trimmed.replace(/value error,\s*/i, "");
+    return `Giá trị không hợp lệ: ${translateErrorMessage(rawVal)}`;
+  }
+  if (/failed to fetch/i.test(trimmed) || /networkerror/i.test(trimmed) || /load failed/i.test(trimmed)) {
+    return "Không thể kết nối đến máy chủ Local Engine. Vui lòng kiểm tra ứng dụng";
+  }
+  if (/engine offline/i.test(trimmed)) {
+    return "Dịch vụ Local Engine chưa sẵn sàng hoặc đã bị tắt";
+  }
+  if (/unauthorized/i.test(trimmed)) {
+    return "Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại";
+  }
+  if (/session_revoked/i.test(trimmed)) {
+    return "Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại";
+  }
+  return trimmed;
 }
 
+export function formatApiError(data: any): string {
+  if (!data) return "Lỗi không xác định";
+  let detail = data.detail ?? data.message ?? data;
+
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item: any) => {
+        if (!item || typeof item !== "object") return translateErrorMessage(String(item));
+        const loc = Array.isArray(item.loc) ? item.loc : [];
+        const rawField = loc[loc.length - 1];
+        const fieldName = rawField && typeof rawField === "string" ? (FIELD_LABEL_MAP[rawField] || rawField) : "";
+        const rawMsg = item.msg || item.message || JSON.stringify(item);
+        const translatedMsg = translateErrorMessage(rawMsg);
+        return fieldName ? `Trường '${fieldName}': ${translatedMsg}` : translatedMsg;
+      })
+      .join(", ");
+  }
+
+  if (typeof detail === "object" && detail !== null) {
+    if (detail.msg || detail.message) {
+      return translateErrorMessage(detail.msg || detail.message);
+    }
+    return JSON.stringify(detail);
+  }
+
+  return translateErrorMessage(String(detail));
+}
 async function fetchVpsApi(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const response = await fetch(input, init);
   if (response.status === 401) {

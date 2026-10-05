@@ -149,8 +149,17 @@ export function CreatorJobConfiguration({ creator }: { creator: CreatorState }) 
                 </div>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={creator.targetAdminUid}
-                  onChange={(e) => creator.setTargetAdminUid(e.target.value)}
+                  onChange={(e) => {
+                    const numericVal = e.target.value.replace(/\D/g, "");
+                    creator.setTargetAdminUid(numericVal);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === " ") {
+                      e.preventDefault();
+                    }
+                  }}
                   placeholder="200018944129"
                   className="w-full bg-[#0b111a] border border-[#223147] rounded-xl pl-9 pr-3.5 py-2 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 transition shadow-inner"
                 />
@@ -240,16 +249,36 @@ export function CreatorJobConfiguration({ creator }: { creator: CreatorState }) 
                   {creator.isCustomThreads && (
                     <div className="w-20 shrink-0 animate-in fade-in duration-150">
                       <input
-                        type="number"
-                        min={1}
-                        max={creator.maxAllowedThreads}
+                        type="text"
+                        inputMode="numeric"
                         value={creator.maxThreads || ""}
                         onChange={(e) => {
-                          const val = Number(e.target.value);
-                          creator.handleUpdateThreads(val > creator.maxAllowedThreads ? creator.maxAllowedThreads : val);
+                          const raw = e.target.value.replace(/\D/g, "");
+                          if (raw === "") {
+                            creator.handleUpdateThreads("");
+                            return;
+                          }
+                          const num = parseInt(raw, 10);
+                          if (num > 0) {
+                            const safe = Math.min(num, creator.maxAllowedThreads);
+                            creator.handleUpdateThreads(safe);
+                          }
                         }}
-                        placeholder="1-10"
-                        title={`Nhập từ 1 đến ${creator.maxAllowedThreads} luồng`}
+                        onBlur={() => {
+                          const num = Number(creator.maxThreads);
+                          if (!creator.maxThreads || isNaN(num) || num < 1) {
+                            creator.handleUpdateThreads(1);
+                          } else if (num > creator.maxAllowedThreads) {
+                            creator.handleUpdateThreads(creator.maxAllowedThreads);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === " " || e.key === "-" || e.key === "+" || e.key === "." || e.key === "e" || e.key === "E") {
+                            e.preventDefault();
+                          }
+                        }}
+                        placeholder={`1-${creator.maxAllowedThreads}`}
+                        title={`Nhập số nguyên dương từ 1 đến ${creator.maxAllowedThreads} luồng`}
                         className="w-full h-[38px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono font-bold text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
                         autoFocus
                       />
@@ -326,12 +355,36 @@ export function CreatorJobConfiguration({ creator }: { creator: CreatorState }) 
                   {creator.isCustomRepeat && (
                     <div className="w-16 shrink-0 animate-in fade-in duration-150">
                       <input
-                        type="number"
-                        min={1}
-                        max={100}
+                        type="text"
+                        inputMode="numeric"
                         value={creator.repeatCount || ""}
-                        onChange={(e) => creator.handleUpdateRepeatCount(Number(e.target.value))}
-                        placeholder="Số"
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/\D/g, "");
+                          if (raw === "") {
+                            creator.handleUpdateRepeatCount("");
+                            return;
+                          }
+                          const num = parseInt(raw, 10);
+                          if (num > 0) {
+                            const safe = Math.min(num, 100);
+                            creator.handleUpdateRepeatCount(safe);
+                          }
+                        }}
+                        onBlur={() => {
+                          const num = Number(creator.repeatCount);
+                          if (!creator.repeatCount || isNaN(num) || num < 1) {
+                            creator.handleUpdateRepeatCount(1);
+                          } else if (num > 100) {
+                            creator.handleUpdateRepeatCount(100);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === " " || e.key === "-" || e.key === "+" || e.key === "." || e.key === "e" || e.key === "E") {
+                            e.preventDefault();
+                          }
+                        }}
+                        placeholder="1-100"
+                        title="Nhập số nguyên dương từ 1 đến 100 vòng lặp"
                         className="w-full h-[38px] bg-[#0b111a] border border-blue-500 rounded-xl px-2 text-center text-xs font-mono font-bold text-sky-300 focus:outline-none focus:ring-1 focus:ring-blue-400 placeholder-gray-600 transition shadow-inner"
                         autoFocus
                       />

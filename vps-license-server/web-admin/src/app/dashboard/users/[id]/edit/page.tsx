@@ -3,8 +3,9 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, User } from "@/lib/api";
-import { isValidPhoneNumber } from "@/lib/validation";
+import { api, User, getCurrentAdminUser } from "@/lib/api";
+import { LogoutNoticeModal } from "@/components/LogoutNoticeModal";
+import { isValidPhoneNumber, isValidPassword, validatePassword } from "@/lib/validation";
 import {
   ArrowLeft,
   RotateCw,
@@ -82,8 +83,16 @@ export default function UserEditPage() {
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [phoneError, setPhoneError] = useState<string>("");
+  const [passwordError, setPasswordError] = useState<string>("");
   const [expiryDateInput, setExpiryDateInput] = useState<string>("");
   const datePickerRef = useRef<HTMLInputElement>(null);
+  const [logoutNotice, setLogoutNotice] = useState<{
+    isOpen: boolean;
+    newUsername: string;
+  }>({
+    isOpen: false,
+    newUsername: "",
+  });
 
   const loadUserData = async () => {
     if (!userId) return;
@@ -284,6 +293,13 @@ export default function UserEditPage() {
     }
     setPhoneError("");
 
+    if (password.trim() && !isValidPassword(password)) {
+      const passRes = validatePassword(password);
+      setPasswordError(passRes.message || "Mật khẩu không thỏa mãn các yêu cầu bảo mật!");
+      return;
+    }
+    setPasswordError("");
+
     setActionLoading(true);
     try {
       const payload: {
@@ -323,15 +339,42 @@ export default function UserEditPage() {
         }
       }
 
+      const currentUser = getCurrentAdminUser();
+      const isCurrent = Boolean(
+        (currentUser?.username && user.username.toLowerCase() === currentUser.username.toLowerCase()) ||
+        (currentUser?.id && user.id === currentUser.id)
+      );
+      const isUsernameChanged = Boolean(payload.username && payload.username.toLowerCase() !== user.username.toLowerCase());
+
+      if (isCurrent && isUsernameChanged) {
+        sessionStorage.setItem("pending_logout_modal", "true");
+        await api.editUser(user.id, payload);
+        setLogoutNotice({
+          isOpen: true,
+          newUsername: payload.username!,
+        });
+        return;
+      }
+
       await api.editUser(user.id, payload);
       alert("Cập nhật thông tin người dùng thành công!");
       router.push("/dashboard/users");
     } catch (e: any) {
+      sessionStorage.removeItem("pending_logout_modal");
       alert(e.message || "Lỗi khi lưu thông tin");
     } finally {
       setActionLoading(false);
     }
   };
+
+  if (logoutNotice.isOpen) {
+    return (
+      <LogoutNoticeModal
+        isOpen={logoutNotice.isOpen}
+        newUsername={logoutNotice.newUsername}
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -649,9 +692,16 @@ export default function UserEditPage() {
                   <input
                     type={showPassword ? "text" : "password"}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (passwordError) setPasswordError("");
+                    }}
                     placeholder="Nhập nếu muốn đổi mật khẩu mới"
-                    className="w-full h-[42px] bg-white border border-[#E2E8F0] rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
+                    className={`w-full h-[42px] bg-white border ${
+                      passwordError || (password.trim() !== "" && !isValidPassword(password))
+                        ? "border-red-500 focus:border-red-500 focus:ring-red-100"
+                        : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
+                    } rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all`}
                   />
                   <button
                     type="button"
@@ -666,6 +716,11 @@ export default function UserEditPage() {
                     )}
                   </button>
                 </div>
+                {(passwordError || (password.trim() !== "" && !isValidPassword(password))) && (
+                  <p className="text-[11px] text-red-500 font-medium mt-0.5">
+                    {passwordError || validatePassword(password).message}
+                  </p>
+                )}
               </div>
 
               {/* Field 6: Expiry Date Box with Datepicker */}

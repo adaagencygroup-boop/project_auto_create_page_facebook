@@ -66,13 +66,24 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
               )}
               <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#4EDEA3]/15 border border-[#4EDEA3]/30 text-[#4EDEA3]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#4EDEA3]" />
-                {creator.previewPages.filter((i) => validatePageItem(i).isValid).length} Hợp lệ
+                {creator.previewPages.filter((i) => (creator.getPageValidation ? creator.getPageValidation(i).isValid : validatePageItem(i).isValid)).length} Hợp lệ
               </span>
-              {creator.previewPages.filter((i) => !validatePageItem(i).isValid).length > 0 && (
+              {creator.previewPages.filter((i) => !(creator.getPageValidation ? creator.getPageValidation(i).isValid : validatePageItem(i).isValid)).length > 0 && (
                 <span className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-[#FFB4AB]/15 border border-[#FFB4AB]/30 text-[#FFB4AB]">
                   <AlertCircle className="w-3.5 h-3.5 text-[#FFB4AB]" />
-                  {creator.previewPages.filter((i) => !validatePageItem(i).isValid).length} Lỗi
+                  {creator.previewPages.filter((i) => !(creator.getPageValidation ? creator.getPageValidation(i).isValid : validatePageItem(i).isValid)).length} Không hợp lệ
                 </span>
+              )}
+              {creator.duplicateInfo && creator.duplicateInfo.duplicateCount > 0 && (
+                <button
+                  type="button"
+                  onClick={creator.handleDeduplicatePages}
+                  className="inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-full text-[12px] font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 transition cursor-pointer"
+                  title="Tự động loại bỏ các dòng bị trùng tên Page khỏi danh sách"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  Lọc bỏ {creator.duplicateInfo.duplicateCount} page trùng
+                </button>
               )}
             </div>
           </div>
@@ -103,7 +114,7 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
                 }`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                Hợp lệ ({creator.previewPages.filter((i) => validatePageItem(i).isValid).length})
+                Hợp lệ ({creator.previewPages.filter((i) => (creator.getPageValidation ? creator.getPageValidation(i).isValid : validatePageItem(i).isValid)).length})
               </button>
               <button
                 type="button"
@@ -115,7 +126,7 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
                 }`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                Lỗi ({creator.previewPages.filter((i) => !validatePageItem(i).isValid).length})
+                Không hợp lệ ({creator.previewPages.filter((i) => !(creator.getPageValidation ? creator.getPageValidation(i).isValid : validatePageItem(i).isValid)).length})
               </button>
             </div>
 
@@ -205,13 +216,22 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
                       const globalIdx = (creator.pageCurrentPage - 1) * creator.pageSize + idx;
                       const assignedUid = item.uid;
 
+                      const validation = creator.getPageValidation
+                        ? creator.getPageValidation(item)
+                        : validatePageItem(item);
                       const {
                         isValid,
                         errors,
                         isPhoneMissing,
                         isPhoneInvalid,
+                        isEmailMissing,
                         isEmailInvalid,
-                      } = validatePageItem(item);
+                        isAddressMissing,
+                        isAddressInvalid,
+                        isDuplicateInList,
+                        isDuplicateForUid,
+                      } = validation;
+                      const isDuplicate = isDuplicateInList || isDuplicateForUid;
 
                       return (
                         <tr
@@ -242,16 +262,26 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
 
                           {/* TÊN PAGE */}
                           <td className="px-[16px] py-[12px]">
-                            <span
-                              className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] truncate max-w-[200px] block"
-                              title={item.page_name}
-                            >
-                              {item.page_name ? (
-                                item.page_name
-                              ) : (
-                                <span className="text-[#FFB4AB] italic font-semibold">(Thiếu tên Fanpage)</span>
-                              )}
-                            </span>
+                            {item.page_name ? (
+                              <div className="flex items-center gap-1.5 max-w-[220px]">
+                                <span
+                                  className="font-semibold text-[13px] leading-[18px] text-[#DDE2F3] truncate"
+                                  title={item.page_name}
+                                >
+                                  {item.page_name}
+                                </span>
+                                {isDuplicate && (
+                                  <span
+                                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#FFB4AB]/20 text-[#FFB4AB] border border-[#FFB4AB]/30 shrink-0"
+                                    title={isDuplicateForUid ? "Tài khoản này đã được gán tạo page này ở vòng khác" : "Trùng tên Fanpage trong danh sách"}
+                                  >
+                                    Trùng lặp
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[#FFB4AB] italic font-semibold">(Thiếu tên Fanpage)</span>
+                            )}
                           </td>
 
                           {/* SỐ ĐIỆN THOẠI */}
@@ -263,11 +293,11 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
                               </span>
                             ) : isPhoneInvalid ? (
                               <span
-                                className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30"
-                                title="Số điện thoại cần từ 8-15 chữ số"
+                                className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30 cursor-help"
+                                title="Số điện thoại không hợp lệ (cần 10 số đầu 03/05/07/08/09 hoặc 8-15 số quốc tế)"
                               >
-                                <AlertCircle className="w-3 h-3 text-[#FFB4AB]" />
-                                {item.phone}
+                                <AlertCircle className="w-3 h-3 text-[#FFB4AB] shrink-0" />
+                                <span className="truncate max-w-[130px] block">{item.phone || "SĐT không hợp lệ"}</span>
                               </span>
                             ) : (
                               <span className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] font-mono">
@@ -278,32 +308,58 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
 
                           {/* EMAIL */}
                           <td className="px-[16px] py-[12px]">
-                            {isEmailInvalid ? (
+                            {isEmailMissing ? (
                               <span
-                                className="inline-flex items-center gap-1 text-[#FFB4AB] text-[12px] font-mono"
+                                className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30"
+                                title="Email là trường bắt buộc"
+                              >
+                                <AlertCircle className="w-3 h-3 text-[#FFB4AB]" />
+                                Thiếu Email
+                              </span>
+                            ) : isEmailInvalid ? (
+                              <span
+                                className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30"
                                 title="Email không đúng định dạng (thiếu @ hoặc domain)"
                               >
                                 <AlertCircle className="w-3 h-3 text-[#FFB4AB] shrink-0" />
-                                <span className="underline decoration-dotted">{item.email}</span>
+                                <span className="underline decoration-dotted truncate max-w-[130px] block">{item.email}</span>
                               </span>
                             ) : (
                               <span
                                 className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] font-mono truncate max-w-[180px] block"
-                                title={item.email || "--"}
+                                title={item.email}
                               >
-                                {item.email || "--"}
+                                {item.email}
                               </span>
                             )}
                           </td>
 
                           {/* ĐỊA CHỈ */}
                           <td className="px-[16px] py-[12px]">
-                            <span
-                              className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] truncate max-w-[180px] block"
-                              title={item.address || "--"}
-                            >
-                              {item.address || "--"}
-                            </span>
+                            {isAddressMissing ? (
+                              <span
+                                className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30"
+                                title="Địa chỉ là trường bắt buộc"
+                              >
+                                <AlertCircle className="w-3 h-3 text-[#FFB4AB]" />
+                                Thiếu Địa chỉ
+                              </span>
+                            ) : isAddressInvalid ? (
+                              <span
+                                className="inline-flex items-center gap-[6px] px-[8px] py-[3px] rounded-[6px] text-[11px] font-medium bg-[#FFB4AB]/15 text-[#FFB4AB] border border-[#FFB4AB]/30 cursor-help"
+                                title="Địa chỉ không hợp lệ (cần tối thiểu 5 ký tự và có tên địa danh cụ thể)"
+                              >
+                                <AlertCircle className="w-3 h-3 text-[#FFB4AB] shrink-0" />
+                                <span className="truncate max-w-[150px] block">{item.address}</span>
+                              </span>
+                            ) : (
+                              <span
+                                className="font-medium text-[12px] leading-[16px] text-[#C1C6D6] truncate max-w-[180px] block"
+                                title={item.address}
+                              >
+                                {item.address}
+                              </span>
+                            )}
                           </td>
 
                           {/* TRẠNG THÁI */}
@@ -319,7 +375,7 @@ export function CreatorPreviewTable({ creator }: { creator: CreatorState }) {
                                 title={errors.join(" • ")}
                               >
                                 <span className="w-[6px] h-[6px] rounded-full bg-[#FFB4AB] shadow-[0px_0px_8px_rgba(255,180,171,0.9)]" />
-                                Lỗi
+                                Không hợp lệ
                               </span>
                             )}
                           </td>

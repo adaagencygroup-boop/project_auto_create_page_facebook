@@ -59,20 +59,20 @@ export default function DesktopRegisterPage() {
   };
 
   const validateUsername = (val: string): string | undefined => {
-    const trimmed = val.trim();
+    const trimmed = val.replace(/\s+/g, "");
     if (!trimmed) {
       return "Vui lòng nhập tên đăng nhập.";
     }
-    if (val.length > 25) {
+    if (trimmed.length > 25) {
       return "Tên đăng nhập không được vượt quá 25 ký tự.";
     }
-    if (!/[a-zA-Z0-9]/.test(val)) {
+    if (!/[a-zA-Z0-9]/.test(trimmed)) {
       return "Tên đăng nhập phải chứa chữ cái hoặc chữ số.";
     }
-    if (/[^a-zA-Z0-9]/.test(val)) {
-      return "Tên đăng nhập không được chứa ký tự đặc biệt.";
+    if (/[^a-zA-Z0-9]/.test(trimmed)) {
+      return "Tên đăng nhập không được chứa ký tự đặc biệt hoặc dấu cách.";
     }
-    if (!/^[a-zA-Z]/.test(val)) {
+    if (!/^[a-zA-Z]/.test(trimmed)) {
       return "Tên đăng nhập phải bắt đầu bằng chữ cái.";
     }
     if (trimmed.length < 3) {
@@ -110,26 +110,24 @@ export default function DesktopRegisterPage() {
   };
 
   const validateContactInfo = (val: string): string | undefined => {
-    const trimmed = val.trim();
-    if (!trimmed) {
+    const digits = val.replace(/\D/g, "");
+    if (!digits) {
       return "Vui lòng nhập số điện thoại liên hệ.";
     }
-    if (!/^[0-9]+$/.test(trimmed)) {
-      return "Số điện thoại chỉ được chứa các chữ số.";
-    }
-    if (trimmed.length > 10) {
-      return "Số điện thoại không được vượt quá 10 chữ số.";
-    }
-    if (!trimmed.startsWith("0")) {
+    if (!digits.startsWith("0")) {
       return "Số điện thoại phải bắt đầu bằng số 0.";
     }
-    if (trimmed.length < 10) {
+    if (digits.length < 10) {
       return "Số điện thoại phải có đủ 10 chữ số.";
+    }
+    if (digits.length > 10) {
+      return "Số điện thoại không được vượt quá 10 chữ số.";
     }
     return undefined;
   };
 
-  const handleUsernameChange = (val: string) => {
+  const handleUsernameChange = (rawVal: string) => {
+    const val = rawVal.replace(/\s+/g, "");
     setUsername(val);
     const err = validateUsername(val);
     setFieldErrors((prev) => {
@@ -183,7 +181,8 @@ export default function DesktopRegisterPage() {
     if (serverError) setServerError("");
   };
 
-  const handleContactInfoChange = (val: string) => {
+  const handleContactInfoChange = (rawVal: string) => {
+    const val = rawVal.replace(/\D/g, "").slice(0, 10);
     setContactInfo(val);
     const err = validateContactInfo(val);
     setFieldErrors((prev) => {

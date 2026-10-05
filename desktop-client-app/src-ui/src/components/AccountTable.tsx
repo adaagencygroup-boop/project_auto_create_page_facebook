@@ -192,23 +192,23 @@ export default function AccountTable({
     accounts.every((account) => selectedUids.includes(account.uid));
 
   return (
-    <section className="w-full flex flex-col gap-[20px] p-[24px] rounded-[16px] bg-[#161C27]/90 border border-white/5 backdrop-blur-[12px] shadow-[0px_20px_25px_-5px_rgba(0,0,0,0.1),0px_8px_10px_-6px_rgba(0,0,0,0.1)] select-none">
+    <section className="w-full flex flex-col gap-4 sm:gap-5 p-4 sm:p-5 md:p-6 rounded-[16px] bg-[#161C27]/90 border border-white/5 backdrop-blur-[12px] shadow-[0px_20px_25px_-5px_rgba(0,0,0,0.1),0px_8px_10px_-6px_rgba(0,0,0,0.1)] select-none">
       {/* 1. Filter Bar */}
-      <div className="flex flex-col sm:flex-row flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-[12px] w-full">
+      <div className="flex flex-col sm:flex-row flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full">
         {/* Search Input */}
-        <div className="relative flex-1 min-w-[220px] w-full sm:w-auto">
+        <div className="relative flex-1 min-w-[180px] sm:min-w-[220px] w-full sm:w-auto">
           <Search className="absolute left-[14px] top-1/2 -translate-y-1/2 w-[16px] h-[16px] text-[#8B90A0]" />
           <input
             type="text"
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
             placeholder="Tìm kiếm theo UID, Tên tài khoản..."
-            className="w-full h-[44px] pl-[40px] pr-[14px] rounded-[12px] bg-[#1A202B] border border-[#C1C6D6]/15 text-[#DDE2F3] placeholder-[#8B90A0] text-[13px] font-inter focus:outline-none focus:border-[#4B8EFF] transition-colors"
+            className="w-full h-[42px] sm:h-[44px] pl-[40px] pr-[14px] rounded-[12px] bg-[#1A202B] border border-[#C1C6D6]/15 text-[#DDE2F3] placeholder-[#8B90A0] text-xs sm:text-[13px] font-inter focus:outline-none focus:border-[#4B8EFF] transition-colors"
           />
         </div>
 
         {/* Account Status Filter Dropdown */}
-        <div className="w-full sm:w-[185px] xl:w-[195px] shrink-0">
+        <div className="w-full sm:w-[170px] xl:w-[185px] shrink-0">
           <CustomSelect
             value={accountFilter}
             onChange={setAccountFilter}
@@ -218,7 +218,7 @@ export default function AccountTable({
         </div>
 
         {/* Login Status Filter Dropdown */}
-        <div className="w-full sm:w-[175px] xl:w-[185px] shrink-0">
+        <div className="w-full sm:w-[170px] xl:w-[185px] shrink-0">
           <CustomSelect
             value={loginFilter}
             onChange={setLoginFilter}
@@ -228,28 +228,28 @@ export default function AccountTable({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-[10px] w-full sm:w-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
           {/* Select All Accounts Button */}
-          <button
+          {/* <button
             type="button"
             onClick={onToggleSelectAllAccounts}
             disabled={accounts.length === 0}
-            className={`flex-1 sm:flex-initial flex h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border px-[16px] text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm ${areAllAccountsSelected ? "border-[#743A45] bg-[#481D27]/40 hover:bg-[#481D27]/70 text-[#FFB4AB]" : "border-[#4B8EFF] bg-[#1A2E4A]/50 hover:bg-[#1A2E4A]/80 text-[#9AC8FF]"}`}
+            className={`flex-1 sm:flex-initial flex h-[42px] sm:h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border px-3 sm:px-[16px] text-xs sm:text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm ${areAllAccountsSelected ? "border-[#743A45] bg-[#481D27]/40 hover:bg-[#481D27]/70 text-[#FFB4AB]" : "border-[#4B8EFF] bg-[#1A2E4A]/50 hover:bg-[#1A2E4A]/80 text-[#9AC8FF]"}`}
             title={areAllAccountsSelected ? "Bỏ chọn tất cả tài khoản" : "Chọn tất cả tài khoản đã lưu"}
           >
-            {areAllAccountsSelected ? <X className="w-[16px] h-[16px]" /> : <Check className="w-[16px] h-[16px]" />}
+            {areAllAccountsSelected ? <X className="w-[15px] h-[15px] sm:w-[16px] sm:h-[16px]" /> : <Check className="w-[15px] h-[15px] sm:w-[16px] sm:h-[16px]" />}
             <span>{areAllAccountsSelected ? "Bỏ chọn tất cả" : "Chọn tất cả"}</span>
-          </button>
+          </button> */}
 
           {/* Check Status Button */}
           <button
             type="button"
             onClick={onRefresh}
             disabled={isCheckingStatus || selectedUids.length === 0}
-            className="flex-1 sm:flex-initial flex h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border border-[#176D5F] bg-[#123E36]/40 hover:bg-[#123E36]/70 px-[16px] text-[13px] font-semibold text-[#4EDEA3] transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm"
+            className="flex-1 sm:flex-initial flex h-[42px] sm:h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border border-[#176D5F] bg-[#123E36]/40 hover:bg-[#123E36]/70 px-3 sm:px-[16px] text-xs sm:text-[13px] font-semibold text-[#4EDEA3] transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm"
             title="Kiểm tra trạng thái Live/Die của các tài khoản"
           >
-            <ShieldCheck className={`w-[16px] h-[16px] ${isCheckingStatus ? "animate-spin" : ""}`} />
+            <ShieldCheck className={`w-[15px] h-[15px] sm:w-[16px] sm:h-[16px] ${isCheckingStatus ? "animate-spin" : ""}`} />
             <span>{isCheckingStatus ? "Đang kiểm tra..." : "Check trạng thái"}{selectedUids.length > 0 ? ` (${selectedUids.length})` : ""}</span>
           </button>
 
@@ -258,10 +258,10 @@ export default function AccountTable({
             type="button"
             onClick={onBulkDelete}
             disabled={selectedUids.length === 0}
-            className="flex-1 sm:flex-initial flex h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border border-[#743A45] bg-[#481D27]/40 hover:bg-[#481D27]/70 px-[16px] text-[13px] font-semibold text-[#FFB4AB] transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm"
+            className="flex-1 sm:flex-initial flex h-[42px] sm:h-[44px] items-center justify-center gap-[8px] whitespace-nowrap rounded-[12px] border border-[#743A45] bg-[#481D27]/40 hover:bg-[#481D27]/70 px-3 sm:px-[16px] text-xs sm:text-[13px] font-semibold text-[#FFB4AB] transition disabled:cursor-not-allowed disabled:opacity-50 font-inter cursor-pointer active:scale-95 shadow-sm"
             title="Xóa các tài khoản đã chọn"
           >
-            <Trash2 className="w-[16px] h-[16px]" />
+            <Trash2 className="w-[15px] h-[15px] sm:w-[16px] sm:h-[16px]" />
             <span>Xóa {selectedUids.length > 0 ? `(${selectedUids.length})` : ""}</span>
           </button>
         </div>
@@ -270,11 +270,11 @@ export default function AccountTable({
       {/* 2. Table Area */}
       <div className="w-full rounded-[12px] bg-[#080E19]/80 border border-white/5 shadow-inner backdrop-blur-[6px] overflow-hidden">
         <div className="w-full overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[860px]">
+          <table className="w-full text-left border-collapse min-w-[800px] xl:min-w-[860px]">
             {/* Table Header */}
             <thead>
-              <tr className="h-[52px] bg-[#1A202B]/60 border-b border-white/5">
-                <th className="w-[38px] px-[10px] py-[14px] text-center">
+              <tr className="h-[50px] sm:h-[52px] bg-[#1A202B]/60 border-b border-white/5">
+                <th className="w-[38px] px-[10px] py-[12px] sm:py-[14px] text-center">
                   <input
                     type="checkbox"
                     checked={isAllSelected}
@@ -282,25 +282,25 @@ export default function AccountTable({
                     className="h-4 w-4 rounded accent-[#4B8EFF] cursor-pointer"
                   />
                 </th>
-                <th className="w-[48px] px-[8px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="w-[48px] px-[8px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   STT
                 </th>
-                <th className="w-[145px] px-[10px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="w-[145px] px-[10px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   UID
                 </th>
-                <th className="px-[12px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="px-[12px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   TÊN TÀI KHOẢN
                 </th>
-                <th className="w-[140px] px-[10px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center whitespace-nowrap">
+                <th className="w-[140px] px-[10px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center whitespace-nowrap">
                   TRẠNG THÁI TÀI KHOẢN
                 </th>
-                <th className="w-[145px] px-[10px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center whitespace-nowrap">
+                <th className="w-[145px] px-[10px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center whitespace-nowrap">
                   TRẠNG THÁI ĐĂNG NHẬP
                 </th>
-                <th className="w-[115px] px-[10px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
+                <th className="w-[115px] px-[10px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6]">
                   LAST LOGIN
                 </th>
-                <th className="w-[136px] px-[10px] py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">
+                <th className="w-[136px] px-[10px] py-[12px] sm:py-[14px] font-inter font-semibold text-[12px] leading-[16px] tracking-[0.55px] uppercase text-[#C1C6D6] text-center">
                   HÀNH ĐỘNG
                 </th>
               </tr>
@@ -310,8 +310,20 @@ export default function AccountTable({
             <tbody className="divide-y divide-white/5 font-inter">
               {filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-14 text-center text-[#8B90A0] text-[13px] font-inter">
-                    Không tìm thấy tài khoản phù hợp.
+                  <td colSpan={8} className="px-4 py-10 sm:py-14 text-center text-[#8B90A0] text-xs sm:text-[13px] font-inter">
+                    <div className="flex flex-col items-center justify-center gap-2.5 max-w-sm mx-auto py-2">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-[#8B90A0] shadow-sm">
+                        <Search className="w-5 h-5 text-gray-400" />
+                      </div>
+                      <p className="text-gray-200 font-semibold text-xs sm:text-sm">
+                        {accounts.length === 0 ? "Chưa có tài khoản Facebook nào" : "Không tìm thấy tài khoản phù hợp"}
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-gray-400 leading-relaxed">
+                        {accounts.length === 0
+                          ? "Vui lòng bấm 'Thêm một tài khoản' hoặc 'Thêm nhiều tài khoản' để lưu tài khoản vào máy."
+                          : "Vui lòng thử tìm kiếm bằng từ khóa khác hoặc điều chỉnh lại bộ lọc trạng thái."}
+                      </p>
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -529,9 +541,9 @@ export default function AccountTable({
         </div>
       </div>
       {/* 3. Table Footer & Pagination */}
-      <div className="w-full flex flex-col sm:flex-row justify-between items-center gap-4 pt-[4px] select-none">
+      <div className="w-full flex flex-col md:flex-row justify-between items-center gap-3.5 pt-1 select-none">
         {/* Left: Summary & Page Size selector */}
-        <div className="flex flex-row items-center gap-[8px] text-[13px] font-inter text-[#8B90A0]">
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs sm:text-[13px] font-inter text-[#8B90A0]">
           <span>
             Đang hiển thị{" "}
             <strong className="text-[#DDE2F3]">
@@ -559,11 +571,13 @@ export default function AccountTable({
         </div>
 
         {/* Right: Pagination Navigation buttons */}
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPageChange={setCurrentPage}
-        />
+        <div className="flex items-center justify-center overflow-x-auto max-w-full pb-1 sm:pb-0">
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+          />
+        </div>
       </div>
     </section>
   );
