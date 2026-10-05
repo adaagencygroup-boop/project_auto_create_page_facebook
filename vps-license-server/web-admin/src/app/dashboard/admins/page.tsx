@@ -9,6 +9,7 @@ import { IconPlus } from "./components/AdminIcons";
 import { AdminMetrics } from "./components/AdminMetrics";
 import { AdminToolbar } from "./components/AdminToolbar";
 import { AdminTable } from "./components/AdminTable";
+import { AdminBulkBar } from "./components/AdminBulkBar";
 import { AdminModal } from "./components/AdminModal";
 import { AdminDetailDrawer } from "./components/AdminDetailDrawer";
 import { Toast, ToastState } from "./components/Toast";
@@ -199,6 +200,78 @@ export default function AdminsPage() {
     });
   };
 
+  /* ── Bulk actions ── */
+  const selectedAdmins = allAdmins.filter((u) => selectedIds.includes(u.id));
+
+  // Gọi tuần tự từng request (tránh SQLite bị lock), đếm số thành công / lỗi
+  const runBulk = async (
+    targets: User[],
+    action: (id: number) => Promise<unknown>
+  ) => {
+    let failed = 0;
+    for (const u of targets) {
+      try {
+        await action(u.id);
+      } catch (e) {
+        console.error(e);
+        failed++;
+      }
+    }
+    return { ok: targets.length - failed, failed };
+  };
+
+  const handleBulkBan = () => {
+    const toBan = selectedAdmins.filter((u) => u.status !== "banned");
+    if (toBan.length === 0) {
+      showToast("Các tài khoản đã chọn đều đang bị khóa", "error");
+      return;
+    }
+    const skipped = selectedAdmins.length - toBan.length;
+    setConfirmConfig({
+      isOpen: true,
+      title: "Khóa tài khoản hàng loạt",
+      message:
+        `Bạn có chắc muốn KHÓA ${toBan.length} tài khoản Admin đã chọn?` +
+        (skipped > 0 ? ` (${skipped} tài khoản đã bị khóa sẽ được bỏ qua.)` : "") +
+        " Phiên đăng nhập của các tài khoản này sẽ bị thu hồi ngay lập tức.",
+      confirmText: `Khóa ${toBan.length} tài khoản`,
+      variant: "danger",
+      onConfirm: async () => {
+        const { ok, failed } = await runBulk(toBan, api.banUser);
+        setSelectedIds([]);
+        loadAdmins(false);
+        showToast(
+          failed > 0
+            ? `Đã khóa ${ok} tài khoản, ${failed} tài khoản bị lỗi`
+            : `Đã khóa ${ok} tài khoản Admin`,
+          failed > 0 ? "error" : "success"
+        );
+      },
+    });
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedAdmins.length === 0) return;
+    setConfirmConfig({
+      isOpen: true,
+      title: "Xóa vĩnh viễn tài khoản hàng loạt",
+      message: `Bạn có chắc chắn muốn XOÁ VĨNH VIỄN ${selectedAdmins.length} tài khoản Admin đã chọn? Thao tác này không thể hoàn tác!`,
+      confirmText: `Xóa ${selectedAdmins.length} tài khoản`,
+      variant: "danger",
+      onConfirm: async () => {
+        const { ok, failed } = await runBulk(selectedAdmins, api.deleteUser);
+        setSelectedIds([]);
+        loadAdmins(false);
+        showToast(
+          failed > 0
+            ? `Đã xoá ${ok} tài khoản, ${failed} tài khoản bị lỗi`
+            : `Đã xoá ${ok} tài khoản Admin`,
+          failed > 0 ? "error" : "success"
+        );
+      },
+    });
+  };
+
   const handleExportExcel = () => {
     if (allAdmins.length === 0 || filtered.length === 0) {
       showToast("Không có dữ liệu để xuất", "error");
@@ -355,6 +428,14 @@ export default function AdminsPage() {
         setSortOrder={setSortOrder}
         onResetPage={() => setPage(1)}
         onExportCSV={handleExportExcel}
+      />
+
+      {/* ── Bulk Actions Bar ── */}
+      <AdminBulkBar
+        selectedCount={selectedIds.length}
+        onBulkBan={handleBulkBan}
+        onBulkDelete={handleBulkDelete}
+        onClearSelection={() => setSelectedIds([])}
       />
 
       {/* ── Table & Pagination ── */}
