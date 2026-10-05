@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { AlertCircle } from "lucide-react";
 import { api, ActivityLog } from "@/lib/api";
 import {
   ActivityLogItem,
@@ -120,6 +121,13 @@ export default function ActivityLogsPage() {
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
 
+  const isDateRangeInvalid = Boolean(
+    dateRange === "custom" &&
+    customStartDate &&
+    customEndDate &&
+    customEndDate < customStartDate
+  );
+
   // Pagination
   const [perPage, setPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -163,6 +171,9 @@ export default function ActivityLogsPage() {
 
   // Filtered logs
   const filteredLogs = useMemo(() => {
+    // Khoảng ngày không hợp lệ thì không trả dữ liệu, tránh hiển thị/xuất log không đúng ý định lọc
+    if (isDateRangeInvalid) return [];
+
     return logs.filter((item) => {
       // 1. Search Query
       if (searchQuery.trim()) {
@@ -228,7 +239,7 @@ export default function ActivityLogsPage() {
 
       return true;
     });
-  }, [logs, searchQuery, selectedAdmin, selectedAction, selectedResult, dateRange, customStartDate, customEndDate]);
+  }, [logs, searchQuery, selectedAdmin, selectedAction, selectedResult, dateRange, customStartDate, customEndDate, isDateRangeInvalid]);
 
   // Pagination calculation
   const totalItems = filteredLogs.length;
@@ -312,6 +323,8 @@ export default function ActivityLogsPage() {
             type="button"
             className="act-btn-export"
             onClick={handleExportCSV}
+            disabled={isDateRangeInvalid}
+            title={isDateRangeInvalid ? "Khoảng ngày không hợp lệ" : undefined}
           >
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
               <path
@@ -509,8 +522,9 @@ export default function ActivityLogsPage() {
                 <span className="act-custom-date-label">Từ:</span>
                 <input
                   type="date"
-                  className="act-custom-date-input"
+                  className={`act-custom-date-input ${isDateRangeInvalid ? "has-error" : ""}`}
                   value={customStartDate}
+                  max={customEndDate || undefined}
                   onChange={(e) => {
                     setCustomStartDate(e.target.value);
                     setCurrentPage(1);
@@ -519,8 +533,9 @@ export default function ActivityLogsPage() {
                 <span className="act-custom-date-label">Đến:</span>
                 <input
                   type="date"
-                  className="act-custom-date-input"
+                  className={`act-custom-date-input ${isDateRangeInvalid ? "has-error" : ""}`}
                   value={customEndDate}
+                  min={customStartDate || undefined}
                   onChange={(e) => {
                     setCustomEndDate(e.target.value);
                     setCurrentPage(1);
@@ -540,6 +555,13 @@ export default function ActivityLogsPage() {
                     ✕
                   </button>
                 )}
+              </div>
+            )}
+
+            {isDateRangeInvalid && (
+              <div className="act-custom-date-error" role="alert">
+                <AlertCircle size={13} className="shrink-0" />
+                <span>Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu</span>
               </div>
             )}
           </div>
@@ -598,7 +620,9 @@ export default function ActivityLogsPage() {
                         <path d="M12 7V12M12 16H12.01" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
                       </svg>
                       <span>
-                        {logs.length === 0
+                        {isDateRangeInvalid
+                          ? "Khoảng ngày không hợp lệ"
+                          : logs.length === 0
                           ? "Chưa có nhật ký hoạt động nào. Hãy thực hiện một số thao tác quản trị để tạo nhật ký."
                           : "Không tìm thấy nhật ký hoạt động nào phù hợp với bộ lọc"}
                       </span>
