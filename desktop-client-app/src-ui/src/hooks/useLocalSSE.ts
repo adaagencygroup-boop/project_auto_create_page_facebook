@@ -109,6 +109,8 @@ function getOrCreateEventSource() {
         const data = JSON.parse(event.data);
         if (isHeartbeat(data)) return;
 
+        window.dispatchEvent(new CustomEvent("local_engine_event", { detail: data }));
+
         const currentLogs = loadFromStorage();
         const newMsg: LogMessage = {
           timestamp: data.time || formatVietnamTime(),
