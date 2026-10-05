@@ -3,7 +3,7 @@
 
 
 
-import { FileText, Upload, Download, Trash2, Eye, X } from "lucide-react";
+import { FileText, Upload, Download, Trash2, Eye, X, AlertCircle } from "lucide-react";
 import UploadDropzoneSvg from "@/components/UploadDropzoneSvg";
 import CustomSelect from "@/components/common/CustomSelect";
 import { useCreatorPage } from "../_hooks/useCreatorPage";
@@ -239,6 +239,18 @@ export function CreatorPageInputPanel({ creator }: { creator: CreatorState }) {
                 <Trash2 className="w-3.5 h-3.5 text-[#C1C6D6]" />
                 <span>Xóa trắng</span>
               </button>
+
+              {creator.duplicateInfo && creator.duplicateInfo.duplicateCount > 0 && (
+                <button
+                  type="button"
+                  onClick={creator.handleDeduplicatePages}
+                  className="h-[34px] px-2.5 sm:px-3 rounded-[10px] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold tracking-[0.13px] font-inter flex items-center justify-center gap-1.5 transition cursor-pointer shadow-sm shrink-0 whitespace-nowrap animate-in fade-in"
+                  title="Tự động loại bỏ các dòng bị trùng tên Page khỏi danh sách"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Lọc trùng ({creator.duplicateInfo.duplicateCount})</span>
+                </button>
+              )}
 
               <button
                 type="button"
