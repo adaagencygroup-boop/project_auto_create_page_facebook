@@ -3,7 +3,8 @@
 
 
 
-import { Search } from "lucide-react";
+import Link from "next/link";
+import { Search, AlertCircle, ArrowRight } from "lucide-react";
 
 import { useCreatorPage } from "../_hooks/useCreatorPage";
 import { getAccountBadge, getAvatarInfo, getLoginBadge } from "../_lib/creatorUtils";
@@ -68,31 +69,7 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
                   : "bg-[#141b26] text-gray-400 hover:text-white border border-white/5"
               }`}
             >
-              Tất cả ({creator.accounts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => creator.setAccountStatusFilter("logged_in")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
-                creator.accountStatusFilter === "logged_in"
-                  ? "bg-emerald-950/60 text-emerald-300 border border-emerald-700/60"
-                  : "bg-[#141b26] text-gray-400 hover:text-emerald-400 border border-white/5"
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              Đã đăng nhập ({creator.accounts.filter((a) => a.login_status === "logged_in").length})
-            </button>
-            <button
-              type="button"
-              onClick={() => creator.setAccountStatusFilter("not_logged_in")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
-                creator.accountStatusFilter === "not_logged_in"
-                  ? "bg-amber-950/60 text-amber-300 border border-amber-700/60"
-                  : "bg-[#141b26] text-gray-400 hover:text-amber-400 border border-white/5"
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-              Chưa đăng nhập ({creator.accounts.filter((a) => a.login_status !== "logged_in").length})
+              Tất cả ({creator.loggedInAccounts?.length || 0})
             </button>
             <button
               type="button"
@@ -104,7 +81,7 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
               }`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-              Sống ({creator.accounts.filter((a) => a.status === "live" || (a as any).account_status === "live").length})
+              Live ({(creator.loggedInAccounts || []).filter((a) => a.status === "live" || (a as any).account_status === "live").length})
             </button>
             <button
               type="button"
@@ -116,7 +93,7 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
               }`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-              Die ({creator.accounts.filter((a) => a.status === "die" || (a as any).account_status === "die").length})
+              Die ({(creator.loggedInAccounts || []).filter((a) => a.status === "die" || (a as any).account_status === "die").length})
             </button>
           </div>
 
@@ -159,7 +136,28 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
               {creator.filteredAccounts.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-[#8B90A0] text-[13px] font-inter">
-                    Không tìm thấy tài khoản Facebook nào phù hợp. Hãy thêm tài khoản ở mục Quản Lý Nick.
+                    {(!creator.loggedInAccounts || creator.loggedInAccounts.length === 0) ? (
+                      <div className="flex flex-col items-center justify-center gap-3 max-w-md mx-auto py-2">
+                        <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                          <AlertCircle className="w-6 h-6" />
+                        </div>
+                        <p className="text-gray-200 font-semibold text-sm">
+                          Chưa có tài khoản Facebook nào ở trạng thái <span className="text-emerald-400 font-bold">Đã đăng nhập</span>
+                        </p>
+                        <p className="text-xs text-gray-400 leading-relaxed">
+                          Vui lòng vào mục Quản lý tài khoản để đăng nhập tài khoản trước khi thực hiện tạo Fanpage.
+                        </p>
+                        <Link
+                          href="/accounts"
+                          className="mt-2 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-blue-500/20 transition-all cursor-pointer"
+                        >
+                          <span>Đi tới Quản lý tài khoản</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    ) : (
+                      "Không tìm thấy tài khoản Facebook nào phù hợp với bộ lọc hiện tại."
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -228,12 +226,16 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
                         </span>
                       </td>
                       <td className="px-[16px] py-[10px]">
-                        <span
-                          className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[12px] font-semibold tracking-[0.3px] ${accountState.className}`}
-                        >
-                          <span className={`w-[6px] h-[6px] rounded-full ${accountState.dot}`} />
-                          {accountState.label}
-                        </span>
+                        {accountState.isUnchecked ? (
+                          <span className="text-[#8B90A0] text-[12px] font-medium">--</span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[12px] font-semibold tracking-[0.3px] ${accountState.className}`}
+                          >
+                            <span className={`w-[6px] h-[6px] rounded-full ${accountState.dot}`} />
+                            {accountState.label}
+                          </span>
+                        )}
                       </td>
                       <td className="px-[16px] py-[10px] font-mono font-medium text-[12px] text-[#C1C6D6]">
                         {acc.proxy ? (

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { localApi, vpsApi, Account, CreatePageItem } from "@/lib/api_client";
+import { localApi, vpsApi, Account, CreatePageItem, translateErrorMessage } from "@/lib/api_client";
 
 import { SelectOption } from "@/components/common/CustomSelect";
 import { useToast } from "@/components/common/Alert";
@@ -67,6 +67,8 @@ export function useCreatorPage() {
   const [checkingKey, setCheckingKey] = useState<boolean>(false);
   const [keyStatus, setKeyStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [running, setRunning] = useState<boolean>(false);
+  const [isStartingTask, setIsStartingTask] = useState<boolean>(false);
+  const startingTaskRef = useRef(false);
   const [viewMode, setViewMode] = useState<"setup" | "running">(() => {
     if (typeof window !== "undefined") {
       try {
@@ -251,7 +253,7 @@ export function useCreatorPage() {
   const [pageSize, setPageSize] = useState<number>(10);
 
   // Accounts table filter & pagination states
-  const [accountStatusFilter, setAccountStatusFilter] = useState<"all" | "logged_in" | "not_logged_in" | "live" | "die">("all");
+  const [accountStatusFilter, setAccountStatusFilter] = useState<"all" | "live" | "die" | "logged_in" | "not_logged_in">("all");
   const [accountCurrentPage, setAccountCurrentPage] = useState<number>(1);
   const [accountPageSize, setAccountPageSize] = useState<number>(10);
 
@@ -301,11 +303,16 @@ export function useCreatorPage() {
     }
   }, []);
 
+  // Filter only accounts with logged_in status (Bug 2.2 fix: hard filter for Page Creator)
+  const loggedInAccounts = useMemo(() => {
+    return accounts.filter((a) => a.login_status === "logged_in");
+  }, [accounts]);
+
   // Compute maximum threads allowed (never exceed selected accounts count, hard-capped at 10)
   const HARD_MAX_THREADS = 10;
   const maxAllowedThreads = Math.min(
     HARD_MAX_THREADS,
-    Math.max(1, selectedUids.length || accounts.length || 1)
+    Math.max(1, selectedUids.length || loggedInAccounts.length || 1)
   );
 
   // Số luồng thực tế áp dụng (tự động theo số nick chọn ở bảng bên trái hoặc cấu hình bên phải)
@@ -435,14 +442,15 @@ export function useCreatorPage() {
       ]);
       setAccounts(accs);
 
-      // Restore selected UIDs from localStorage if saved, else default to all accounts
+      // Restore selected UIDs from localStorage if saved, else default to logged-in accounts
+      const loggedInAccs = accs.filter((a: Account) => a.login_status === "logged_in");
       let savedUids: string[] = [];
       try {
         const raw = localStorage.getItem("pageforge_creator_selected_uids");
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const accUidSet = new Set(accs.map((a: Account) => a.uid));
+            const accUidSet = new Set(loggedInAccs.map((a: Account) => a.uid));
             savedUids = parsed.filter((id) => accUidSet.has(id));
           }
         }
@@ -451,7 +459,7 @@ export function useCreatorPage() {
       if (savedUids.length > 0) {
         setSelectedUids(savedUids);
       } else {
-        setSelectedUids((prev) => (prev.length === 0 ? accs.map((a: Account) => a.uid) : prev));
+        setSelectedUids((prev) => (prev.length === 0 ? loggedInAccs.map((a: Account) => a.uid) : prev.filter((id) => new Set(loggedInAccs.map((a: Account) => a.uid)).has(id))));
       }
 
       if (settings) {
@@ -671,7 +679,7 @@ export function useCreatorPage() {
 
   // Filter accounts by search query and status filter
   const filteredAccounts = useMemo(() => {
-    let result = accounts;
+    let result = loggedInAccounts;
     const q = searchTerm.trim().toLowerCase();
     if (q) {
       result = result.filter(
@@ -695,7 +703,7 @@ export function useCreatorPage() {
       );
     }
     return result;
-  }, [accounts, searchTerm, accountStatusFilter]);
+  }, [loggedInAccounts, searchTerm, accountStatusFilter]);
 
   const totalAccountPages = Math.max(1, Math.ceil(filteredAccounts.length / accountPageSize));
   const paginatedAccounts = useMemo(() => {
@@ -1084,6 +1092,7 @@ export function useCreatorPage() {
 
   // Start automation task
   const handleStartTask = async () => {
+    if (startingTaskRef.current) return;
     if (selectedUids.length === 0) {
       toast.warning("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!", "CHƯA CHỌN TÀI KHOẢN");
       return;
@@ -1111,6 +1120,9 @@ export function useCreatorPage() {
         return;
       }
     }
+
+    startingTaskRef.current = true;
+    setIsStartingTask(true);
 
     const pages = buildPages();
     const now = Date.now();
@@ -1168,12 +1180,15 @@ export function useCreatorPage() {
         sessionStorage.setItem("pageforge_creator_start_time", String(now));
       } catch (e) {}
     } catch (e: any) {
-      toast.error("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"), "KHỞI CHẠY THẤT BẠI");
+      toast.error("Lỗi khởi chạy tiến trình: " + translateErrorMessage(e.message || "Engine offline"), "KHỞI CHẠY THẤT BẠI");
       setRunning(false);
       setViewMode("setup");
       try {
         localStorage.setItem("pageforge_creator_view_mode", "setup");
       } catch (err) {}
+    } finally {
+      startingTaskRef.current = false;
+      setIsStartingTask(false);
     }
   };
 
@@ -1183,7 +1198,7 @@ export function useCreatorPage() {
     try {
       await localApi.stopPageCreation();
     } catch (e: any) {
-      toast.error("Lỗi dừng tiến trình: " + (e.message || "Engine offline"), "LỖI DỪNG TIẾN TRÌNH");
+      toast.error("Lỗi dừng tiến trình: " + translateErrorMessage(e.message || "Engine offline"), "LỖI DỪNG TIẾN TRÌNH");
     }
   };
 
@@ -1246,9 +1261,9 @@ export function useCreatorPage() {
       const error = (task.errorMessage || task.step || "").toLowerCase();
       if (
         error.includes("checkpoint") || error.includes("die") || error.includes("dead") ||
-        error.includes("khÃ³a") || error.includes("bá»‹ dá»«ng") ||
+        error.includes("khóa") || error.includes("bị dừng") ||
         error.includes("profile unavailable") || error.includes("login failed") ||
-        error.includes("Ä‘Äƒng nháº­p lá»—i")
+        error.includes("đăng nhập lỗi")
       ) failedCheckpointUids.add(task.uid);
     });
 
@@ -1281,8 +1296,8 @@ export function useCreatorPage() {
     } catch (e) {}
     if (healthyUids.length === 0) {
       toast.warning(
-        "Táº¥t cáº£ cÃ¡c tÃ i khoáº£n bá»‹ lá»—i/die hoáº·c khÃ´ng cÃ²n tÃ i khoáº£n nÃ o Ä‘Ã¡p á»©ng Ä‘á»ƒ cháº¡y.",
-        "Cáº¢NH BÃO TÃ€I KHOáº¢N",
+        "Tất cả các tài khoản bị lỗi/die hoặc không còn tài khoản nào đáp ứng để chạy.",
+        "CẢNH BÁO TÀI KHOẢN",
         5000,
       );
     }
@@ -1313,6 +1328,7 @@ export function useCreatorPage() {
     setExpiredAtStr,
     accounts,
     setAccounts,
+    loggedInAccounts,
     selectedUids,
     setSelectedUids,
     searchTerm,
@@ -1353,6 +1369,7 @@ export function useCreatorPage() {
     setKeyStatus,
     running,
     setRunning,
+    isStartingTask,
     viewMode,
     setViewMode,
     launchedPages,
