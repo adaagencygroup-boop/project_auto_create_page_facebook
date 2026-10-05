@@ -10,16 +10,13 @@ import {
   IconEditAdminHeader,
   IconSectionAccountBadge,
   IconUsernameAt,
-  IconSectionContactBadge,
-  IconChatBubble,
-  IconTelegramSend,
   IconSuspendedLock,
   IconDeleteTrashRed,
   IconSaveDiskWhite,
   IconModalHeaderUser,
   IconPlus,
 } from "./AdminIcons";
-import { fmtDate, parseContactInfo } from "../utils";
+import { fmtDate } from "../utils";
 
 interface AdminModalProps {
   isOpen: boolean;
@@ -39,8 +36,6 @@ export function AdminModal({
   const isEdit = editTarget !== null;
 
   const [username, setUsername] = useState("");
-  const [phone, setPhone] = useState("");
-  const [telegram, setTelegram] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -51,11 +46,6 @@ export function AdminModal({
   useEffect(() => {
     if (isOpen) {
       setUsername(editTarget?.username ?? "");
-      const { phone: p, telegram: t } = parseContactInfo(
-        editTarget?.contact_info
-      );
-      setPhone(p);
-      setTelegram(t);
       setPassword("");
       setConfirmPassword("");
       setShowPassword(false);
@@ -88,6 +78,21 @@ export function AdminModal({
       return;
     }
 
+    // Validate username: must contain both letters and numbers, no spaces
+    const hasLetter = /[a-zA-Z]/.test(username);
+    const hasNumber = /[0-9]/.test(username);
+    const hasSpace = /\s/.test(username);
+
+    if (hasSpace) {
+      setErrorMsg("Tên đăng nhập không được chứa khoảng trắng.");
+      return;
+    }
+
+    if (!hasLetter || !hasNumber) {
+      setErrorMsg("Tên đăng nhập phải chứa cả chữ (a-z/A-Z) và số (0-9).");
+      return;
+    }
+
     if (!isEdit && !password.trim()) {
       setErrorMsg("Vui lòng nhập mật khẩu khởi tạo.");
       return;
@@ -111,15 +116,9 @@ export function AdminModal({
     setErrorMsg("");
     setSaving(true);
 
-    const contactParts: string[] = [];
-    if (phone.trim()) contactParts.push(phone.trim());
-    if (telegram.trim()) contactParts.push(telegram.trim());
-    const contact_info = contactParts.join(" | ");
-
     try {
       if (isEdit && editTarget) {
         await api.editUser(editTarget.id, {
-          contact_info,
           status: status === "active" ? "approved" : "banned",
           role: editTarget.role || "admin",
           ...(password ? { password } : {}),
@@ -129,7 +128,6 @@ export function AdminModal({
         await api.createUser({
           username: username.trim(),
           password: password,
-          contact_info,
           days: 3650,
           status: status === "active" ? "approved" : "banned",
           role: "admin",
@@ -145,10 +143,9 @@ export function AdminModal({
   };
 
   const handleDeleteSelf = () => {
-    if (editTarget && onDelete) {
-      onClose();
-      onDelete(editTarget);
-    }
+    if (!editTarget || !onDelete) return;
+    onClose();
+    onDelete(editTarget);
   };
 
   return (
@@ -356,52 +353,6 @@ export function AdminModal({
                 ({daysAgo} ngày trước)
               </span>
             )}
-          </div>
-
-          {/* Section 2: Contact Info */}
-          <div className="adm-modal-section-header">
-            <div className="adm-modal-section-title-left">
-              <span className="adm-modal-section-icon">
-                <IconSectionContactBadge />
-              </span>
-              <span className="adm-modal-section-heading">
-                2. THÔNG TIN LIÊN HỆ &amp; BỘ PHẬN
-              </span>
-            </div>
-          </div>
-
-          <div className="adm-form-row">
-            <div className="adm-form-group">
-              <label className="adm-form-label">Số điện thoại / Zalo</label>
-              <div className="adm-input-wrap">
-                <span className="adm-input-icon">
-                  <IconChatBubble />
-                </span>
-                <input
-                  type="text"
-                  className="adm-form-input"
-                  placeholder="0912.345.678"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="adm-form-group">
-              <label className="adm-form-label">Telegram Username</label>
-              <div className="adm-input-wrap">
-                <span className="adm-input-icon">
-                  <IconTelegramSend />
-                </span>
-                <input
-                  type="text"
-                  className="adm-form-input"
-                  placeholder="@admin_dev"
-                  value={telegram}
-                  onChange={(e) => setTelegram(e.target.value)}
-                />
-              </div>
-            </div>
           </div>
 
           {/* Section: Status Selection */}

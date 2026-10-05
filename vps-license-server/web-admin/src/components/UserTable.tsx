@@ -770,8 +770,10 @@ export default function UserTable({
                     type="button"
                     className="ut-menu-item"
                     onClick={() => {
-                      setSelectedUserForExtend(menuUser);
-                      closeMenu();
+                      if (menuUser) {
+                        setSelectedUserForExtend(menuUser);
+                        closeMenu();
+                      }
                     }}
                   >
                     <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
@@ -781,7 +783,7 @@ export default function UserTable({
                 <button
                   type="button"
                   className="ut-menu-item"
-                  onClick={() => handleResetHwid(menuUser)}
+                  onClick={() => menuUser && handleResetHwid(menuUser)}
                 >
                   <span className="ut-menu-icon ut-menu-icon--hwid" aria-hidden />
                   Đặt lại HWID
@@ -789,7 +791,7 @@ export default function UserTable({
                 <button
                   type="button"
                   className="ut-menu-item"
-                  onClick={() => handleBan(menuUser)}
+                  onClick={() => menuUser && handleBan(menuUser)}
                 >
                   <span className="ut-menu-icon ut-menu-icon--lock" aria-hidden />
                   Khoá tài khoản
@@ -799,7 +801,7 @@ export default function UserTable({
             <button
               type="button"
               className="ut-menu-item"
-              onClick={() => handleDelete(menuUser)}
+              onClick={() => menuUser && handleDelete(menuUser)}
             >
               <span className="ut-menu-icon ut-menu-icon--delete" aria-hidden />
               Xoá người dùng

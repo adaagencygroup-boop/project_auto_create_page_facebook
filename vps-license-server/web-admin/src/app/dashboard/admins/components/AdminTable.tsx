@@ -81,7 +81,6 @@ export function AdminTable({
                 </button>
               </th>
               <th>Username</th>
-              <th>Liên hệ</th>
               <th className="adm-th-center">Trạng thái</th>
               <th>Đăng nhập gần nhất</th>
               <th>Ngày tạo</th>
@@ -92,7 +91,7 @@ export function AdminTable({
             {pageItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={6}
                   style={{
                     textAlign: "center",
                     padding: "48px 16px",
@@ -154,13 +153,6 @@ export function AdminTable({
                           <div className="adm-uid">ID: {admId}</div>
                         </div>
                       </div>
-                    </td>
-
-                    {/* Liên hệ */}
-                    <td>
-                      <span className="adm-contact">
-                        {u.contact_info || "—"}
-                      </span>
                     </td>
 
                     {/* Trạng thái */}
