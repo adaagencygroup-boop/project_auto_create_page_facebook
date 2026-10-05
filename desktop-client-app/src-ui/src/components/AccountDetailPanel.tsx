@@ -21,6 +21,7 @@ const fields: { label: string; value: (account: Account) => string | undefined; 
   { label: "MAIL KHÔI PHỤC", value: (account) => account.mail_recovery || account.mailkhoiphuc, color: "text-[#60C8ED]" },
   { label: "TOKEN HOTMAIL", value: (account) => account.token_hotmail || account.tokenhotmail, color: "text-[#D7DBE6]" },
   { label: "CLIENT ID", value: (account) => account.client_id, color: "text-white" },
+  { label: "PROXY", value: (account) => account.proxy, color: "text-[#4EDEA3]" },
 ];
 
 export default function AccountDetailPanel({ uid, initialAccount, onClose }: Props) {
@@ -66,6 +67,7 @@ export default function AccountDetailPanel({ uid, initialAccount, onClose }: Pro
       account.mail_recovery || account.mailkhoiphuc || "",
       account.token_hotmail || account.tokenhotmail || "",
       account.client_id || "",
+      account.proxy || "",
     ].join("|");
 
     try {
@@ -84,14 +86,14 @@ export default function AccountDetailPanel({ uid, initialAccount, onClose }: Pro
         <div className="flex min-w-0 flex-wrap items-center gap-3 text-sm font-bold text-[#7BD0FF]">
           <div className="flex items-center gap-2">
             <Eye className="h-4 w-4 shrink-0 text-[#7BD0FF]" />
-            <span className="break-all">BẢNG CHI TIẾT 10 TRƯỜNG DỮ LIỆU ({uid})</span>
+            <span className="break-all">BẢNG CHI TIẾT 11 TRƯỜNG DỮ LIỆU ({uid})</span>
           </div>
 
           <button
             type="button"
             onClick={copyAllFields}
             disabled={!account}
-            title="Sao chép toàn bộ 10 trường theo định dạng UID|Pass|2FA|Cookie|Token|Email|PassMail|MailKhôiPhục|TokenHotmail|ClientId"
+            title="Sao chép toàn bộ 11 trường theo định dạng UID|Pass|2FA|Cookie|Token|Email|PassMail|MailKhôiPhục|TokenHotmail|ClientId|Proxy"
             className={`flex items-center gap-1.5 px-3 py-1 rounded-[8px] text-[12px] font-semibold border transition-all cursor-pointer ${
               copiedAll
                 ? "bg-[#53D6A1]/15 border-[#53D6A1]/40 text-[#53D6A1]"
