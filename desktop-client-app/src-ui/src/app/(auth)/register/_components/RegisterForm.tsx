@@ -101,7 +101,12 @@ export function RegisterForm({
                 type="text"
                 value={username}
                 onChange={(e) => {
-                  setUsername(e.target.value);
+                  setUsername(e.target.value.replace(/\s+/g, ""));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === " " || e.code === "Space") {
+                    e.preventDefault();
+                  }
                 }}
                 placeholder="username123"
                 className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
@@ -221,12 +226,42 @@ export function RegisterForm({
             >
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={10}
                 value={contactInfo}
                 onChange={(e) => {
-                  setContactInfo(e.target.value);
+                  setContactInfo(e.target.value.replace(/\D/g, "").slice(0, 10));
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Backspace" ||
+                    e.key === "Tab" ||
+                    e.key === "Delete" ||
+                    e.key === "ArrowLeft" ||
+                    e.key === "ArrowRight" ||
+                    e.key === "ArrowUp" ||
+                    e.key === "ArrowDown" ||
+                    e.key === "Home" ||
+                    e.key === "End" ||
+                    e.key === "Enter" ||
+                    e.ctrlKey ||
+                    e.metaKey
+                  ) {
+                    return;
+                  }
+                  if (!/[0-9]/.test(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  const pasted = e.clipboardData.getData("text");
+                  const clean = pasted.replace(/\D/g, "");
+                  setContactInfo(clean.slice(0, 10));
                 }}
                 placeholder="0987654321"
-                className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
+                className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none font-mono"
               />
               <Phone
                 className={`w-5 h-5 flex-shrink-0 ml-3 transition-colors ${
