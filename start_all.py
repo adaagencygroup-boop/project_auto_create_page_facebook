@@ -93,7 +93,7 @@ def main() -> None:
         ),
         (
             "Local Engine :28129",
-            [str(ENGINE_PY), "local_engine.py"],
+            [str(ENGINE_PY), "local_engine.py", "--reload"],
             ENGINE_DIR,
         ),
         (
