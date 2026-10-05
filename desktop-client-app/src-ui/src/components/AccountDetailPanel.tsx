@@ -21,7 +21,7 @@ const fields: { label: string; value: (account: Account) => string | undefined; 
   { label: "MAIL KHÔI PHỤC", value: (account) => account.mail_recovery || account.mailkhoiphuc, color: "text-[#60C8ED]" },
   { label: "TOKEN HOTMAIL", value: (account) => account.token_hotmail || account.tokenhotmail, color: "text-[#D7DBE6]" },
   { label: "CLIENT ID", value: (account) => account.client_id, color: "text-white" },
-  { label: "PROXY", value: (account) => account.proxy, color: "text-[#4EDEA3]" },
+  { label: "PROXY", value: (account) => account.proxy, color: "text-[#53D6A1]" },
 ];
 
 export default function AccountDetailPanel({ uid, initialAccount, onClose }: Props) {
@@ -103,7 +103,7 @@ export default function AccountDetailPanel({ uid, initialAccount, onClose }: Pro
             {copiedAll ? (
               <>
                 <Check className="h-3.5 w-3.5 text-[#53D6A1]" />
-                <span>Đã sao chép 10 trường!</span>
+                <span>Đã sao chép 11 trường!</span>
               </>
             ) : (
               <>
