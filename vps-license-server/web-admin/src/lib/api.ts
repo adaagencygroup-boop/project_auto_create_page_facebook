@@ -4,15 +4,11 @@ function getVpsBase(): string {
     if (fromEnv && !fromEnv.includes("127.0.0.1") && !fromEnv.includes("localhost")) {
       return fromEnv;
     }
-    const host = window.location.hostname;
-    if (host !== "localhost" && host !== "127.0.0.1" && !host.startsWith("172.") && !host.startsWith("192.168.")) {
-      return "https://vps-license-server.onrender.com";
-    }
     return "";
   }
   const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
-  return "https://vps-license-server.onrender.com";
+  return "http://127.0.0.1:8000";
 }
 
 export interface User {

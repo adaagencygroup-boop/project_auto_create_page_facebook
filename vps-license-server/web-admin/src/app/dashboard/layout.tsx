@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { api, AdminMe } from "@/lib/api";
+import { api, AdminMe, getVpsBase } from "@/lib/api";
 import NotificationBell from "@/components/NotificationBell";
 import "./dashboard-layout.css";
 
@@ -109,7 +109,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     window.addEventListener("storage", handleStorageChange);
 
     // Lắng nghe sự kiện SSE realtime: nếu admin hiện tại bị khóa thì logout lập tức
-    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_SERVER_URL || "http://localhost:8000";
+    const VPS_BASE = getVpsBase();
     let es: EventSource | null = null;
     try {
       es = new EventSource(`${VPS_BASE}/api/v1/admin/notifications/stream`);

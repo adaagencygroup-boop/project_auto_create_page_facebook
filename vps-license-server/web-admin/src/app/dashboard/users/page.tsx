@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { api, User, Stats } from "@/lib/api";
+import { api, User, Stats, getVpsBase } from "@/lib/api";
 import UserTable, { VisibleColumns, DEFAULT_VISIBLE_COLUMNS } from "@/components/UserTable";
 import AdminUserModal from "@/components/AdminUserModal";
 import { AlertCircle } from "lucide-react";
@@ -157,7 +157,7 @@ function UsersPageContent() {
     setPage(1);
     setSelectedIds([]);
 
-    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
+    const VPS_BASE = getVpsBase();
     const es = new EventSource(`${VPS_BASE}/api/v1/admin/notifications/stream`);
 
     es.onmessage = (event) => {
