@@ -18,6 +18,42 @@ const MAX_LOGS = 600;
 let globalLogs: LogMessage[] = [];
 let hasLoadedFromStorage = false;
 
+export function translateLogMessage(rawMsg: string): string {
+  if (!rawMsg || typeof rawMsg !== "string") return rawMsg;
+
+  if (rawMsg.includes("TimeoutException") || /wait timed out/i.test(rawMsg)) {
+    return "⚠️ Quá thời gian chờ tải trang hoặc phần tử Facebook. Đang thử lại...";
+  }
+  if (rawMsg.includes("NoSuchElementException")) {
+    return "⚠️ Không tìm thấy nút hoặc thành phần giao diện Facebook cần tương tác.";
+  }
+  if (
+    rawMsg.includes("ERR_PROXY_CONNECTION_FAILED") ||
+    rawMsg.includes("ProxyError") ||
+    /proxy connection failed/i.test(rawMsg)
+  ) {
+    return "❌ Lỗi kết nối Proxy: Không thể truy cập qua Proxy được cấu hình cho tài khoản này!";
+  }
+  if (rawMsg.includes("ERR_INTERNET_DISCONNECTED") || /internet disconnected/i.test(rawMsg)) {
+    return "❌ Mất kết nối mạng Internet. Vui lòng kiểm tra lại kết nối mạng!";
+  }
+  if (rawMsg.includes("SessionNotCreatedException") || /session not created/i.test(rawMsg)) {
+    return "❌ Không thể khởi động trình duyệt Chrome (xung đột phiên bản hoặc trình duyệt đang mở sẵn).";
+  }
+  if (
+    /ResourceExhausted/i.test(rawMsg) ||
+    /quota exceeded/i.test(rawMsg) ||
+    /exceeded your current quota/i.test(rawMsg)
+  ) {
+    return "⚠️ Model Gemini AI đã chạm giới hạn hạn mức truy vấn miễn phí (Quota Limit). Đang chuyển chế độ chờ.";
+  }
+  if (/rate limit/i.test(rawMsg) || /spam block/i.test(rawMsg)) {
+    return "⚠️ Facebook hạn chế thao tác tạm thời do tần suất nhanh. Vui lòng tăng độ trễ!";
+  }
+
+  return rawMsg;
+}
+
 function isHeartbeat(m: any): boolean {
   if (!m) return false;
   if (m.heartbeat) return true;
@@ -115,7 +151,7 @@ function getOrCreateEventSource() {
         const newMsg: LogMessage = {
           timestamp: data.time || formatVietnamTime(),
           type: (data.level || data.type || "info") as any,
-          message: data.message || JSON.stringify(data),
+          message: translateLogMessage(data.message || JSON.stringify(data)),
           uid: data.uid,
           extra: data,
         };

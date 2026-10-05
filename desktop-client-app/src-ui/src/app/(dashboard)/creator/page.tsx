@@ -76,6 +76,7 @@ export default function PageCreatorRunnerPage() {
         repeatMode={creator.repeatMode}
         targetAdminUid={creator.targetAdminUid}
         running={creator.running}
+        isStartingTask={creator.isStartingTask}
         delayOverallError={creator.delayOverallError}
         onStopRequest={() => creator.setShowStopConfirm(true)}
         onOpenMonitor={() => creator.setViewMode("running")}

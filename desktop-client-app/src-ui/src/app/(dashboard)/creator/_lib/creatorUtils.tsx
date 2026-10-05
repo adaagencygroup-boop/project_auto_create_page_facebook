@@ -269,12 +269,21 @@ export function getAvatarInfo(name?: string, uid?: string) {
 }
 
 export function getAccountBadge(account: Account) {
-  const rawStatus = String(account.status || "live").toLowerCase();
+  if (!account.status) {
+    return {
+      label: "--",
+      className: "text-[#8B90A0] text-[12px] font-medium",
+      dot: "hidden",
+      isUnchecked: true,
+    };
+  }
+  const rawStatus = String(account.status).toLowerCase();
   if (rawStatus === "die" || rawStatus === "dead") {
     return {
       label: "Die",
       className: "bg-[#481D27] border border-[#743A45] text-[#FFAAA9]",
       dot: "bg-[#FF7B7B]",
+      isUnchecked: false,
     };
   }
   if (rawStatus === "checkpoint") {
@@ -282,12 +291,22 @@ export function getAccountBadge(account: Account) {
       label: "Checkpoint",
       className: "bg-[#4B351E] border border-[#8C5E28] text-[#FFC977]",
       dot: "bg-[#FFB95C]",
+      isUnchecked: false,
+    };
+  }
+  if (rawStatus === "live") {
+    return {
+      label: "Live",
+      className: "bg-emerald-950/70 border border-emerald-800/70 text-emerald-400",
+      dot: "bg-emerald-400",
+      isUnchecked: false,
     };
   }
   return {
-    label: "Sống",
-    className: "bg-emerald-950/70 border border-emerald-800/70 text-emerald-400",
-    dot: "bg-emerald-400",
+    label: "--",
+    className: "text-[#8B90A0] text-[12px] font-medium",
+    dot: "hidden",
+    isUnchecked: true,
   };
 }
 
