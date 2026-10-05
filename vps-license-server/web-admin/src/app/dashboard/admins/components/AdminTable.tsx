@@ -6,7 +6,7 @@ import {
   IconLockSmall,
   IconUnlock,
 } from "./AdminIcons";
-import { fmtDateTime, fmtDate, isToday, initials } from "../utils";
+import { fmtDateTime, fmtDate, initials } from "../utils";
 
 interface AdminTableProps {
   loading: boolean;
@@ -108,8 +108,7 @@ export function AdminTable({
                 const isLocked = u.status === "banned";
                 const ordinal = (safePage - 1) * pageSize + idx + 1;
                 const admId = `#ADM-${String(u.id).padStart(3, "0")}`;
-                const loginAt = u.last_login_at || u.expired_at;
-                const loginToday = isToday(loginAt);
+                const loginAt = u.last_login_at;
 
                 return (
                   <tr key={u.id} className={checked ? "adm-tr--selected" : ""}>
@@ -172,14 +171,8 @@ export function AdminTable({
 
                     {/* Đăng nhập gần nhất */}
                     <td>
-                      <span
-                        className={`adm-login-time${
-                          loginToday ? " adm-login-time--today" : ""
-                        }`}
-                      >
-                        {loginToday
-                          ? `Hôm nay ${fmtDateTime(loginAt).slice(-5)}`
-                          : fmtDateTime(loginAt)}
+                      <span className="adm-login-time">
+                        {fmtDateTime(loginAt)}
                       </span>
                     </td>
 
