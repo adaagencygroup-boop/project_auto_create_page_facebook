@@ -8,7 +8,7 @@ import { SelectOption } from "@/components/common/CustomSelect";
 import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
 import { getAuthUser, getAuthToken, clearUserWorkspaceState } from "@/lib/auth";
-import { COUNTRY_LIST, STANDARD_GEMINI_MODELS, detectDelimiter, parsePageLines, validatePageItem } from "../_lib/creatorUtils";
+import { COUNTRY_LIST, STANDARD_GEMINI_MODELS, detectDelimiter, parsePageLines, validatePageItem, deduplicatePageLines } from "../_lib/creatorUtils";
 
 
 export function useCreatorPage() {
@@ -893,20 +893,109 @@ export function useCreatorPage() {
   );
 
   // Build pages[] with round-robin mapping to selected UIDs according to effectiveRepeatCount rounds
+  // Tự động xoay tua để tránh gán trùng 1 page cho cùng 1 UID qua các vòng nếu có nhiều UID
   const buildPages = (): CreatePageItem[] => {
     if (parsedItems.length === 0 || selectedUids.length === 0) return [];
     const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, effectiveRepeatCount));
-    return parsedItems.slice(0, maxPages).map((item, idx) => ({
-      uid: selectedUids[idx % selectedUids.length],
-      page_name: item.page_name,
-      phone: item.phone,
-      email: item.email,
-      address: item.address,
-      loop_round: Math.floor(idx / selectedUids.length) + 1,
-    }));
+    const candidatePages = parsedItems.slice(0, maxPages);
+
+    const result: CreatePageItem[] = [];
+    const uidCreatedPages = new Map<string, Set<string>>();
+    selectedUids.forEach((uid) => uidCreatedPages.set(uid, new Set()));
+
+    candidatePages.forEach((item, idx) => {
+      const normName = (item.page_name || "").trim().toLowerCase();
+      const round = Math.floor(idx / selectedUids.length) + 1;
+      const defaultUid = selectedUids[idx % selectedUids.length];
+
+      // Nếu có nhiều nick, ưu tiên tìm nick chưa từng tạo page này
+      let assignedUid = defaultUid;
+      if (selectedUids.length > 1 && normName && uidCreatedPages.get(defaultUid)?.has(normName)) {
+        const availableUid = selectedUids.find((u) => !uidCreatedPages.get(u)?.has(normName));
+        if (availableUid) {
+          assignedUid = availableUid;
+        }
+      }
+
+      if (normName) {
+        uidCreatedPages.get(assignedUid)?.add(normName);
+      }
+
+      result.push({
+        uid: assignedUid,
+        page_name: item.page_name,
+        phone: item.phone,
+        email: item.email,
+        address: item.address,
+        loop_round: round,
+      });
+    });
+
+    return result;
   };
 
   const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, effectiveRepeatCount]);
+
+  // Duplicate page name & UID assignment tracking across previewPages
+  const duplicateInfo = useMemo(() => {
+    const nameCount = new Map<string, number>();
+    const uidNameCount = new Map<string, number>();
+    const uidFirstRound = new Map<string, number>();
+
+    previewPages.forEach((p) => {
+      const nameKey = (p.page_name || "").trim().toLowerCase();
+      if (nameKey) {
+        nameCount.set(nameKey, (nameCount.get(nameKey) || 0) + 1);
+        const uidKey = `${p.uid}:::${nameKey}`;
+        uidNameCount.set(uidKey, (uidNameCount.get(uidKey) || 0) + 1);
+        if (!uidFirstRound.has(uidKey)) {
+          uidFirstRound.set(uidKey, p.loop_round || 1);
+        }
+      }
+    });
+
+    let duplicateInListTotal = 0;
+    nameCount.forEach((count) => {
+      if (count > 1) duplicateInListTotal += (count - 1);
+    });
+
+    return {
+      nameCount,
+      uidNameCount,
+      uidFirstRound,
+      duplicateCount: duplicateInListTotal,
+    };
+  }, [previewPages]);
+
+  // Helper validate function taking duplicate context into account
+  const getPageValidation = (item: CreatePageItem) => {
+    const nameKey = (item.page_name || "").trim().toLowerCase();
+    const uidKey = `${item.uid}:::${nameKey}`;
+    const isDuplicateInList = nameKey ? (duplicateInfo.nameCount.get(nameKey) || 0) > 1 : false;
+    const isDuplicateForUid = nameKey ? (duplicateInfo.uidNameCount.get(uidKey) || 0) > 1 : false;
+    const firstRound = nameKey ? duplicateInfo.uidFirstRound.get(uidKey) : undefined;
+    const isLaterRoundDuplicate = isDuplicateForUid && firstRound !== undefined && (item.loop_round || 1) > firstRound;
+
+    return validatePageItem(item, {
+      isDuplicateInList,
+      isDuplicateForUid,
+      earlierRound: isLaterRoundDuplicate ? firstRound : undefined,
+    });
+  };
+
+  const handleDeduplicatePages = () => {
+    if (!pageNamesText.trim()) return;
+    const { newText, duplicateCount } = deduplicatePageLines(pageNamesText, effectiveDelimiter);
+    if (duplicateCount > 0) {
+      setPageNamesText(newText);
+      toast.success(
+        `Đã tự động loại bỏ ${duplicateCount} dòng Fanpage bị trùng lặp khỏi danh sách!`,
+        "LỌC TRÙNG LẶP THÀNH CÔNG"
+      );
+    } else {
+      toast.info("Danh sách hiện tại không có Fanpage nào bị trùng lặp!", "THÔNG BÁO");
+    }
+  };
 
   const availableRounds = useMemo(() => {
     const rounds = new Set<number>();
@@ -944,16 +1033,16 @@ export function useCreatorPage() {
       );
     }
     if (pageStatusFilter === "valid") {
-      result = result.filter((p) => validatePageItem(p).isValid);
+      result = result.filter((p) => getPageValidation(p).isValid);
     } else if (pageStatusFilter === "error") {
-      result = result.filter((p) => !validatePageItem(p).isValid);
+      result = result.filter((p) => !getPageValidation(p).isValid);
     }
     if (pageRoundFilter !== "all") {
       const targetRound = Number(pageRoundFilter);
       result = result.filter((p) => (p.loop_round || 1) === targetRound);
     }
     return result;
-  }, [previewPages, pageSearchTerm, pageStatusFilter, pageRoundFilter]);
+  }, [previewPages, pageSearchTerm, pageStatusFilter, pageRoundFilter, duplicateInfo]);
 
   const totalPagePages = Math.max(1, Math.ceil(filteredPreviewPages.length / pageSize));
   const paginatedPreviewPages = useMemo(() => {
@@ -1121,10 +1210,23 @@ export function useCreatorPage() {
       }
     }
 
+    const pages = buildPages();
+    // Validate all pages before starting
+    const invalidItems = pages.filter((p) => !getPageValidation(p).isValid);
+    if (invalidItems.length > 0) {
+      toast.error(
+        `Danh sách có ${invalidItems.length} Fanpage Không hợp lệ (thiếu Email, Địa chỉ hoặc bị trùng lặp). Vui lòng kiểm tra và bổ sung trước khi tiến hành tạo page!`,
+        "THÔNG TIN KHÔNG HỢP LỆ"
+      );
+      setShowPreviewTable(true);
+      setTimeout(() => {
+        tablePreviewRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, 100);
+      return;
+    }
+
     startingTaskRef.current = true;
     setIsStartingTask(true);
-
-    const pages = buildPages();
     const now = Date.now();
     const newBatchId = `batch_${now}`;
 
@@ -1477,5 +1579,8 @@ export function useCreatorPage() {
     handleRetryFailed,
     isAllSelected,
     handleToggleSelectAll,
+    duplicateInfo,
+    getPageValidation,
+    handleDeduplicatePages,
   };
 }

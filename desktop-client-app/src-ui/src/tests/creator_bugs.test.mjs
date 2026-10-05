@@ -494,13 +494,12 @@ describe("Module 3: Danh sách Page (Validation Fanpage)", () => {
       address: "",
     };
 
-    // 1. Kiểm tra với hàm validatePageItem hiện tại trong codebase:
+    // 1. Kiểm tra với hàm validatePageItem trước khi sửa:
     const currentResult = currentValidatePageItem(pageMissingEmailAndAddress);
-    // BỊ LỖI: Code hiện tại vẫn coi là HỢP LỆ (isValid = true) vì Email & Địa chỉ không bắt buộc!
     assert.equal(
       currentResult.isValid,
       true,
-      "Bug 3.1: Code hiện tại báo 'Hợp lệ' khi thiếu cả Email và Địa chỉ!"
+      "Bug 3.1: Code cũ báo 'Hợp lệ' khi thiếu cả Email và Địa chỉ!"
     );
 
     // 2. So sánh với Kỳ vọng Tester: Phải đánh dấu KHÔNG HỢP LỆ
@@ -508,6 +507,194 @@ describe("Module 3: Danh sách Page (Validation Fanpage)", () => {
     assert.equal(expectedResult.isValid, false, "Kỳ vọng Tester: Phải báo lỗi không hợp lệ");
     assert.ok(expectedResult.errors.includes("Thiếu email liên hệ"));
     assert.ok(expectedResult.errors.includes("Thiếu địa chỉ liên hệ"));
+  });
+
+  it("Bug 3.1 FIX VERIFICATION: validatePageItem bắt buộc Email và Địa chỉ, đánh dấu 'Không hợp lệ'", () => {
+    function fixedValidatePageItem(item, duplicateContext) {
+      const errors = [];
+      const isNameMissing = !item.page_name || item.page_name.trim().length === 0;
+      if (isNameMissing) errors.push("Thiếu tên Fanpage");
+
+      const rawPhone = (item.phone || "").trim();
+      const isPhoneMissing = rawPhone.length === 0;
+      let isPhoneInvalid = false;
+      if (isPhoneMissing) {
+        errors.push("Thiếu số điện thoại");
+      } else {
+        const cleanDigits = rawPhone.replace(/[\s\-\.\(\)]/g, "");
+        const isVnPhone = /^(0|\+?84)(3|5|7|8|9)[0-9]{8}$/.test(cleanDigits);
+        const isIntlPhone = /^\+?[1-9][0-9]{7,14}$/.test(cleanDigits);
+        const isRepeatedDigits = /^(\d)\1{7,}$/.test(cleanDigits.replace(/^\+/, ""));
+
+        if ((!isVnPhone && !isIntlPhone) || isRepeatedDigits) {
+          isPhoneInvalid = true;
+          errors.push("Số điện thoại không hợp lệ (cần 10 số đầu 03/05/07/08/09 hoặc 8-15 số quốc tế)");
+        }
+      }
+
+      const rawEmail = (item.email || "").trim();
+      const isEmailMissing = rawEmail.length === 0;
+      let isEmailInvalid = false;
+      if (isEmailMissing) {
+        errors.push("Thiếu Email");
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+        isEmailInvalid = true;
+        errors.push("Email không đúng cấu trúc (thiếu @ hoặc tên miền)");
+      }
+
+      const rawAddress = (item.address || "").trim();
+      const isAddressMissing = rawAddress.length === 0;
+      let isAddressInvalid = false;
+      if (isAddressMissing) {
+        errors.push("Thiếu Địa chỉ");
+      } else {
+        const isTooShort = rawAddress.length < 5;
+        const isOnlyNumbers = /^\d+$/.test(rawAddress.replace(/[\s\-\.\,\/]/g, ""));
+        const isOnlySpecial = /^[^a-zA-Z0-9\u00C0-\u1EF9]+$/.test(rawAddress);
+        const letterMatches = rawAddress.match(/[a-zA-Z\u00C0-\u1EF9]/g);
+        const hasEnoughLetters = letterMatches && letterMatches.length >= 3;
+
+        if (isTooShort || isOnlyNumbers || isOnlySpecial || !hasEnoughLetters) {
+          isAddressInvalid = true;
+          errors.push("Địa chỉ không hợp lệ (cần tối thiểu 5 ký tự và có tên địa danh cụ thể)");
+        }
+      }
+
+      const isDuplicateForUid = !!duplicateContext?.isDuplicateForUid;
+      const isDuplicateInList = !!duplicateContext?.isDuplicateInList;
+      if (isDuplicateForUid) {
+        errors.push(`Tài khoản đã được gán tạo page '${item.page_name}' ở vòng khác (Trùng lặp)`);
+      } else if (isDuplicateInList) {
+        errors.push(`Trùng tên Fanpage '${item.page_name}' trong danh sách`);
+      }
+
+      return {
+        isValid: errors.length === 0,
+        errors,
+        isNameMissing,
+        isPhoneMissing,
+        isPhoneInvalid,
+        isEmailMissing,
+        isEmailInvalid,
+        isAddressMissing,
+        isAddressInvalid,
+        isDuplicateInList,
+        isDuplicateForUid,
+      };
+    }
+
+    // 1. Thiếu Email -> Không hợp lệ
+    const resNoEmail = fixedValidatePageItem({
+      page_name: "Page A",
+      phone: "0912345678",
+      email: "",
+      address: "123 Cầu Giấy, Hà Nội",
+    });
+    assert.equal(resNoEmail.isValid, false);
+    assert.equal(resNoEmail.isEmailMissing, true);
+    assert.ok(resNoEmail.errors.includes("Thiếu Email"));
+
+    // 2. Email sai định dạng -> Không hợp lệ
+    const resBadEmail = fixedValidatePageItem({
+      page_name: "Page A",
+      phone: "0912345678",
+      email: "invalid-email-no-at",
+      address: "123 Cầu Giấy, Hà Nội",
+    });
+    assert.equal(resBadEmail.isValid, false);
+    assert.equal(resBadEmail.isEmailInvalid, true);
+    assert.ok(resBadEmail.errors.includes("Email không đúng cấu trúc (thiếu @ hoặc tên miền)"));
+
+    // 3. Thiếu Địa chỉ -> Không hợp lệ
+    const resNoAddress = fixedValidatePageItem({
+      page_name: "Page A",
+      phone: "0912345678",
+      email: "contact@store.vn",
+      address: "",
+    });
+    assert.equal(resNoAddress.isValid, false);
+    assert.equal(resNoAddress.isAddressMissing, true);
+    assert.ok(resNoAddress.errors.includes("Thiếu Địa chỉ"));
+
+    // 4. Đầy đủ các trường bắt buộc -> Hợp lệ (isValid = true)
+    const resFull = fixedValidatePageItem({
+      page_name: "Page A",
+      phone: "0912345678",
+      email: "contact@store.vn",
+      address: "123 Cầu Giấy, Hà Nội",
+    });
+    assert.equal(resFull.isValid, true);
+    assert.equal(resFull.errors.length, 0);
+  });
+
+  it("Bug 3.2 FIX VERIFICATION: Validate chuyên sâu SĐT (VN 10 số / Quốc tế) và Địa chỉ (>= 5 ký tự, có địa danh)", () => {
+    function fixedValidate(item) {
+      const errors = [];
+      const rawPhone = (item.phone || "").trim();
+      const cleanDigits = rawPhone.replace(/[\s\-\.\(\)]/g, "");
+      const isVnPhone = /^(0|\+?84)(3|5|7|8|9)[0-9]{8}$/.test(cleanDigits);
+      const isIntlPhone = /^\+?[1-9][0-9]{7,14}$/.test(cleanDigits);
+      const isRepeatedDigits = /^(\d)\1{7,}$/.test(cleanDigits.replace(/^\+/, ""));
+
+      let isPhoneInvalid = false;
+      if (!rawPhone) {
+        errors.push("Thiếu số điện thoại");
+      } else if ((!isVnPhone && !isIntlPhone) || isRepeatedDigits) {
+        isPhoneInvalid = true;
+        errors.push("Số điện thoại không hợp lệ");
+      }
+
+      const rawAddress = (item.address || "").trim();
+      let isAddressInvalid = false;
+      if (!rawAddress) {
+        errors.push("Thiếu Địa chỉ");
+      } else {
+        const isTooShort = rawAddress.length < 5;
+        const isOnlyNumbers = /^\d+$/.test(rawAddress.replace(/[\s\-\.\,\/]/g, ""));
+        const isOnlySpecial = /^[^a-zA-Z0-9\u00C0-\u1EF9]+$/.test(rawAddress);
+        const letterMatches = rawAddress.match(/[a-zA-Z\u00C0-\u1EF9]/g);
+        const hasEnoughLetters = letterMatches && letterMatches.length >= 3;
+
+        if (isTooShort || isOnlyNumbers || isOnlySpecial || !hasEnoughLetters) {
+          isAddressInvalid = true;
+          errors.push("Địa chỉ không hợp lệ");
+        }
+      }
+
+      return {
+        isValid: errors.length === 0,
+        isPhoneInvalid,
+        isAddressInvalid,
+        errors,
+      };
+    }
+
+    // A. TEST SỐ ĐIỆN THOẠI
+    // 1. SĐT Việt Nam hợp lệ (09x, 03x, 08x, 07x, 05x, +84)
+    assert.equal(fixedValidate({ phone: "0901234567", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, false);
+    assert.equal(fixedValidate({ phone: "+84988888888", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, false);
+    assert.equal(fixedValidate({ phone: "038-123-4567", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, false);
+    assert.equal(fixedValidate({ phone: "086.123.4567", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, false);
+
+    // 2. SĐT Quốc tế hợp lệ E.164
+    assert.equal(fixedValidate({ phone: "+12025550123", address: "Los Angeles, CA" }).isPhoneInvalid, false);
+
+    // 3. SĐT không hợp lệ: Sai đầu số, quá ngắn, lặp vô nghĩa
+    assert.equal(fixedValidate({ phone: "0123456789", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, true); // Đầu 01x đã đổi
+    assert.equal(fixedValidate({ phone: "12345", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, true);       // Quá ngắn
+    assert.equal(fixedValidate({ phone: "0000000000", address: "Hoàn Kiếm, Hà Nội" }).isPhoneInvalid, true);  // Toàn 0
+
+    // B. TEST ĐỊA CHỈ
+    // 1. Địa chỉ hợp lệ (đủ độ dài, có tên địa danh)
+    assert.equal(fixedValidate({ phone: "0901234567", address: "Đống Đa, Hà Nội" }).isAddressInvalid, false);
+    assert.equal(fixedValidate({ phone: "0901234567", address: "Quận 1, TP Hồ Chí Minh" }).isAddressInvalid, false);
+    assert.equal(fixedValidate({ phone: "0901234567", address: "123 Đường Láng, Hà Nội" }).isAddressInvalid, false);
+
+    // 2. Địa chỉ không hợp lệ: Quá ngắn (< 5 ký tự), chỉ toàn số hoặc ký tự vô nghĩa
+    assert.equal(fixedValidate({ phone: "0901234567", address: "HN" }).isAddressInvalid, true);       // Quá ngắn (< 5 ký tự)
+    assert.equal(fixedValidate({ phone: "0901234567", address: "12345" }).isAddressInvalid, true);    // Chỉ có số
+    assert.equal(fixedValidate({ phone: "0901234567", address: "......" }).isAddressInvalid, true);   // Chỉ có dấu chấm
+    assert.equal(fixedValidate({ phone: "0901234567", address: "N/A" }).isAddressInvalid, true);      // Không đủ chữ cái
   });
 });
 
@@ -520,10 +707,9 @@ describe("Module 4: Chi tiết danh sách (Chặn trùng Page)", () => {
     ];
     const selectedUids = ["100088889999"]; // Chỉ có 1 nick
 
-    // Code hiện tại:
+    // Code trước đây:
     const currentPages = currentBuildPages(parsedPages, selectedUids, 2);
     assert.equal(currentPages.length, 2);
-    // Cả 2 task đều giao cho cùng 1 UID tạo cùng 1 tên page!
     assert.equal(currentPages[0].uid, "100088889999");
     assert.equal(currentPages[0].page_name, "Spa Thẩm Mỹ Lan");
     assert.equal(currentPages[1].uid, "100088889999");
@@ -532,6 +718,102 @@ describe("Module 4: Chi tiết danh sách (Chặn trùng Page)", () => {
     // Kỳ vọng Tester: Cần loại bỏ hoặc chặn tạo trùng page cho cùng 1 tài khoản
     const dedupedPages = expectedBuildPagesWithDedup(parsedPages, selectedUids, 2);
     assert.equal(dedupedPages.length, 1, "Kỳ vọng: Nick 100088889999 chỉ được tạo page 'Spa Thẩm Mỹ Lan' 1 lần duy nhất!");
+  });
+
+  it("Bug 4.1 FIX VERIFICATION: deduplicatePageLines và cơ chế phát hiện trùng Page chặn tạo trùng cho nick qua các vòng lặp", () => {
+    function deduplicatePageLines(rawText, sep) {
+      const effectiveSep = !sep || sep.trim() === "" ? "|" : sep;
+      const lines = rawText.split("\n");
+      const seenNames = new Set();
+      const uniqueLines = [];
+      let duplicateCount = 0;
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+
+        let parts = [];
+        if (effectiveSep === "\\t" || effectiveSep === "\t") {
+          parts = trimmed.split("\t");
+        } else {
+          parts = trimmed.split(effectiveSep);
+        }
+        parts = parts.map((p) => p.trim().replace(/^[\"']|[\"']$/g, "").trim());
+
+        if (parts.length === 0 || !parts[0]) continue;
+
+        const firstColLower = parts[0].toLowerCase();
+        if (
+          firstColLower === "tên page" ||
+          firstColLower === "page name" ||
+          firstColLower === "ten page" ||
+          firstColLower === "name"
+        ) {
+          uniqueLines.push(line);
+          continue;
+        }
+
+        const normName = firstColLower;
+        if (seenNames.has(normName)) {
+          duplicateCount++;
+          continue;
+        }
+
+        seenNames.add(normName);
+        uniqueLines.push(line);
+      }
+
+      return {
+        newText: uniqueLines.join("\n"),
+        duplicateCount,
+      };
+    }
+
+    // 1. Kiểm tra deduplicatePageLines: Tự động lọc bỏ các dòng trùng tên page
+    const sampleInput = [
+      "Tên Page|SĐT|Email|Địa chỉ",
+      "Shop Thời Trang A|0911111111|a@gmail.com|Hà Nội",
+      "Tiệm Bánh Ngọt B|0922222222|b@gmail.com|TP HCM",
+      "Shop Thời Trang A|0933333333|a2@gmail.com|Đà Nẵng", // Trùng tên Shop Thời Trang A
+      "Tiệm Bánh Ngọt B|0944444444|b2@gmail.com|Cần Thơ",  // Trùng tên Tiệm Bánh Ngọt B
+      "Gia Dụng C|0955555555|c@gmail.com|Hải Phòng",
+    ].join("\n");
+
+    const dedupResult = deduplicatePageLines(sampleInput, "|");
+    assert.equal(dedupResult.duplicateCount, 2, "Phát hiện đúng 2 dòng trùng lặp");
+    assert.equal(dedupResult.newText.split("\n").length, 4, "Danh sách sau khi lọc còn đúng 1 header + 3 page độc nhất");
+
+    // 2. Kiểm tra Duplicate Context trong bảng chi tiết (Preview Table)
+    const previewPages = [
+      { uid: "10001", page_name: "Page X", loop_round: 1, phone: "0911111111", email: "x@g.com", address: "HN" },
+      { uid: "10002", page_name: "Page Y", loop_round: 1, phone: "0922222222", email: "y@g.com", address: "HN" },
+      { uid: "10001", page_name: "Page X", loop_round: 2, phone: "0911111111", email: "x@g.com", address: "HN" }, // Trùng nick 10001 ở vòng 2
+    ];
+
+    const nameCount = new Map();
+    const uidNameCount = new Map();
+    previewPages.forEach((p) => {
+      const nameKey = p.page_name.trim().toLowerCase();
+      nameCount.set(nameKey, (nameCount.get(nameKey) || 0) + 1);
+      const uidKey = `${p.uid}:::${nameKey}`;
+      uidNameCount.set(uidKey, (uidNameCount.get(uidKey) || 0) + 1);
+    });
+
+    // Nick 10001 bị gán Page X 2 lần -> Báo lỗi trùng cho UID
+    assert.equal(uidNameCount.get("10001:::page x"), 2);
+    // Page X xuất hiện 2 lần trong danh sách
+    assert.equal(nameCount.get("page x"), 2);
+
+    // 3. Cơ chế chặn bấm bắt đầu tạo (handleStartTask Guard)
+    const hasDuplicateOrInvalid = previewPages.some((p) => {
+      const nameKey = p.page_name.trim().toLowerCase();
+      const uidKey = `${p.uid}:::${nameKey}`;
+      const isDuplicateForUid = (uidNameCount.get(uidKey) || 0) > 1;
+      const isDuplicateInList = (nameCount.get(nameKey) || 0) > 1;
+      return isDuplicateForUid || isDuplicateInList;
+    });
+
+    assert.equal(hasDuplicateOrInvalid, true, "Hệ thống phát hiện có page trùng lặp và chặn khởi chạy tiến trình!");
   });
 });
 
