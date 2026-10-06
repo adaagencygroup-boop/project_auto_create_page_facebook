@@ -61,7 +61,7 @@ export function DashboardLicenseCard({
     ? "Đã duyệt"
     : profile?.status === "pending"
     ? "Chờ duyệt"
-    : "Đang bị khóa";
+    : "Hết hạn";
 
   const daysRemaining = profile?.days_remaining ?? 15;
   const totalDays = profile?.total_days ?? 60;
