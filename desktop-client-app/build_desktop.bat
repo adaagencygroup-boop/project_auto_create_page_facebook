@@ -48,7 +48,11 @@ if errorlevel 1 (
 echo.
 echo ========================================================
 echo   BUILD HOAN TAT XUAT SAC!
-echo   FILE DUY NHAT GUI CHO KHACH HANG:
-echo   desktop-client-app\src-tauri\target\release\bundle\nsis\FB Page Automator_3.0.0_x64-setup.exe
+echo.
+echo   1. BAN 1 FILE .EXE DUY NHAT (PORTABLE - CHAY NGAY):
+echo      desktop-client-app\src-tauri\target\release\FB Page Automator.exe
+echo.
+echo   2. HOAC BO CAI DAT SETUP (INSTALLER):
+echo      desktop-client-app\src-tauri\target\release\bundle\nsis\FB Page Automator_3.0.0_x64-setup.exe
 echo ========================================================
 pause
