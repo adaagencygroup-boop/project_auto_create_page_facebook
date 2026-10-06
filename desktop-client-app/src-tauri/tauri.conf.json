@@ -1,8 +1,8 @@
 {
   "build": {
     "beforeDevCommand": "npm --prefix ../src-ui run dev",
-    "beforeBuildCommand": "npm --prefix ../src-ui run build",
-    "devPath": "http://localhost:3000",
+    "beforeBuildCommand": "",
+    "devPath": "http://localhost:3001",
     "distDir": "../src-ui/out"
   },
   "package": {
@@ -26,7 +26,9 @@
       "deb": {
         "depends": []
       },
-      "externalBin": [],
+      "externalBin": [
+        "binaries/local_engine"
+      ],
       "icon": [
         "icons/32x32.png",
         "icons/128x128.png",

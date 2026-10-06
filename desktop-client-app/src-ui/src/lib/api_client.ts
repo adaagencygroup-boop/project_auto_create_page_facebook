@@ -19,7 +19,17 @@ export function getVpsBase(): string {
 }
 
 function getLocalEngineBase(): string {
-  if (typeof window !== "undefined") return "/local-api";
+  if (typeof window !== "undefined") {
+    if (
+      (window as any).__TAURI__ ||
+      window.location.protocol === "tauri:" ||
+      window.location.protocol === "file:" ||
+      process.env.NODE_ENV === "production"
+    ) {
+      return "http://127.0.0.1:28129";
+    }
+    return "/local-api";
+  }
   return "http://127.0.0.1:28129";
 }
 

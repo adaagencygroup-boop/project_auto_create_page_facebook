@@ -1,22 +1,34 @@
-// #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::process::Command;
-
-#[tauri::command]
-fn start_local_engine() -> Result<String, String> {
-    // Spawns local_engine.exe sidecar or python script
-    #[cfg(target_os = "windows")]
-    {
-        let _ = Command::new("cmd")
-            .args(&["/C", "start /b python local-engine/local_engine.py"])
-            .spawn();
-    }
-    Ok("Engine spawn command initiated".into())
-}
+use tauri::api::process::{Command, CommandEvent};
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![start_local_engine])
+        .setup(|_app| {
+            // Tự động khởi chạy local_engine sidecar ở chế độ ngầm khi mở app
+            match Command::new_sidecar("local_engine") {
+                Ok(cmd) => match cmd.spawn() {
+                    Ok((mut rx, _child)) => {
+                        tauri::async_runtime::spawn(async move {
+                            while let Some(event) = rx.recv().await {
+                                match event {
+                                    CommandEvent::Stdout(line) => println!("[Engine]: {}", line),
+                                    CommandEvent::Stderr(line) => eprintln!("[Engine Err]: {}", line),
+                                    _ => {}
+                                }
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        eprintln!("Khong the spawn local_engine sidecar: {}", e);
+                    }
+                },
+                Err(e) => {
+                    eprintln!("Khong the cau hinh local_engine sidecar: {}", e);
+                }
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
