@@ -1689,7 +1689,7 @@ export default function CreatorRunningView({
                       </div>
 
                       {/* Mini Pause Action */}
-                      <button
+                      {/* <button
                         type="button"
                         disabled={isProcessEnded || pausing}
                         onClick={handleTogglePause}
@@ -1705,7 +1705,7 @@ export default function CreatorRunningView({
                         ) : (
                           <Pause className="w-3 h-3 fill-current text-sky-400" />
                         )}
-                      </button>
+                      </button> */}
                     </div>
 
                     {/* Step & SubStage Badge */}
