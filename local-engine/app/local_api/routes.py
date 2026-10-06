@@ -14,11 +14,12 @@ import threading
 import time
 from datetime import timezone
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional
+from typing import List, Optional, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database.local_db import get_db, AccountRepo, PageRepo, SettingRepo, init_db
@@ -159,6 +160,8 @@ class ImportRequest(BaseModel):
     accounts: List[AccountImportItem]
     check_status: bool = False
     owner_username: Optional[str] = None
+    duplicate_policy: Literal["reject", "skip"] = "reject"
+    overwrite_uids: List[str] = Field(default_factory=list)
 
 
 class LoginRequest(BaseModel):
@@ -276,63 +279,102 @@ async def _check_imported_account_statuses(uids: List[str], owner_username: Opti
         db.close()
 
 
+def _duplicate_conflict(uids):
+    return HTTPException(status_code=409, detail={
+        "code": "account_exists",
+        "message": "Tài khoản đã tồn tại. Vui lòng xác nhận ghi đè hoặc bỏ qua.",
+        "duplicate_uids": list(dict.fromkeys(uids)),
+    })
+
+
 @router.post("/accounts/import")
 async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks, request: Request = None, db: Session = Depends(get_db)):
-    """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa) theo owner_username."""
     owner = get_owner_username(request, req.owner_username)
-    imported = 0
-    imported_uids = []
-    errors = []
-
+    imported_uids, skipped_uids, errors = [], [], []
+    created = updated = 0
+    approved = set(req.overwrite_uids)
+    seen = set()
+    items = []
     for item in req.accounts:
-        try:
-            item_owner = item.owner_username or owner
-            profile_path = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
-                "browser_profiles",
-                item.uid
-            )
-            os.makedirs(profile_path, exist_ok=True)
+        item.uid = item.uid.strip()
+        # The request owner takes precedence over per-row ownership.
+        item_owner = owner or get_owner_username(None, item.owner_username)
+        key = (item_owner, item.uid)
+        if key in seen:
+            skipped_uids.append(item.uid)
+        else:
+            seen.add(key)
+            items.append((item, item_owner))
+    try:
+        # Lock before reading: concurrent writers cannot both create the same UID.
+        db.execute(text("BEGIN IMMEDIATE"))
+        existing = {(item_owner, item.uid): AccountRepo.get_by_uid_for_write(db, item.uid, owner_username=item_owner)
+                    for item, item_owner in items}
+        conflicts = [item.uid for item, item_owner in items
+                     if existing[(item_owner, item.uid)] is not None and item.uid not in approved]
+        if conflicts and req.duplicate_policy == "reject":
+            raise _duplicate_conflict(conflicts)
+        for item, item_owner in items:
+            is_existing = existing[(item_owner, item.uid)] is not None
+            if is_existing and item.uid not in approved:
+                skipped_uids.append(item.uid)
+                continue
+            try:
+                with db.begin_nested():
+                    profile_path = os.path.join(
+                        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
+                        "browser_profiles",
+                        item.uid
+                    )
+                    if not is_existing:
+                        os.makedirs(profile_path, exist_ok=True)
 
-            two_fa_val = item.two_fa or item.twofa_secret
-            pass_mail_val = item.pass_mail or item.passmail
-            mail_rec_val = item.mail_recovery or item.mailkhoiphuc
-            token_hot_val = item.token_hotmail or item.tokenhotmail
-            client_id_val = item.client_id or item.clientId
+                    two_fa_val = item.two_fa or item.twofa_secret
+                    pass_mail_val = item.pass_mail or item.passmail
+                    mail_rec_val = item.mail_recovery or item.mailkhoiphuc
+                    token_hot_val = item.token_hotmail or item.tokenhotmail
+                    client_id_val = item.client_id or item.clientId
 
-            data = {
-                "owner_username": item_owner,
-                "uid": item.uid,
-                "password": encrypt(item.password, HWID) if item.password else "",
-                "two_fa": encrypt(two_fa_val, HWID) if two_fa_val else None,
-                "cookie": item.cookie,
-                "token": item.token,
-                "email": item.email,
-                "pass_mail": encrypt(pass_mail_val, HWID) if pass_mail_val else None,
-                "mail_recovery": mail_rec_val,
-                "token_hotmail": token_hot_val,
-                "client_id": client_id_val,
-                "proxy": item.proxy,
-                "profile_path": profile_path,
-                "login_status": "not_logged_in",
-            }
-            if item_owner:
-                AccountRepo.upsert(db, data, owner_username=item_owner)
-            else:
-                AccountRepo.upsert(db, data)
-            imported += 1
-            imported_uids.append(item.uid)
-
-        except Exception as e:
-            logger.error(f"Import failed for UID {item.uid}: {e}")
-            errors.append({"uid": item.uid, "error": str(e)})
-
-    broadcast("success", f"✅ Đã import {imported} tài khoản đầy đủ trường vào database")
+                    data = {
+                        "owner_username": item_owner,
+                        "uid": item.uid,
+                        "password": encrypt(item.password, HWID) if item.password and item.password.strip() else "",
+                        "two_fa": encrypt(two_fa_val, HWID) if two_fa_val and two_fa_val.strip() else None,
+                        "cookie": item.cookie,
+                        "token": item.token,
+                        "email": item.email,
+                        "pass_mail": encrypt(pass_mail_val, HWID) if pass_mail_val and pass_mail_val.strip() else None,
+                        "mail_recovery": mail_rec_val,
+                        "token_hotmail": token_hot_val,
+                        "client_id": client_id_val,
+                        "proxy": item.proxy,
+                        "profile_path": profile_path,
+                        "login_status": "not_logged_in",
+                    }
+                    AccountRepo.upsert(db, data, owner_username=item_owner,
+                                       allow_update=is_existing, preserve_empty=True, commit=False)
+                if is_existing:
+                    updated += 1
+                else:
+                    created += 1
+                imported_uids.append(item.uid)
+            except Exception as e:
+                logger.error(f"Import failed for UID {item.uid}: {e}")
+                errors.append({"uid": item.uid, "error": str(e)})
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    imported = created + updated
+    broadcast("success" if imported else "info",
+              f"Đã thêm {created}, cập nhật {updated}, bỏ qua {len(skipped_uids)}, lỗi {len(errors)} tài khoản")
     unique_imported_uids = list(dict.fromkeys(imported_uids))
     if req.check_status and unique_imported_uids:
         background_tasks.add_task(_check_imported_account_statuses, unique_imported_uids, owner_username=owner)
         broadcast("info", f"Đang kiểm tra Live/Die sau import cho {len(unique_imported_uids)} UID")
-    return {"imported": imported, "errors": errors, "checking": len(unique_imported_uids) if req.check_status else 0}
+    return {"imported": imported, "created": created, "updated": updated,
+            "skipped": len(skipped_uids), "skipped_uids": skipped_uids,
+            "errors": errors, "checking": len(unique_imported_uids) if req.check_status else 0}
 
 
 @router.get("/accounts")
@@ -423,6 +465,8 @@ class SingleAccountItem(BaseModel):
     client_id: Optional[str] = None
     proxy: Optional[str] = None
     owner_username: Optional[str] = None
+    mode: Literal["create", "update"] = "create"
+    overwrite_confirmed: bool = False
 
 
 class BulkDeleteRequest(BaseModel):
@@ -469,37 +513,49 @@ async def test_proxy_endpoint(req: TestProxyRequest):
 
 @router.post("/accounts/single")
 async def add_or_update_single_account(item: SingleAccountItem, request: Request = None, db: Session = Depends(get_db)):
-    """Thêm mới hoặc cập nhật 1 tài khoản thủ công với đầy đủ 10 trường theo owner."""
     owner = get_owner_username(request, item.owner_username)
-    profile_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
-        "browser_profiles",
-        item.uid
-    )
-    os.makedirs(profile_path, exist_ok=True)
+    item.uid = item.uid.strip()
+    try:
+        db.execute(text("BEGIN IMMEDIATE"))
+        existing = AccountRepo.get_by_uid_for_write(db, item.uid, owner_username=owner)
+        if item.mode == "update" and existing is None:
+            raise HTTPException(status_code=404, detail="Tài khoản không còn tồn tại")
+        if existing is not None and item.mode == "create" and not item.overwrite_confirmed:
+            raise _duplicate_conflict([item.uid])
+        profile_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
+            "browser_profiles",
+            item.uid
+        )
+        if existing is None:
+            os.makedirs(profile_path, exist_ok=True)
 
-    data = {
-        "owner_username": owner,
-        "uid": item.uid,
-        "password": encrypt(item.password, HWID) if item.password else "",
-        "two_fa": encrypt(item.two_fa, HWID) if item.two_fa else None,
-        "cookie": item.cookie,
-        "token": item.token,
-        "email": item.email,
-        "pass_mail": encrypt(item.pass_mail, HWID) if item.pass_mail else None,
-        "mail_recovery": item.mail_recovery,
-        "token_hotmail": item.token_hotmail,
-        "client_id": item.client_id,
-        "proxy": item.proxy,
-        "profile_path": profile_path,
-        "login_status": "not_logged_in",
-    }
-    if owner:
-        account = AccountRepo.upsert(db, data, owner_username=owner)
-    else:
-        account = AccountRepo.upsert(db, data)
-    broadcast("success", f"💾 Đã lưu thông tin tài khoản UID: {item.uid}")
-    return {"success": True, "uid": account.uid}
+        data = {
+            "owner_username": owner,
+            "uid": item.uid,
+            "password": encrypt(item.password, HWID) if item.password and item.password.strip() else "",
+            "two_fa": encrypt(item.two_fa, HWID) if item.two_fa and item.two_fa.strip() else None,
+            "cookie": item.cookie,
+            "token": item.token,
+            "email": item.email,
+            "pass_mail": encrypt(item.pass_mail, HWID) if item.pass_mail and item.pass_mail.strip() else None,
+            "mail_recovery": item.mail_recovery,
+            "token_hotmail": item.token_hotmail,
+            "client_id": item.client_id,
+            "proxy": item.proxy,
+            "profile_path": profile_path,
+            "login_status": "not_logged_in",
+        }
+        account = AccountRepo.upsert(db, data, owner_username=owner,
+                                     allow_update=existing is not None,
+                                     preserve_empty=item.mode == "create", commit=False)
+        uid = account.uid
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    broadcast("success", f"Đã lưu thông tin tài khoản UID: {uid}")
+    return {"success": True, "uid": uid, "updated": existing is not None}
 
 
 @router.get("/accounts/{uid}")

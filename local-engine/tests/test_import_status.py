@@ -2,6 +2,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from fastapi import BackgroundTasks
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app.database.local_db import Base
 
 from app.local_api.routes import (
     AccountStatusCheckRequest,
@@ -14,6 +17,15 @@ from app.local_api.routes import (
 
 
 class ImportStatusTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(self.engine)
+        self.db = sessionmaker(bind=self.engine)()
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
     async def test_check_status_checks_only_selected_uids(self):
         accounts = [
             Mock(uid="123", cookie="c_user=123"),
@@ -52,14 +64,14 @@ class ImportStatusTests(unittest.IsolatedAsyncioTestCase):
         )
         tasks = BackgroundTasks()
 
-        def upsert(_db, data):
+        def upsert(_db, data, **kwargs):
             if data["uid"] == "456":
                 raise ValueError("invalid account")
 
         with patch("app.local_api.routes.os.makedirs"), \
              patch("app.local_api.routes.AccountRepo.upsert", side_effect=upsert), \
              patch("app.local_api.routes.broadcast"):
-            result = await import_accounts(request, tasks, Mock())
+            result = await import_accounts(request, tasks, Mock(), db=self.db)
 
         self.assertEqual(result["imported"], 1)
         self.assertEqual(result["checking"], 1)
@@ -72,7 +84,7 @@ class ImportStatusTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.local_api.routes.os.makedirs"), \
              patch("app.local_api.routes.AccountRepo.upsert"), \
              patch("app.local_api.routes.broadcast"):
-            result = await import_accounts(request, tasks, Mock())
+            result = await import_accounts(request, tasks, Mock(), db=self.db)
         self.assertEqual(result["checking"], 0)
         self.assertEqual(tasks.tasks, [])
 

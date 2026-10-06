@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Account } from "@/lib/api_client";
+import { Account, AccountConflictError, ImportOptions } from "@/lib/api_client";
+import { useDuplicateConfirmation } from "./DuplicateAccountDialog";
 import { useToast } from "@/components/common/Alert";
 import {
   Braces, Check, ChevronDown, CircleCheck, Eye, EyeOff, Info, ListFilter,
@@ -12,7 +13,7 @@ import {
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onImport: (accounts: Account[], checkAfterImport: boolean) => Promise<boolean>;
+  onImport: (accounts: Account[], checkAfterImport: boolean, options?: ImportOptions) => Promise<boolean>;
   existingAccounts?: Account[];
 }
 
@@ -195,7 +196,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   const [rawText, setRawText] = useState("");
   const [delimiter, setDelimiter] = useState("|");
   const [columnMap, setColumnMap] = useState<AccountField[]>(DEFAULT_MAPPING);
-  const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const { confirm, dialog } = useDuplicateConfirmation();
   const [checkAfterImport, setCheckAfterImport] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -250,11 +251,21 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   }, [columnMap, delimiter, lines]);
 
   const existingUidSet = useMemo(() => new Set(existingAccounts.map((account) => account.uid)), [existingAccounts]);
-  const accountsToImport = useMemo(
-    () => skipDuplicates ? parsedAccounts.filter((account) => !existingUidSet.has(account.uid)) : parsedAccounts,
-    [existingUidSet, parsedAccounts, skipDuplicates],
-  );
-  const skippedExistingCount = parsedAccounts.length - accountsToImport.length;
+  const accountsToImport = parsedAccounts;
+  const duplicateUids = parsedAccounts.filter((account) => existingUidSet.has(account.uid)).map((account) => account.uid);
+  const skippedExistingCount = duplicateUids.length;
+  const repeatedInputCount = useMemo(() => {
+    const uidColumn = columnMap.indexOf("uid");
+    const seen = new Set<string>();
+    let repeated = 0;
+    for (const line of lines) {
+      const uid = normalizeImportedValue(line.split(delimiter)[uidColumn] || "");
+      if (!uid) continue;
+      if (seen.has(uid)) repeated++;
+      else seen.add(uid);
+    }
+    return repeated;
+  }, [columnMap, delimiter, lines]);
 
   const visibleColumnCount = Math.max(detectedColumnCount, DEFAULT_MAPPING.length);
   const activeMappings = columnMap.slice(0, visibleColumnCount).filter((field) => field !== "ignore");
@@ -319,6 +330,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   };
 
   const handleImport = async () => {
+    if (isImporting) return;
     // 1. Kiểm tra dữ liệu rỗng
     if (!rawText.trim() || !lines.length) {
       toast.error("Vui lòng dán dữ liệu tài khoản vào khung nhập!", "LỖI NHẬP TÀI KHOẢN");
@@ -398,17 +410,29 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
       }
     }
 
-    if (accountsToImport.length === 0) {
-      toast.warning("Tất cả tài khoản trong danh sách đã tồn tại trong hệ thống (đã bị bỏ qua do trùng lặp).", "THÔNG BÁO");
-      return;
-    }
-
     setIsImporting(true);
     try {
-      const success = await onImport(accountsToImport, checkAfterImport);
-      if (success) {
-        resetForm();
-        onClose();
+      let options: ImportOptions = {};
+      if (duplicateUids.length) {
+        const choice = await confirm(duplicateUids);
+        if (choice === "cancel") return;
+        options = choice === "overwrite"
+          ? { overwrite_uids: duplicateUids }
+          : { duplicate_policy: "skip" };
+      }
+      while (true) {
+        try {
+          const success = await onImport(accountsToImport, checkAfterImport, options);
+          if (success) { resetForm(); onClose(); }
+          break;
+        } catch (error) {
+          if (!(error instanceof AccountConflictError)) throw error;
+          const choice = await confirm(error.duplicateUids);
+          if (choice === "cancel") return;
+          options = choice === "overwrite"
+            ? { ...options, overwrite_uids: [...(options.overwrite_uids || []), ...error.duplicateUids] }
+            : { ...options, duplicate_policy: "skip" };
+        }
       }
     } finally {
       setIsImporting(false);
@@ -582,7 +606,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                 </h3>
                 <div className="flex items-center gap-3 text-[12px] font-inter">
                   <span className="rounded-lg border border-[#455064] bg-[#1B2331] px-3 py-1.5 font-semibold text-[#D4DAE7]">Nhận dạng: {parsedAccounts.length.toLocaleString("vi-VN")} tài khoản</span>
-                  <span className={skippedExistingCount > 0 ? "text-[#F6BE6C]" : "text-[#778398]"}>{skippedExistingCount} UID đã có sẽ bỏ qua</span>
+                  <span className={skippedExistingCount > 0 ? "text-[#F6BE6C]" : "text-[#778398]"}>{skippedExistingCount} UID đã có cần xác nhận</span>
                   <span
                     className={`flex items-center gap-2 ${
                       !lines.length
@@ -679,7 +703,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
             </section>
 
           <div className="mt-5 flex flex-col gap-3 rounded-xl bg-[#171F2C] px-4 py-3 text-[12px] font-inter text-[#BCC5D5] lg:flex-row lg:items-center lg:justify-between">
-            <label className="flex cursor-pointer items-center gap-2.5"><input type="checkbox" checked={skipDuplicates} onChange={(event) => setSkipDuplicates(event.target.checked)} className="peer sr-only" /><span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${skipDuplicates ? "bg-[#387FE8]" : "bg-transparent"}`}><Check className={`h-3.5 w-3.5 ${skipDuplicates ? "opacity-100" : "opacity-0"}`} /></span>Tự động bỏ qua UID trùng lặp trong hệ thống</label>
+            <span className="text-sm text-amber-300">{duplicateUids.length} UID đã tồn tại, cần xác nhận ghi đè hoặc bỏ qua. {repeatedInputCount} dòng trùng được bỏ qua (giữ dòng đầu).</span>
             <label className="flex cursor-pointer items-center gap-2.5"><input type="checkbox" checked={checkAfterImport} onChange={(event) => setCheckAfterImport(event.target.checked)} className="peer sr-only" /><span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${checkAfterImport ? "bg-[#387FE8]" : "bg-transparent"}`}><Check className={`h-3.5 w-3.5 ${checkAfterImport ? "opacity-100" : "opacity-0"}`} /></span>Đánh dấu kiểm tra Live/Die sau khi import</label>
             <span className="flex items-center gap-2 text-[#73D8B5]"><ShieldCheck className="h-5 w-5" />Mã hóa AES-256 an toàn</span>
           </div>
@@ -696,5 +720,5 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : null;
+  return typeof document !== "undefined" ? createPortal(<>{modalContent}{dialog}</>, document.body) : null;
 }

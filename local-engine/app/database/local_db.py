@@ -180,30 +180,45 @@ class AccountRepo:
         return query.first()
 
     @staticmethod
-    def upsert(db: Session, data: dict, owner_username: Optional[str] = None) -> FbAccount:
-        """Thêm mới hoặc cập nhật nếu UID đã tồn tại theo từng owner."""
+    def get_by_uid_for_write(db: Session, uid: str, owner_username: Optional[str] = None) -> Optional[FbAccount]:
+        """Writes without an owner may only target legacy/unowned accounts."""
+        if owner_username and owner_username.strip():
+            return AccountRepo.get_by_uid(db, uid, owner_username=owner_username)
+        return db.query(FbAccount).filter(FbAccount.uid == uid, FbAccount.owner_username.is_(None)).first()
+
+    @staticmethod
+    def upsert(db: Session, data: dict, owner_username: Optional[str] = None,
+               allow_update: bool = False, preserve_empty: bool = True,
+               commit: bool = True) -> FbAccount:
+        """Create by default; updates require explicit authorization from the caller."""
+        data = dict(data)
         owner = (owner_username or data.get("owner_username") or "").strip()
         if owner:
             data["owner_username"] = owner
 
-        query = db.query(FbAccount).filter(FbAccount.uid == data["uid"])
-        if owner:
-            query = query.filter(FbAccount.owner_username == owner)
-        existing = query.first()
+        existing = AccountRepo.get_by_uid_for_write(db, data["uid"], owner_username=owner or None)
 
         if existing:
+            if not allow_update:
+                raise ValueError("Tài khoản có UID này đã tồn tại")
             for key, value in data.items():
-                if key == "login_status" and existing.login_status == "logged_in" and value == "not_logged_in":
+                if key in {"uid", "owner_username", "login_status", "status", "status_checked_at", "last_login_at", "profile_name", "profile_path"}:
+                    continue
+                if preserve_empty and (value is None or (isinstance(value, str) and not value.strip())):
                     continue
                 setattr(existing, key, value)
-            db.commit()
-            db.refresh(existing)
+            db.flush()
+            if commit:
+                db.commit()
+                db.refresh(existing)
             return existing
         else:
             account = FbAccount(**data)
             db.add(account)
-            db.commit()
-            db.refresh(account)
+            db.flush()
+            if commit:
+                db.commit()
+                db.refresh(account)
             return account
 
     @staticmethod

@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { localApi } from "@/lib/api_client";
+import { AccountConflictError, localApi } from "@/lib/api_client";
 import { AlertTriangle, Check, UserRoundPlus, X } from "lucide-react";
+
+import { useDuplicateConfirmation } from "./DuplicateAccountDialog";
 
 interface Props {
   isOpen: boolean;
@@ -14,6 +16,7 @@ interface Props {
 }
 
 export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess, existingAccounts = [] }: Props) {
+  const { confirm, dialog } = useDuplicateConfirmation();
   const [mounted, setMounted] = useState(false);
   const [uid, setUid] = useState("");
   const [password, setPassword] = useState("");
@@ -89,6 +92,7 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (loading) return;
     const trimmedUid = uid.trim();
     const trimmedPassword = password.trim();
 
@@ -106,13 +110,6 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
     const uidRegex = /^[1-9][0-9]{3,15}$/;
     if (!uidRegex.test(trimmedUid)) {
       setError("UID không hợp lệ: Chỉ chứa 4-16 chữ số, không chứa chữ cái, ký tự đặc biệt, khoảng trắng và không bắt đầu bằng số 0.");
-      setErrorField("uid");
-      return;
-    }
-
-    // 3. Chặn thêm tài khoản bị trùng UID
-    if (!editUid && existingAccounts.some((acc) => acc.uid === trimmedUid)) {
-      setError("Tài khoản có UID này đã tồn tại");
       setErrorField("uid");
       return;
     }
@@ -136,7 +133,7 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
     setErrorField(null);
 
     try {
-      await localApi.addOrUpdateSingleAccount({
+      const payload = {
         uid: trimmedUid,
         password: trimmedPassword,
         two_fa: twoFa.trim(),
@@ -148,7 +145,26 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
         token_hotmail: tokenHotmail.trim(),
         client_id: clientId.trim(),
         proxy: proxy.trim(),
-      });
+      };
+      let overwrite = false;
+      if (!editUid && existingAccounts.some((account) => account.uid === trimmedUid)) {
+        const choice = await confirm([trimmedUid]);
+        if (choice !== "overwrite") return;
+        overwrite = true;
+      }
+      while (true) {
+        try {
+          await localApi.addOrUpdateSingleAccount(payload, {
+            mode: editUid ? "update" : "create", overwrite_confirmed: overwrite,
+          });
+          break;
+        } catch (error) {
+          if (!(error instanceof AccountConflictError)) throw error;
+          const choice = await confirm(error.duplicateUids);
+          if (choice !== "overwrite") return;
+          overwrite = true;
+        }
+      }
       onSuccess();
       onClose();
     } catch (submitError: any) {
@@ -290,5 +306,5 @@ export default function SingleAccountModal({ isOpen, editUid, onClose, onSuccess
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : null;
+  return typeof document !== "undefined" ? createPortal(<>{modalContent}{dialog}</>, document.body) : null;
 }

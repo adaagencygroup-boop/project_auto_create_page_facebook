@@ -31,7 +31,7 @@ class Bug23DuplicateImportTests(unittest.IsolatedAsyncioTestCase):
         self.db.add(existing_acc)
         self.db.commit()
 
-        # 2. Re-import lại chính UID này (mô phỏng import trùng lặp hoặc cập nhật proxy/pass)
+        # 2. Re-import UID này sau khi người dùng xác nhận ghi đè.
         req = ImportRequest(
             accounts=[
                 AccountImportItem(
@@ -40,7 +40,8 @@ class Bug23DuplicateImportTests(unittest.IsolatedAsyncioTestCase):
                     proxy="1.2.3.4:8080"
                 )
             ],
-            check_status=False
+            check_status=False,
+            overwrite_uids=["100012345678"],
         )
 
         tasks = BackgroundTasks()

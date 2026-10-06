@@ -298,6 +298,17 @@ function getLocalHeaders(extraHeaders: Record<string, string> = {}): Record<stri
   return headers;
 }
 
+export interface ImportOptions {
+  duplicate_policy?: "reject" | "skip";
+  overwrite_uids?: string[];
+}
+
+export class AccountConflictError extends Error {
+  constructor(public duplicateUids: string[]) {
+    super("Tài khoản đã tồn tại. Vui lòng xác nhận ghi đè hoặc bỏ qua.");
+  }
+}
+
 export const localApi = {
   checkHealth: () =>
     fetch(`${getLocalEngineBase()}/health`, {
@@ -309,14 +320,15 @@ export const localApi = {
       headers: getLocalHeaders(),
     }).then((r) => r.json()),
 
-  importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> => {
+  importAccounts: (accounts: Account[], checkStatus = false, options: ImportOptions = {}): Promise<{ imported: number; created: number; updated: number; skipped: number; skipped_uids: string[]; errors: Array<{ uid: string; error: string }>; checking: number }> => {
     const user = getAuthUser();
     return fetch(`${getLocalEngineBase()}/accounts/import`, {
       method: "POST",
       headers: getLocalHeaders(),
-      body: JSON.stringify({ accounts, check_status: checkStatus, owner_username: user }),
+      body: JSON.stringify({ accounts, check_status: checkStatus, owner_username: user, ...options }),
     }).then(async (r) => {
       const data = await r.json();
+      if (r.status === 409 && data.detail?.code === "account_exists") throw new AccountConflictError(data.detail.duplicate_uids);
       if (!r.ok) throw new Error(formatApiError(data));
       return data;
     });
@@ -349,13 +361,18 @@ export const localApi = {
     });
   },
 
-  addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }) => {
+  addOrUpdateSingleAccount: (account: Partial<Account> & { uid: string }, options: { mode?: "create" | "update"; overwrite_confirmed?: boolean } = {}) => {
     const user = getAuthUser();
     return fetch(`${getLocalEngineBase()}/accounts/single`, {
       method: "POST",
       headers: getLocalHeaders(),
-      body: JSON.stringify({ ...account, owner_username: user }),
-    }).then((r) => r.json());
+      body: JSON.stringify({ ...account, owner_username: user, ...options }),
+    }).then(async (r) => {
+      const data = await r.json();
+      if (r.status === 409 && data.detail?.code === "account_exists") throw new AccountConflictError(data.detail.duplicate_uids);
+      if (!r.ok) throw new Error(formatApiError(data));
+      return data;
+    });
   },
 
   getAccountDetail: (uid: string): Promise<Account> => {

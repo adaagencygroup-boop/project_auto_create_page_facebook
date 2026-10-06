@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Account, localApi } from "@/lib/api_client";
+import { Account, AccountConflictError, ImportOptions, localApi } from "@/lib/api_client";
 import { useLocalSSE, type LogMessage } from "@/hooks/useLocalSSE";
 import AccountTable from "@/components/AccountTable";
 import DynamicImportModal from "@/components/DynamicImportModal";
@@ -145,13 +145,17 @@ export default function AccountsPage() {
     }
   }, [logs.length]);
 
-  const handleImportBulk = async (newAccounts: Account[], checkAfterImport: boolean) => {
+  const handleImportBulk = async (newAccounts: Account[], checkAfterImport: boolean, options: ImportOptions = {}) => {
     try {
-      const result = await localApi.importAccounts(newAccounts, checkAfterImport);
+      const result = await localApi.importAccounts(newAccounts, checkAfterImport, options);
       await fetchAccounts();
       if (result.errors?.length) alert(`Không thể import ${result.errors.length} tài khoản. Hãy kiểm tra dữ liệu và thử lại.`);
-      return result.imported > 0;
+      const message = `Thêm mới: ${result.created ?? result.imported}; cập nhật: ${result.updated ?? 0}; bỏ qua: ${result.skipped ?? 0}; lỗi: ${result.errors?.length ?? 0}.`;
+      if (result.errors?.length || !result.imported) toast.warning(message, "Kết quả import");
+      else toast.success(message, "Kết quả import");
+      return !result.errors?.length && (result.imported > 0 || result.skipped > 0);
     } catch (error) {
+      if (error instanceof AccountConflictError) throw error;
       alert(`Lỗi khi lưu danh sách tài khoản vào Local DB: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
