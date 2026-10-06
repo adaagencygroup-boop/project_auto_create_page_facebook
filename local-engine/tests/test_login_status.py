@@ -103,6 +103,47 @@ class LoginStatusTests(unittest.TestCase):
         driver.find_elements.assert_not_called()
 
 
+    def test_2fa_locators_exist(self):
+        self.assertIn("two_fa_input", LOGIN)
+        self.assertIn("two_fa_submit", LOGIN)
+        self.assertTrue(len(LOGIN["two_fa_input"]) > 0)
+        self.assertTrue(len(LOGIN["two_fa_submit"]) > 0)
+        has_continue = any("Continue" in loc for loc in LOGIN["two_fa_submit"])
+        self.assertTrue(has_continue)
+
+    @patch("app.automation.login_flow.human_sleep")
+    @patch("app.automation.login_flow.time.sleep")
+    @patch("app.automation.login_flow.generate_totp", return_value="123456")
+    @patch("app.automation.login_flow._handle_trust_device_screen", return_value=True)
+    @patch("app.automation.login_flow._handle_post_login_popups", return_value=True)
+    @patch("app.automation.login_flow._check_logged_in", return_value=True)
+    def test_handle_2fa_direct_input_clicks_continue(
+        self, mock_logged_in, mock_popups, mock_trust, mock_totp, mock_sleep, mock_human_sleep
+    ):
+        from app.automation.login_flow import _handle_2fa
+
+        driver = Mock()
+        mock_input = Mock()
+        mock_input.is_displayed.return_value = True
+
+        mock_continue_btn = Mock()
+        mock_continue_btn.is_displayed.return_value = True
+        mock_continue_btn.get_attribute.return_value = "false"
+
+        def find_elements_side_effect(by, loc):
+            if "Continue" in loc or "checkpointSubmitButton" in loc:
+                return [mock_continue_btn]
+            if "two_fa_input" in str(loc) or "Code" in loc or "approvals" in loc or "form" in loc:
+                return [mock_input]
+            return []
+
+        driver.find_elements.side_effect = find_elements_side_effect
+
+        result = _handle_2fa(driver, "JBSWY3DPEHPK3PXP")
+        self.assertTrue(result)
+        mock_continue_btn.click.assert_called()
+
+
 if __name__ == "__main__":
     unittest.main()
 
