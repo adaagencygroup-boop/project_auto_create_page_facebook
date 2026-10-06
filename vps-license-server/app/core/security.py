@@ -26,10 +26,14 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
+# Fix cứng thời hạn token 365 ngày (1 năm) - không phụ thuộc file .env
+TOKEN_EXPIRE_DAYS = 365
+
+
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     expire = datetime.utcnow() + (
-        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        expires_delta or timedelta(days=TOKEN_EXPIRE_DAYS)
     )
     to_encode.update({"exp": expire, "jti": str(uuid4())})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
@@ -54,6 +58,10 @@ def token_has_active_session(db, token: str, username: str) -> bool:
         return False
     if user.status in ("banned", "locked", "rejected"):
         return False
+
+    # Với admin / superadmin: duy trì phiên liên tục, tránh bị SESSION_REVOKED khi mở nhiều tab hoặc restart
+    if user.role in ("superadmin", "admin"):
+        return True
 
     sessions = db.query(UserSession).filter(
         UserSession.user_id == user.id,
