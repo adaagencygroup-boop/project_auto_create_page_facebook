@@ -63,7 +63,7 @@ export default function ExpiredAccountPage() {
     if (!user) return;
 
     // Lắng nghe Realtime SSE Event từ VPS Server
-    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "https://vps-license-server.onrender.com";
+    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
     const es = new EventSource(`${VPS_BASE}/api/v1/auth/events?username=${encodeURIComponent(user)}`);
 
     es.onmessage = (event) => {

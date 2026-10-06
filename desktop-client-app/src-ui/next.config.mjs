@@ -1,3 +1,5 @@
+const VPS_TARGET = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "") || "http://127.0.0.1:8000";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -8,7 +10,7 @@ const nextConfig = {
     return [
       {
         source: "/api/v1/:path*",
-        destination: "https://vps-license-server.onrender.com/api/v1/:path*",
+        destination: `${VPS_TARGET}/api/v1/:path*`,
       },
       {
         source: "/local-api/:path*",

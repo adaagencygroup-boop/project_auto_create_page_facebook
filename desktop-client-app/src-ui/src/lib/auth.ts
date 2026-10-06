@@ -112,7 +112,7 @@ export function clearAuthSession(redirectToLogin = true) {
   const token = getAuthToken();
   if (token) {
     try {
-      const vpsBase = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "") || "https://vps-license-server.onrender.com";
+      const vpsBase = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "") || "http://127.0.0.1:8000";
       fetch(`${vpsBase}/api/v1/auth/logout`, {
         method: "POST",
         headers: {

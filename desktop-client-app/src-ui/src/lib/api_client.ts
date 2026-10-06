@@ -15,8 +15,7 @@ export type {
 export function getVpsBase(): string {
   const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
-  if (typeof window !== "undefined") return "";
-  return "https://vps-license-server.onrender.com";
+  return "http://127.0.0.1:8000";
 }
 
 function getLocalEngineBase(): string {
