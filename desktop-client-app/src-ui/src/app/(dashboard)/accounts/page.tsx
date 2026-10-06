@@ -149,10 +149,14 @@ export default function AccountsPage() {
     try {
       const result = await localApi.importAccounts(newAccounts, checkAfterImport);
       await fetchAccounts();
-      if (result.errors?.length) alert(`Không thể import ${result.errors.length} tài khoản. Hãy kiểm tra dữ liệu và thử lại.`);
+      if (result.errors?.length) {
+        toast.warning(`Đã import ${result.imported} tài khoản, bỏ qua ${result.errors.length} tài khoản bị lỗi.`, "IMPORT HOÀN TẤT");
+      } else {
+        toast.success(`Đã import thành công ${result.imported} tài khoản vào hệ thống!`, "THÀNH CÔNG");
+      }
       return result.imported > 0;
     } catch (error) {
-      alert(`Lỗi khi lưu danh sách tài khoản vào Local DB: ${error instanceof Error ? error.message : String(error)}`);
+      toast.error(`Lỗi khi lưu danh sách tài khoản: ${error instanceof Error ? error.message : String(error)}`, "LỖI IMPORT");
       return false;
     }
   };

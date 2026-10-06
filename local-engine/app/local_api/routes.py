@@ -280,6 +280,9 @@ async def _check_imported_account_statuses(uids: List[str], owner_username: Opti
 @router.post("/accounts/import")
 async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks, request: Request = None, db: Session = Depends(get_db)):
     """Nhập danh sách tài khoản Facebook vào local DB (mã hóa pass/2fa) theo owner_username."""
+    if len(req.accounts) > 100:
+        raise HTTPException(status_code=400, detail="Mỗi lần import cho phép tối đa 100 tài khoản.")
+
     owner = get_owner_username(request, req.owner_username)
     imported = 0
     imported_uids = []
