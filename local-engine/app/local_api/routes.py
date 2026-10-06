@@ -434,6 +434,39 @@ class OpenBrowserRequest(BaseModel):
     uid: str
 
 
+class TestProxyRequest(BaseModel):
+    proxy: str
+
+
+@router.post("/accounts/test-proxy")
+async def test_proxy_endpoint(req: TestProxyRequest):
+    """Kiểm tra kết nối Proxy (Pre-flight test) hỗ trợ giao diện người dùng."""
+    from app.automation.proxy_bridge import parse_proxy, test_proxy_connectivity, ProxyFormatError, ProxyConnectionError
+    if not req.proxy or not req.proxy.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp chuỗi Proxy cần kiểm tra!")
+
+    try:
+        proxy_info = parse_proxy(req.proxy)
+        if not proxy_info:
+            raise HTTPException(status_code=400, detail="Chuỗi proxy không hợp lệ hoặc rỗng!")
+
+        result = await asyncio.to_thread(test_proxy_connectivity, proxy_info, 12)
+        return {
+            "success": True,
+            "host": proxy_info["host"],
+            "port": proxy_info["port"],
+            "has_auth": proxy_info["has_auth"],
+            "egress_ip": result.get("egress_ip"),
+            "message": f"Kết nối Proxy thành công! IP xuất: {result.get('egress_ip') or proxy_info['host']}"
+        }
+    except ProxyFormatError as e:
+        raise HTTPException(status_code=400, detail=f"Định dạng Proxy không hợp lệ: {e}")
+    except ProxyConnectionError as e:
+        raise HTTPException(status_code=400, detail=f"Không thể kết nối qua Proxy: {e}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi kiểm tra Proxy: {e}")
+
+
 @router.post("/accounts/single")
 async def add_or_update_single_account(item: SingleAccountItem, request: Request = None, db: Session = Depends(get_db)):
     """Thêm mới hoặc cập nhật 1 tài khoản thủ công với đầy đủ 10 trường theo owner."""

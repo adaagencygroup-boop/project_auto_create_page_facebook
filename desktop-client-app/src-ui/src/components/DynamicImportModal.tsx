@@ -63,31 +63,124 @@ function detectColumnMapping(lines: string[], delimiter: string, columnCount: nu
       .filter(Boolean),
   );
   const allMatch = (samples: string[], pattern: RegExp) => samples.length > 0 && samples.every((value) => pattern.test(value));
+  const someMatch = (samples: string[], pattern: RegExp) => samples.length > 0 && samples.some((value) => pattern.test(value));
 
+  const assignedFields = new Set<AccountField>();
+
+  // 1. Nhận diện Proxy trước (tránh nhầm với token hoặc UUID)
   samplesByColumn.forEach((samples, index) => {
-    if (!samples.length) return;
-    if (allMatch(samples, /^\d{5,20}$/)) mapping[index] = "uid";
-    else if (allMatch(samples, /^EAAA/i)) mapping[index] = "token";
-    else if (samples.every((value) => /(?:^|;)\s*c_user=\d+/i.test(value) && /(?:^|;)\s*xs=/i.test(value))) mapping[index] = "cookie";
-    else if (allMatch(samples, /^[^\s@]+@[^\s@]+\.[^\s@]+$/i)) mapping[index] = "email";
-    else if (allMatch(samples, /^[A-Z2-7]{16,64}$/)) mapping[index] = "two_fa";
-    else if (samples.every((value) => /^(?:[\w.-]+):\d{2,5}(?::[^:|]+){0,2}$/.test(value))) mapping[index] = "proxy";
-  });
-
-  const uidIndex = mapping.indexOf("uid");
-  if (uidIndex >= 0 && mapping[uidIndex + 1] === "ignore") mapping[uidIndex + 1] = "password";
-  const emailIndex = mapping.indexOf("email");
-  if (emailIndex >= 0 && mapping[emailIndex + 1] === "ignore") mapping[emailIndex + 1] = "pass_mail";
-
-  const usedFields = new Set<AccountField>(mapping.filter((field) => field !== "ignore"));
-  mapping.forEach((field, index) => {
-    const fallback = DEFAULT_MAPPING[index];
-    if (field === "ignore" && fallback && !usedFields.has(fallback)) {
-      mapping[index] = fallback;
-      usedFields.add(fallback);
+    if (!samples.length || assignedFields.has("proxy")) return;
+    if (samples.every((value) => /^(?:(?:https?:\/\/)?(?:[^\s:@]+:[^\s:@]+@)?(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|[\w.-]+):\d{2,5}(?::[^:|]+){0,2})$/.test(value))) {
+      mapping[index] = "proxy";
+      assignedFields.add("proxy");
     }
   });
-  return mapping;
+
+  // 2. Nhận diện Cookie chuỗi (chứa c_user và xs)
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore" || assignedFields.has("cookie")) return;
+    if (samples.every((value) => /(?:^|;)\s*c_user=\d+/i.test(value) && /(?:^|;)\s*xs=/i.test(value))) {
+      mapping[index] = "cookie";
+      assignedFields.add("cookie");
+    }
+  });
+
+  // 3. Nhận diện Access Token Facebook (bắt đầu bằng EAAA)
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore" || assignedFields.has("token")) return;
+    if (allMatch(samples, /^EAAA/i)) {
+      mapping[index] = "token";
+      assignedFields.add("token");
+    }
+  });
+
+  // 4. Nhận diện UID (chuỗi 5-20 số)
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore" || assignedFields.has("uid")) return;
+    if (allMatch(samples, /^\d{5,20}$/)) {
+      mapping[index] = "uid";
+      assignedFields.add("uid");
+    }
+  });
+
+  // 5. Nhận diện 2FA Secret Key (base32 16-64 ký tự)
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore" || assignedFields.has("two_fa")) return;
+    if (allMatch(samples, /^[A-Z2-7]{16,64}$/)) {
+      mapping[index] = "two_fa";
+      assignedFields.add("two_fa");
+    }
+  });
+
+  // 6. Nhận diện Email (Cột email đầu tiên gán 'email', cột email thứ hai gán 'mail_recovery')
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore") return;
+    if (allMatch(samples, /^[^\s@]+@[^\s@]+\.[^\s@]+$/i)) {
+      if (!assignedFields.has("email")) {
+        mapping[index] = "email";
+        assignedFields.add("email");
+      } else if (!assignedFields.has("mail_recovery")) {
+        mapping[index] = "mail_recovery";
+        assignedFields.add("mail_recovery");
+      }
+    }
+  });
+
+  // 7. Nhận diện Hotmail Token (chuỗi token MSA/Hotmail dài đặc trưng)
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore" || assignedFields.has("token_hotmail")) return;
+    if (someMatch(samples, /^(?:M\.C\d+_|MsaArtifacts|EwB)/i) || (samples.every((v) => v.length > 120 && !v.startsWith("EAAA")))) {
+      mapping[index] = "token_hotmail";
+      assignedFields.add("token_hotmail");
+    }
+  });
+
+  // 8. Nhận diện Client ID (UUID)
+  samplesByColumn.forEach((samples, index) => {
+    if (!samples.length || mapping[index] !== "ignore") return;
+    if (allMatch(samples, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)) {
+      if (!assignedFields.has("client_id")) {
+        mapping[index] = "client_id";
+        assignedFields.add("client_id");
+      } else {
+        // Cột UUID thứ hai trở đi (Tenant ID hoặc ID phụ) -> Bỏ qua, KHÔNG gán nhầm vào proxy
+        mapping[index] = "ignore";
+      }
+    }
+  });
+
+  // 9. Heuristic theo vị trí cho Password và Pass Mail
+  const uidIndex = mapping.indexOf("uid");
+  if (uidIndex >= 0 && uidIndex + 1 < columnCount && mapping[uidIndex + 1] === "ignore" && !assignedFields.has("password")) {
+    mapping[uidIndex + 1] = "password";
+    assignedFields.add("password");
+  }
+
+  const emailIndex = mapping.indexOf("email");
+  if (emailIndex >= 0 && emailIndex + 1 < columnCount && mapping[emailIndex + 1] === "ignore" && !assignedFields.has("pass_mail")) {
+    mapping[emailIndex + 1] = "pass_mail";
+    assignedFields.add("pass_mail");
+  }
+
+  // 10. Điền các trường còn lại theo thứ tự DEFAULT_MAPPING (nếu chưa gán)
+  mapping.forEach((field, index) => {
+    if (field === "ignore" && index < DEFAULT_MAPPING.length) {
+      const fallback = DEFAULT_MAPPING[index];
+      if (fallback && !assignedFields.has(fallback)) {
+        mapping[index] = fallback;
+        assignedFields.add(fallback);
+      }
+    }
+  });
+
+  // 11. Đảm bảo tính toàn vẹn: Mỗi trường chỉ xuất hiện duy nhất 1 lần
+  const finalUsed = new Set<AccountField>();
+  return mapping.map((field) => {
+    if (field === "ignore") return "ignore";
+    if (finalUsed.has(field)) return "ignore";
+    finalUsed.add(field);
+    return field;
+  });
 }
 
 function truncateValue(value: unknown, visible = 16) {
