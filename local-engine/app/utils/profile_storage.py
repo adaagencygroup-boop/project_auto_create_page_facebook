@@ -7,14 +7,10 @@ from typing import Iterable, List, Union
 
 logger = logging.getLogger(__name__)
 
-# profile do phần import tạo ở thư mục gốc dự án
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-# profile thực tế được browser_manager sử dụng
-LOCAL_ENGINE_ROOT = Path(__file__).resolve().parents[2]
+from app.utils.paths import PROFILES_DIR
 
 PROFILE_ROOTS = (
-    PROJECT_ROOT / "browser_profiles",
-    LOCAL_ENGINE_ROOT / "browser_profiles",
+    Path(PROFILES_DIR),
 )
 
 

@@ -42,9 +42,22 @@ def _check_logged_in(driver: webdriver.Chrome) -> bool:
             return False
         if is_checkpoint_url(current_url) or parsed.path.lower().startswith(("/login", "/recover", "/two_step", "/approvals", "/two_factor")):
             return False
-        has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in driver.get_cookies())
-        has_login_form = bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
-        return bool(has_user_cookie and not has_login_form)
+
+        cookies = driver.get_cookies()
+        has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in cookies)
+        if not has_user_cookie:
+            return False
+
+        # Nếu đã có c_user và không ở URL login/checkpoint, chỉ coi là chưa login nếu có ô mật khẩu hiển thị rõ ràng trên màn hình
+        try:
+            pass_inputs = driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]')
+            has_visible_pass = any(el.is_displayed() for el in pass_inputs if el)
+            if has_visible_pass and parsed.path.lower() in ("/", "", "/login.php"):
+                return False
+        except Exception:
+            pass
+
+        return True
     except Exception as cookie_error:
         logger.debug(f"Could not inspect Facebook cookies: {cookie_error}")
         return False
@@ -566,15 +579,44 @@ def ensure_logged_in(
         if "facebook.com" in current_url and not any(k in current_url for k in ["/login", "checkpoint", "two_step"]):
             if _check_logged_in(driver):
                 ensure_personal_profile(driver, uid)
+                # Tự động đồng bộ cookie còn sống vào database
+                try:
+                    from app.automation.browser_manager import extract_cookies_as_string
+                    fresh_c = extract_cookies_as_string(driver)
+                    if fresh_c and "c_user" in fresh_c:
+                        from app.database.local_db import SessionLocal, AccountRepo
+                        _db = SessionLocal()
+                        try:
+                            AccountRepo.update_cookies(_db, uid, fresh_c)
+                            AccountRepo.update_login_status(_db, uid, "logged_in")
+                        finally:
+                            _db.close()
+                except Exception:
+                    pass
                 result["success"] = True
                 return result
         else:
             driver.get(FB_HOME)
-            human_sleep(1.5, 2.5)
-            if _check_logged_in(driver):
-                ensure_personal_profile(driver, uid)
-                result["success"] = True
-                return result
+            # Chờ tối đa 6-8 giây cho phiên Facebook load xong cookie qua proxy
+            for _ in range(5):
+                human_sleep(1.0, 1.5)
+                if _check_logged_in(driver):
+                    ensure_personal_profile(driver, uid)
+                    try:
+                        from app.automation.browser_manager import extract_cookies_as_string
+                        fresh_c = extract_cookies_as_string(driver)
+                        if fresh_c and "c_user" in fresh_c:
+                            from app.database.local_db import SessionLocal, AccountRepo
+                            _db = SessionLocal()
+                            try:
+                                AccountRepo.update_cookies(_db, uid, fresh_c)
+                                AccountRepo.update_login_status(_db, uid, "logged_in")
+                            finally:
+                                _db.close()
+                    except Exception:
+                        pass
+                    result["success"] = True
+                    return result
     except Exception as e:
         logger.debug(f"[{uid}] Quick session check exception: {e}")
 

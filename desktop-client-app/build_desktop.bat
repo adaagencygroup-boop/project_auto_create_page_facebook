@@ -3,6 +3,9 @@ chcp 65001 >nul
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 set "CARGO_BUILD_JOBS=4"
 cd /d "%~dp0"
+taskkill /F /IM "FB Page Automator.exe" /T >nul 2>&1
+taskkill /F /IM "fb-page-automator.exe" /T >nul 2>&1
+taskkill /F /IM "local_engine.exe" /T >nul 2>&1
 
 echo ========================================================
 echo   FB PAGE AUTOMATOR - BUILD TOAN BO DESKTOP APP (.EXE)

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.database.local_db import get_db, AccountRepo, PageRepo, SettingRepo, init_db
 from app.database.encryption import encrypt, decrypt
 from app.utils.hwid_collector import get_hwid
+from app.utils.paths import get_profile_path, PROFILES_DIR
 from app.utils.profile_storage import delete_profiles_by_uid
 from app.utils.facebook_profile_status import check_profile_status
 from app.local_api.sse_broadcaster import broadcast, event_stream
@@ -287,12 +288,7 @@ async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks,
     for item in req.accounts:
         try:
             item_owner = item.owner_username or owner
-            profile_path = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
-                "browser_profiles",
-                item.uid
-            )
-            os.makedirs(profile_path, exist_ok=True)
+            profile_path = get_profile_path(item.uid)
 
             two_fa_val = item.two_fa or item.twofa_secret
             pass_mail_val = item.pass_mail or item.passmail
@@ -324,6 +320,10 @@ async def import_accounts(req: ImportRequest, background_tasks: BackgroundTasks,
             imported_uids.append(item.uid)
 
         except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
             logger.error(f"Import failed for UID {item.uid}: {e}")
             errors.append({"uid": item.uid, "error": str(e)})
 
@@ -471,12 +471,7 @@ async def test_proxy_endpoint(req: TestProxyRequest):
 async def add_or_update_single_account(item: SingleAccountItem, request: Request = None, db: Session = Depends(get_db)):
     """Thêm mới hoặc cập nhật 1 tài khoản thủ công với đầy đủ 10 trường theo owner."""
     owner = get_owner_username(request, item.owner_username)
-    profile_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
-        "browser_profiles",
-        item.uid
-    )
-    os.makedirs(profile_path, exist_ok=True)
+    profile_path = get_profile_path(item.uid)
 
     data = {
         "owner_username": owner,
@@ -608,29 +603,110 @@ async def delete_account(uid: str, request: Request = None, owner_username: Opti
     return {"deleted": deleted, "profiles_deleted": deleted_profiles}
 
 
+@router.post("/accounts/{uid}/sync-cookies")
+async def sync_account_cookies(uid: str, db: Session = Depends(get_db)):
+    """Trích xuất cookies từ Chrome đang mở hoặc từ profile SQLite để lưu vào DB."""
+    from app.automation.browser_manager import _active_drivers, _active_drivers_lock, extract_cookies_as_string
+    extracted = None
+    with _active_drivers_lock:
+        for d, info in _active_drivers.items():
+            if (isinstance(info, dict) and info.get("uid") == str(uid)) or info == str(uid):
+                try:
+                    c = extract_cookies_as_string(d)
+                    if c and "c_user=" in c:
+                        extracted = c
+                        break
+                except Exception:
+                    pass
+
+    if extracted:
+        AccountRepo.update_cookies(db, uid, extracted)
+        AccountRepo.update_login_status(db, uid, "logged_in")
+        broadcast("success", f"✅ Đăng nhập thành công: Đã đồng bộ cookie từ trình duyệt cho UID {uid}!", uid=uid)
+        return {"success": True, "uid": uid, "source": "active_driver"}
+
+    # Thử kiểm tra profile Chrome trên đĩa
+    from app.utils.paths import get_profile_path
+    import sqlite3
+    profile_dir = get_profile_path(uid)
+    cookie_db_path = os.path.join(profile_dir, "Default", "Network", "Cookies")
+    if not os.path.exists(cookie_db_path):
+        cookie_db_path = os.path.join(profile_dir, "Default", "Cookies")
+
+    if os.path.exists(cookie_db_path):
+        try:
+            conn = sqlite3.connect(f"file:{cookie_db_path}?mode=ro", uri=True)
+            cur = conn.cursor()
+            cur.execute("SELECT name, value, host_key FROM cookies WHERE host_key LIKE '%facebook.com%'")
+            rows = cur.fetchall()
+            conn.close()
+            found_names = [r[0] for r in rows]
+            if "c_user" in found_names:
+                AccountRepo.update_login_status(db, uid, "logged_in")
+                broadcast("info", f"ℹ️ Profile Chrome có chứa session c_user cho UID {uid}.", uid=uid)
+                return {"success": True, "uid": uid, "source": "profile_disk"}
+        except Exception as e:
+            logger.debug(f"Read profile cookies db error: {e}")
+
+    return {"success": False, "uid": uid, "message": "Không tìm thấy session đang hoạt động."}
+
+
 # ── Nút Auto-Login (Mở Live Chrome Browser) ──
 
-def _watch_open_browser_login(driver, db: Session, uid: str, checks: int = 45, interval: float = 2.0):
-    """Update the saved status if the user signs in manually in the opened browser."""
+def _watch_open_browser_login(driver, uid: str, checks: int = 150, interval: float = 2.0):
+    """
+    Theo dõi trong nền khi người dùng tự đăng nhập thủ công trên Chrome live.
+    checks=150 * 2.0s = 300 giây (5 phút). Tự động lưu cookies và cập nhật login_status.
+    """
     from app.automation.login_flow import _check_logged_in, _get_profile_name, is_checkpoint_url
+    from app.automation.browser_manager import extract_cookies_as_string
+    from app.database.local_db import SessionLocal, AccountRepo
 
     for _ in range(checks):
         time.sleep(interval)
         try:
-            if is_checkpoint_url(driver.current_url or ""):
-                AccountRepo.update_login_status(db, uid, "failed")
+            # Kiểm tra xem trình duyệt còn mở không
+            if not getattr(driver, "window_handles", None):
+                logger.info(f"[{uid}] Trình duyệt live đã được đóng.")
+                return
+
+            curr_url = ""
+            try:
+                curr_url = driver.current_url or ""
+            except Exception:
+                return
+
+            if is_checkpoint_url(curr_url):
+                db = SessionLocal()
+                try:
+                    AccountRepo.update_login_status(db, uid, "failed")
+                finally:
+                    db.close()
                 broadcast("error", f"❌ Đăng nhập lỗi (checkpoint): {uid}", uid=uid)
                 return
+
             if not _check_logged_in(driver):
                 continue
+
+            # Đã phát hiện c_user đăng nhập thành công
             profile_name = _get_profile_name(driver)
-            if _check_logged_in(driver):
+            c_str = extract_cookies_as_string(driver)
+
+            db = SessionLocal()
+            try:
                 AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
-                display_name = f" — {profile_name}" if profile_name else ""
-                broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
-                return
+                if c_str and "c_user" in c_str:
+                    AccountRepo.update_cookies(db, uid, c_str)
+                    logger.info(f"[{uid}] Live watcher: Đã đồng bộ cookie vào DB ({len(c_str)} ký tự)")
+            finally:
+                db.close()
+
+            display_name = f" — {profile_name}" if profile_name else ""
+            broadcast("success", f"✅ Đăng nhập thành công: Nick {uid}{display_name} đã sẵn sàng và lưu cookie!", uid=uid)
+            return
+
         except Exception as exc:
-            logger.info(f"[{uid}] Stopped watching browser login: {exc}")
+            logger.debug(f"[{uid}] Live watcher dừng: {exc}")
             return
 
 
@@ -656,12 +732,12 @@ def _open_live_browser_worker(uid: str):
 
         broadcast("info", f"🌐 Đang mở trình duyệt Chrome cho nick: {uid}...")
 
-        # Gọi run_login hoặc tạo driver và đăng nhập với detach=True để giữ trình duyệt mở trên màn hình
+        # Gọi create_driver với detach=True để giữ trình duyệt mở trên màn hình
         driver = create_driver(uid, detach=True, proxy=account.proxy if account else None, scope="live")
         driver.get("https://www.facebook.com")
         human_sleep(2.0, 3.0)
 
-        # Nếu chưa login, thực hiện login
+        # Nếu chưa login, thực hiện auto-login nếu có mật khẩu/cookie
         from app.automation.login_flow import _check_logged_in, _try_cookie_login, _is_2fa_required, _handle_2fa, _handle_post_login_popups, is_checkpoint_url, _get_profile_name
         from app.automation.locators import LOGIN
         from app.automation.browser_manager import wait_and_find, human_type
@@ -714,14 +790,20 @@ def _open_live_browser_worker(uid: str):
         if _check_logged_in(driver):
             profile_name = _get_profile_name(driver)
             AccountRepo.update_login_status(db, uid, "logged_in", profile_name)
+            from app.automation.browser_manager import extract_cookies_as_string
+            c_str = extract_cookies_as_string(driver)
+            if c_str and "c_user" in c_str:
+                AccountRepo.update_cookies(db, uid, c_str)
+                logger.info(f"[{uid}] Đã đồng bộ cookie phiên đăng nhập vào database")
             display_name = f" — {profile_name}" if profile_name else ""
-            broadcast("success", f"✅ Trình duyệt nick {uid} đã sẵn sàng{display_name}!")
+            broadcast("success", f"✅ Đăng nhập thành công: Nick {uid}{display_name} đã sẵn sàng!", uid=uid)
         else:
             login_status = "failed" if attempted_login or is_checkpoint_url(driver.current_url or "") else "not_logged_in"
             AccountRepo.update_login_status(db, uid, login_status)
-            broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở nhưng chưa đăng nhập thành công.")
+            broadcast("warning", f"⚠️ Trình duyệt nick {uid} đã mở. Bạn có thể tự đăng nhập trực tiếp trên Chrome, hệ thống sẽ tự động bắt cookie.")
             if not is_checkpoint_url(driver.current_url or ""):
-                _watch_open_browser_login(driver, db, uid)
+                # Chạy watcher trong daemon thread nền để không giữ profile_lock và kết nối DB
+                threading.Thread(target=_watch_open_browser_login, args=(driver, uid), daemon=True).start()
 
     except Exception as e:
         logger.exception(f"Lỗi mở trình duyệt cho {uid}: {e}")
@@ -906,7 +988,11 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
             broadcast("error", f"❌ [{uid}] Không tìm thấy tài khoản", uid=uid, extra={"action": "failed", "page_name": page_name, "percent": 100})
             return {"success": False, "reason": "not_found"}
 
-        password = decrypt(account.password, HWID)
+        try:
+            password = decrypt(account.password, HWID) if account.password else ""
+        except Exception as dec_err:
+            password = account.password or ""
+            logger.warning(f"[{uid}] Decrypt password fallback note: {dec_err}")
 
         # Log thông tin đầu vào bóc tách được
         input_phone = item.get("phone", "")
@@ -993,7 +1079,10 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
 
         # ── ĐẢM BẢO ĐÃ ĐĂNG NHẬP (Tự động đăng nhập lại nếu phiên bị hết hạn) ──
         from app.automation.login_flow import ensure_logged_in
-        two_fa_plain = decrypt(account.two_fa, HWID) if account.two_fa else None
+        try:
+            two_fa_plain = decrypt(account.two_fa, HWID) if account.two_fa else None
+        except Exception:
+            two_fa_plain = account.two_fa or None
         login_check = ensure_logged_in(
             driver=driver,
             uid=uid,
@@ -1018,6 +1107,15 @@ def _create_page_worker(item: dict, target_admin_uid: str, country_code: str = "
         if login_check.get("reloaded"):
             AccountRepo.update_login_status(db, uid, "logged_in")
             broadcast("success", f"✅ [{uid}] Đã tự động phục hồi phiên đăng nhập thành công!", uid=uid)
+
+        # Lưu lại cookies mới nhất vào database
+        try:
+            from app.automation.browser_manager import extract_cookies_as_string
+            fresh_cookie = extract_cookies_as_string(driver)
+            if fresh_cookie and "c_user" in fresh_cookie:
+                AccountRepo.update_cookies(db, uid, fresh_cookie)
+        except Exception:
+            pass
 
         # ── Đảm bảo trình duyệt luôn ở tài khoản cá nhân gốc trước khi tạo Page (tránh kẹt profile Fanpage vòng trước) ──
         try:

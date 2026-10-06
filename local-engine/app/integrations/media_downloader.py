@@ -19,10 +19,7 @@ AVATAR_SIZE = (800, 800)
 COVER_SIZE = (1640, 624)
 POST_SIZE = (1080, 1080)
 
-# Thư mục lưu ảnh tạm
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ASSETS_DIR = os.path.join(BASE_DIR, "generated_assets")
-os.makedirs(ASSETS_DIR, exist_ok=True)
+from app.utils.paths import ASSETS_DIR
 
 
 def _resize_cover(img: Image.Image, target: tuple) -> Image.Image:

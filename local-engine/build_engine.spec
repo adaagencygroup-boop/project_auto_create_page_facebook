@@ -43,6 +43,7 @@ a = Analysis(
         'webdriver_manager.chrome',
         'aiofiles',
         'httpx',
+        'app.utils.paths',
     ],
     hookspath=[],
     hooksconfig={},
