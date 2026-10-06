@@ -104,7 +104,7 @@ def check_user_license_valid(owner: Optional[str]) -> bool:
     try:
         import urllib.request, urllib.parse
         from datetime import datetime
-        vps_url = os.getenv("VPS_LICENSE_URL", "http://localhost:8000")
+        vps_url = os.getenv("VPS_LICENSE_URL", "https://vps-license-server.onrender.com")
         url = f"{vps_url}/api/v1/auth/me?username={urllib.parse.quote(owner_str)}"
         req = urllib.request.Request(url)
         with urllib.request.urlopen(req, timeout=3) as resp:

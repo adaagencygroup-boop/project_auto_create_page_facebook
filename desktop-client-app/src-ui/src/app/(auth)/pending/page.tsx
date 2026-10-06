@@ -30,7 +30,7 @@ export default function PendingPage() {
     if (!savedUser) return;
 
     const VPS_BASE =
-      process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
+      process.env.NEXT_PUBLIC_VPS_API_URL || "https://vps-license-server.onrender.com";
     const es = new EventSource(
       `${VPS_BASE}/api/v1/auth/events?username=${encodeURIComponent(savedUser)}`
     );
@@ -100,7 +100,7 @@ export default function PendingPage() {
     }
 
     try {
-      const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
+      const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "https://vps-license-server.onrender.com";
       const res = await fetch(`${VPS_BASE}/api/v1/auth/me?username=${encodeURIComponent(targetUser)}`);
       if (res.ok) {
         const profile = await res.json();

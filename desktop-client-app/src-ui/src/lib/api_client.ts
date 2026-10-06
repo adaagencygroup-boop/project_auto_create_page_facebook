@@ -12,10 +12,11 @@ export type {
 };
 
 
-function getVpsBase(): string {
-  if (process.env.NEXT_PUBLIC_VPS_API_URL) return process.env.NEXT_PUBLIC_VPS_API_URL;
+export function getVpsBase(): string {
+  const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
+  if (fromEnv) return fromEnv;
   if (typeof window !== "undefined") return "";
-  return "http://127.0.0.1:8000";
+  return "https://vps-license-server.onrender.com";
 }
 
 function getLocalEngineBase(): string {

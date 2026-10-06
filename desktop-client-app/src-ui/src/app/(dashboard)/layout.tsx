@@ -84,8 +84,9 @@ export default function DesktopDashboardLayout({
           localStorage.setItem("locked_username", user);
           clearAuthSession(false);
           window.location.replace("/lock-account");
-        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized")) {
+        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized") || errMsg.includes("Không tìm thấy người dùng") || errMsg.includes("404")) {
           clearAuthSession(true);
+          window.location.replace("/login");
         } else {
           // If offline/network issue, still permit based on valid local token
           setIsAuthenticated(true);
@@ -114,7 +115,7 @@ export default function DesktopDashboardLayout({
     window.addEventListener("auth_session_revoked", handleRevokedSession);
 
     // 4. Realtime SSE Event Connection with VPS Server
-    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
+    const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "https://vps-license-server.onrender.com";
     const es = new EventSource(`${VPS_BASE}/api/v1/auth/events?username=${encodeURIComponent(user)}`);
 
     es.onmessage = (event) => {
