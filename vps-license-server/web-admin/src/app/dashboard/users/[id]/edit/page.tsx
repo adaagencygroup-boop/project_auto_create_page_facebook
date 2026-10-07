@@ -782,7 +782,7 @@ export default function UserEditPage() {
                       passwordError || (password.trim() !== "" && !isValidPassword(password))
                         ? "border-red-500 focus:border-red-500 focus:ring-red-100"
                         : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
-                    } rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all`}
+                    } rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all [&::-ms-reveal]:hidden [&::-ms-clear]:hidden`}
                   />
                   <button
                     type="button"
