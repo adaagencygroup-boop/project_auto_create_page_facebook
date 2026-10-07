@@ -390,17 +390,17 @@ export default function HistoryTable({
                         {isSuccess ? (
                           <span className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#4EDEA3]/15 text-[#4EDEA3] font-semibold text-[12px] tracking-[0.3px]">
                             <span className="w-[6px] h-[6px] rounded-full bg-[#4EDEA3] shadow-[0px_0px_8px_rgba(78,222,163,0.9)]" />
-                            SUCCESS
+                            Thành công
                           </span>
                         ) : isPartial ? (
                           <span className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#F59E0B]/15 text-[#F59E0B] font-semibold text-[12px] tracking-[0.3px]">
                             <span className="w-[6px] h-[6px] rounded-full bg-[#F59E0B] shadow-[0px_0px_8px_rgba(245,158,11,0.9)]" />
-                            PARTIAL
+                            Bán phần
                           </span>
                         ) : (
                           <span className="inline-flex flex-row items-center gap-[6px] px-[10px] py-[4px] rounded-full bg-[#FFB4AB]/15 text-[#FFB4AB] font-semibold text-[12px] tracking-[0.3px]">
                             <span className="w-[6px] h-[6px] rounded-full bg-[#FFB4AB] shadow-[0px_0px_8px_rgba(255,180,171,0.9)]" />
-                            FAILED
+                            Thất bại
                           </span>
                         )}
                       </td>
@@ -460,7 +460,7 @@ export default function HistoryTable({
                                     type="button"
                                     onClick={() => setSelectedErrorItem(item)}
                                     className="flex flex-row items-center px-[8px] py-[4px] gap-[3px] rounded-[8px] bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 text-[#F59E0B] transition-colors text-[11px] font-semibold cursor-pointer active:scale-95"
-                                    title="Xem chi tiết cảnh báo bán phần (PARTIAL)"
+                                    title="Xem chi tiết cảnh báo bán phần"
                                   >
                                     <AlertTriangle className="w-[12px] h-[12px]" />
                                     <span>Chi tiết</span>

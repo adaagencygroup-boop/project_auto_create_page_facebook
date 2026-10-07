@@ -526,7 +526,30 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
     driver = None
 
     try:
-        driver = create_driver(uid, proxy=proxy, scope="login")
+        driver = create_driver(uid, detach=True, proxy=proxy, scope="login")
+        driver.get(FB_HOME)
+        human_sleep(2.0, 3.0)
+
+        # ── Bước 0: Kiểm tra nếu Profile Chrome đã lưu sẵn phiên đăng nhập hợp lệ ──
+        if _check_logged_in(driver):
+            _handle_post_login_popups(driver)
+            result["profile_name"] = _get_profile_name(driver)
+            # Đồng bộ cookie mới nhất vào database
+            try:
+                from app.automation.browser_manager import extract_cookies_as_string
+                fresh_c = extract_cookies_as_string(driver)
+                if fresh_c and "c_user" in fresh_c:
+                    from app.database.local_db import SessionLocal, AccountRepo
+                    _db = SessionLocal()
+                    try:
+                        AccountRepo.update_cookies(_db, uid, fresh_c)
+                    finally:
+                        _db.close()
+            except Exception:
+                pass
+            result["success"] = True
+            logger.info(f"[{uid}] Profile đã có sẵn phiên đăng nhập SUCCESS, name='{result['profile_name']}'")
+            return result
 
         # ── Bước 1: Thử cookie login ──
         if cookie and cookie.strip():
@@ -536,6 +559,18 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
                 if not _check_logged_in(driver):
                     result["error"] = f"Checkpoint or profile unavailable, URL: {driver.current_url}"
                     return result
+                try:
+                    from app.automation.browser_manager import extract_cookies_as_string
+                    fresh_c = extract_cookies_as_string(driver)
+                    if fresh_c and "c_user" in fresh_c:
+                        from app.database.local_db import SessionLocal, AccountRepo
+                        _db = SessionLocal()
+                        try:
+                            AccountRepo.update_cookies(_db, uid, fresh_c)
+                        finally:
+                            _db.close()
+                except Exception:
+                    pass
                 logger.info(f"[{uid}] Cookie login SUCCESS")
                 result["success"] = True
                 return result
@@ -608,6 +643,18 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
         if not _check_logged_in(driver):
             result["error"] = f"Checkpoint or profile unavailable, URL: {driver.current_url}"
             return result
+        try:
+            from app.automation.browser_manager import extract_cookies_as_string
+            fresh_c = extract_cookies_as_string(driver)
+            if fresh_c and "c_user" in fresh_c:
+                from app.database.local_db import SessionLocal, AccountRepo
+                _db = SessionLocal()
+                try:
+                    AccountRepo.update_cookies(_db, uid, fresh_c)
+                finally:
+                    _db.close()
+        except Exception:
+            pass
         result["success"] = True
         logger.info(f"[{uid}] Login SUCCESS, name='{result['profile_name']}'")
 
@@ -618,13 +665,6 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
         if driver:
             from app.automation.browser_manager import unregister_active_driver
             unregister_active_driver(driver)
-            try:
-                # Về trang chủ để sync session trước khi đóng
-                driver.get(FB_HOME)
-                time.sleep(2)
-                driver.quit()
-            except Exception:
-                pass
 
     return result
 

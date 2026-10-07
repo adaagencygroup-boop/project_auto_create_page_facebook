@@ -217,7 +217,7 @@ export function RegisterForm({
           {/* Field: Contact Info */}
           <div className="flex flex-col gap-1.5">
             <label className="text-[#CBD5E1] text-xs font-medium px-1">
-              Thông tin liên hệ (Zalo/Telegram) <span className="text-[#1B8DFD]">*</span>
+              Thông tin liên hệ (Số điện thoại) <span className="text-[#1B8DFD]">*</span>
             </label>
             <div
               className={`h-[50px] px-5 rounded-2xl bg-[#14233E] border flex items-center justify-between transition-all ${

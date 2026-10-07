@@ -110,7 +110,7 @@ export default function HistoryPage() {
     });
   }, [history, searchTerm, statusFilter, dateFilter, categoryFilter]);
 
-  // Compute real statistics directly from fetched backend data (đếm cả FAILED và PARTIAL vào mục Thất bại / Lỗi)
+  // Compute real statistics directly from fetched backend data (đếm cả FAILED và PARTIAL vào mục Thất bại)
   const stats: HistoryStats = useMemo(() => {
     const total = history.length;
     const success = history.filter((h) => h.status === "SUCCESS").length;
@@ -206,7 +206,7 @@ export default function HistoryPage() {
         `"${(h.page_category || "").replace(/"/g, '""')}"`,
         `"\t${formatStandardFbUid(h.creator_fb_uid)}"`,
         `"\t${formatStandardFbUid(h.shared_admin_uid)}"`,
-        `"${h.status === "SUCCESS" ? "Thành công (SUCCESS)" : h.status === "PARTIAL" ? "Bán phần (PARTIAL)" : "Thất bại (FAILED)"}"`,
+        `"${h.status === "SUCCESS" ? "Thành công" : h.status === "PARTIAL" ? "Bán phần" : "Thất bại"}"`,
         `"${(h.page_url || "").replace(/"/g, '""')}"`,
         `"${(h.status === "FAILED" || h.status === "PARTIAL" ? getVietnameseErrorMessage(h.log_detail) : (h.log_detail || "Hoàn tất tạo trang")).replace(/"/g, '""')}"`,
         `"${h.created_at ? formatVietnamDateTime(h.created_at).full : ""}"`,

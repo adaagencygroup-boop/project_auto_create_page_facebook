@@ -58,9 +58,9 @@ export default function HistoryFilterBar({
             onChange={onStatusChange}
             options={[
               { value: "ALL", label: "Tất cả trạng thái" },
-              { value: "SUCCESS", label: "Thành công (SUCCESS)" },
-              { value: "PARTIAL", label: "Bán phần (PARTIAL)" },
-              { value: "FAILED", label: "Thất bại / Lỗi (FAILED)" },
+              { value: "SUCCESS", label: "Thành công" },
+              { value: "PARTIAL", label: "Bán phần" },
+              { value: "FAILED", label: "Thất bại" },
             ]}
             className="w-full"
           />
@@ -129,10 +129,10 @@ export default function HistoryFilterBar({
             className="flex items-center gap-1 px-[8px] py-[2px] rounded-full bg-[#242A36] text-[#DDE2F3] font-semibold cursor-pointer hover:bg-[#2E3646]"
           >
             {statusFilter === "SUCCESS"
-              ? "Thành công (SUCCESS)"
+              ? "Thành công"
               : statusFilter === "PARTIAL"
-              ? "Bán phần (PARTIAL)"
-              : "Thất bại (FAILED)"}
+              ? "Bán phần"
+              : "Thất bại"}
             <X className="w-3 h-3 text-[#8B90A0]" />
           </span>
         )}

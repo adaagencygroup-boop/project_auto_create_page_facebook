@@ -79,8 +79,8 @@ export default function HistoryErrorModal({
             <div>
               <h3 className="font-vietnam font-bold text-[15px] text-[#DDE2F3]">
                 {isPartial
-                  ? "Chi tiết cảnh báo bán phần (PARTIAL)"
-                  : "Chi tiết lỗi tạo trang (FAILED)"}
+                  ? "Chi tiết cảnh báo bán phần"
+                  : "Chi tiết lỗi tạo trang"}
               </h3>
               <p className="font-inter text-[12px] text-[#8B90A0] truncate max-w-[320px]">
                 {item.page_name}
@@ -143,7 +143,11 @@ export default function HistoryErrorModal({
                   isPartial ? "text-[#F59E0B]" : "text-[#FFB4AB]"
                 }`}
               >
-                {item.status}
+                {item.status === "SUCCESS"
+                  ? "Thành công"
+                  : item.status === "PARTIAL"
+                  ? "Bán phần"
+                  : "Thất bại"}
               </span>
             </div>
           </div>
