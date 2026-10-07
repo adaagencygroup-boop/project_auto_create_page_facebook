@@ -1,4 +1,4 @@
-function getVpsBase(): string {
+export function getVpsBase(): string {
   const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
   if (typeof window !== "undefined") return "";
