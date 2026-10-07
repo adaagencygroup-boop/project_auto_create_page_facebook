@@ -1,23 +1,31 @@
 """
-database.py — Kết nối SQLite trên VPS.
+database.py — Kết nối cơ sở dữ liệu PostgreSQL (Supabase / Production).
 """
-from sqlalchemy import create_engine, event
+import logging
+from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
+
+# Chuẩn hóa DATABASE_URL cho PostgreSQL
+raw_db_url = (settings.DATABASE_URL or "").strip()
+
+# Render / Supabase đôi khi cấp URL bắt đầu bằng postgres:// thay vì postgresql://
+if raw_db_url.startswith("postgres://"):
+    raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
+
+logger.info("Initializing PostgreSQL database engine (Supabase)...")
+
 engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args={"check_same_thread": False},
+    raw_db_url,
+    pool_size=10,
+    max_overflow=20,
+    pool_pre_ping=True,  # Tự động kiểm tra và kết nối lại khi Supabase ngắt idle connection
+    pool_recycle=300,    # Tái tạo connection sau mỗi 5 phút để tránh bị ngắt mạng
     echo=False,
 )
-
-@event.listens_for(engine, "connect")
-def set_sqlite_pragma(dbapi_connection, connection_record):
-    cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
