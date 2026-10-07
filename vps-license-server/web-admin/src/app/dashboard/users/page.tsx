@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { api, User, Stats, getVpsBase } from "@/lib/api";
+import { api, getVpsBase, User, Stats } from "@/lib/api";
 import UserTable, { VisibleColumns, DEFAULT_VISIBLE_COLUMNS } from "@/components/UserTable";
 import AdminUserModal from "@/components/AdminUserModal";
 import { AlertCircle } from "lucide-react";
@@ -163,7 +163,13 @@ function UsersPageContent() {
     es.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.type === "NEW_REGISTRATION" || data.type === "connected") {
+        if (
+          data.type === "NEW_REGISTRATION" ||
+          data.type === "USER_STATUS_CHANGE" ||
+          data.type === "USER_LOGOUT" ||
+          data.type === "USER_LOGIN" ||
+          data.type === "connected"
+        ) {
           loadUsers(false);
         }
       } catch (e) {
@@ -171,8 +177,14 @@ function UsersPageContent() {
       }
     };
 
+    // Tự động kiểm tra cập nhật ngầm mỗi 10s để đảm bảo dữ liệu luôn mới nhất mà không cần ấn F5
+    const pollInterval = setInterval(() => {
+      loadUsers(false);
+    }, 10000);
+
     return () => {
       es.close();
+      clearInterval(pollInterval);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterStatus]);

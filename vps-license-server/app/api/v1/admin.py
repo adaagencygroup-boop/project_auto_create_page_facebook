@@ -161,6 +161,21 @@ def broadcast_client_event(username: str, action: str, message: str, extra: dict
             pass
 
 
+def broadcast_admin_event(event_type: str, data: dict = None):
+    """Đẩy sự kiện Realtime SSE từ VPS đến Web Admin (ví dụ: USER_STATUS_CHANGE, NEW_REGISTRATION...)."""
+    payload = {
+        "type": event_type,
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        **(data or {})
+    }
+    for q in list(_notification_queues):
+        try:
+            q.put_nowait(payload)
+        except Exception:
+            pass
+
+
+
 def _days_remaining(user: User) -> Optional[int]:
     if not user.expired_at:
         return None
@@ -191,14 +206,12 @@ def _populate_user_activity(db: Session, users: List[User]) -> List[UserResponse
     ).distinct().all()
     active_set = {r[0] for r in active_rows}
 
-    # 2. Tìm mốc thời gian hoạt động / đăng xuất / đăng nhập mới nhất của từng user
+    # 2. Tìm mốc thời gian hoạt động / đăng xuất / đăng nhập mới nhất của từng user (sắp xếp id giảm dần để lấy session mới nhất)
     sessions = db.query(UserSession).filter(
         UserSession.user_id.in_(user_ids)
     ).order_by(
         UserSession.user_id,
-        UserSession.logout_at.desc().nullslast(),
-        UserSession.last_active_at.desc(),
-        UserSession.login_at.desc()
+        UserSession.id.desc()
     ).all()
 
     last_active_map = {}
