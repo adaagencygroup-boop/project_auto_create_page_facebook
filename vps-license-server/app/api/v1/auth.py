@@ -11,7 +11,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import hash_password, verify_password, create_access_token, decode_token
+from app.core.security import hash_password, verify_password, create_access_token, decode_token, token_fingerprint, revoke_active_sessions
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
@@ -92,7 +92,7 @@ def _create_session(db: Session, user: User, request: Request, token: str) -> Us
         login_at=now,
         last_active_at=now,
         is_active=True,
-        token_hash=hash_password(token[:32]) if token else None,  # Lưu hash của token
+        token_hash=token_fingerprint(token) if token else None,
     )
     db.add(session)
     
@@ -487,7 +487,15 @@ async def change_password(
         raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không chính xác")
 
     user.password_hash = hash_password(req.new_password)
+    revoke_active_sessions(db, user.id)
     db.commit()
+
+    from app.api.v1.admin import broadcast_client_event
+    broadcast_client_event(
+        user.username,
+        action="password_reset",
+        message="Mật khẩu tài khoản vừa được cập nhật. Vui lòng đăng nhập lại bằng mật khẩu mới.",
+    )
 
     logger.info(f"Password changed successfully for user: {user.username}")
     return {"success": True, "message": "Đã đổi mật khẩu thành công!"}
@@ -536,10 +544,14 @@ async def get_user_sessions(
     token_str = authorization.split(" ")[1]
     try:
         payload = decode_token(token_str)
-        if payload.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Admin only")
+        role = payload.get("role")
+        sub = payload.get("sub")
+        if sub != settings.ADMIN_USERNAME and role not in ("admin", "superadmin"):
+            raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xem thông tin này")
+    except HTTPException:
+        raise
     except Exception:
-        raise HTTPException(status_code=401, detail="Invalid token")
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ")
     
     # Lấy user
     user = db.query(User).filter(User.id == user_id).first()
@@ -551,14 +563,14 @@ async def get_user_sessions(
         UserSession.user_id == user_id
     ).order_by(UserSession.login_at.desc()).all()
     
-    active_sessions = [s for s in sessions if s.is_active]
+    active_sessions = [s for s in sessions if s.is_active and s.logout_at is None]
     
     # Lấy session gần nhất
     last_session = sessions[0] if sessions else None
     
     return UserSessionSummary(
-        last_login_at=last_session.login_at if last_session else None,
-        last_login_ip=last_session.ip_address if last_session else None,
+        last_login_at=last_session.login_at if last_session else user.last_login_at,
+        last_login_ip=last_session.ip_address if last_session else user.last_login_ip,
         last_device_type=last_session.device_type if last_session else None,
         last_browser=last_session.browser if last_session else None,
         last_os=last_session.os if last_session else None,

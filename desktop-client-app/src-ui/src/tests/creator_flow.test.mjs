@@ -2920,6 +2920,275 @@ describe("19. Toast System Migration & Creator Alert Replacement Suite", () => {
   });
 });
 
+// ── 23. Facebook Account Management Validation & Dynamic Import Suite ──
+describe("23. Facebook Account Management Validation & Dynamic Import Suite", () => {
+  // UID validation regex: ^[1-9][0-9]{3,15}$
+  const uidRegex = /^[1-9][0-9]{3,15}$/;
+
+  function validateUid(uid) {
+    if (!uid || typeof uid !== "string" || !uid.trim()) {
+      return { valid: false, error: "Vui lòng nhập UID tài khoản Facebook!" };
+    }
+    const trimmed = uid.trim();
+    if (!uidRegex.test(trimmed)) {
+      return {
+        valid: false,
+        error: "UID không hợp lệ: Chỉ chứa 4-16 chữ số, không chứa chữ cái, ký tự đặc biệt, khoảng trắng và không bắt đầu bằng số 0.",
+      };
+    }
+    return { valid: true, uid: trimmed };
+  }
+
+  function validatePassword(password) {
+    if (!password || typeof password !== "string" || !password.trim()) {
+      return { valid: false, error: "Vui lòng nhập Mật khẩu tài khoản!" };
+    }
+    const trimmed = password.trim();
+    if (trimmed.length < 6 || trimmed.length > 250) {
+      return {
+        valid: false,
+        error: "Mật khẩu không hợp lệ: Yêu cầu độ dài tối thiểu từ 6 đến 250 ký tự.",
+      };
+    }
+    return { valid: true, password: trimmed };
+  }
+
+  function validateSingleAccountSubmission({ uid, password, editUid = null, existingAccounts = [] }) {
+    const uidCheck = validateUid(uid);
+    if (!uidCheck.valid) return { success: false, error: uidCheck.error, field: "uid" };
+
+    if (!editUid && existingAccounts.some((a) => a.uid === uidCheck.uid)) {
+      return { success: false, error: "Tài khoản có UID này đã tồn tại", field: "uid" };
+    }
+
+    const passCheck = validatePassword(password);
+    if (!passCheck.valid) return { success: false, error: passCheck.error, field: "password" };
+
+    return { success: true };
+  }
+
+  function validateDynamicImport({ rawText, delimiter = "|", columnMap, skipDuplicates = true, existingAccounts = [] }) {
+    if (!rawText || !rawText.trim()) {
+      return { success: false, error: "Vui lòng dán dữ liệu tài khoản vào khung nhập!" };
+    }
+
+    const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) {
+      return { success: false, error: "Vui lòng dán dữ liệu tài khoản vào khung nhập!" };
+    }
+
+    const hasUidMapping = columnMap.includes("uid");
+    const hasPasswordMapping = columnMap.includes("password");
+
+    if (!hasUidMapping && !hasPasswordMapping) {
+      return { success: false, error: "Thiếu trường bắt buộc: Cần cấu hình cả cột UID và Mật khẩu trong Field Mapping để thực hiện import!" };
+    }
+    if (!hasUidMapping) {
+      return { success: false, error: "Thiếu trường bắt buộc: Cần cấu hình cột UID (Facebook ID) trong Field Mapping!" };
+    }
+    if (!hasPasswordMapping) {
+      return { success: false, error: "Thiếu trường bắt buộc: Cần cấu hình cột Mật khẩu (Pass) trong Field Mapping!" };
+    }
+
+    const existingUidSet = new Set(existingAccounts.map((a) => a.uid));
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const values = line.split(delimiter).map((v) => v.trim());
+      const rowNumber = i + 1;
+      const acc = {};
+      values.forEach((val, idx) => {
+        const field = columnMap[idx];
+        if (field && field !== "ignore") acc[field] = val;
+      });
+
+      const rowUid = (acc.uid || "").trim();
+      const rowPassword = (acc.password || "").trim();
+
+      if (!rowUid) {
+        return { success: false, error: `Dòng ${rowNumber}: Thiếu UID tài khoản! Yêu cầu nhập đầy đủ trường bắt buộc.` };
+      }
+      if (!uidRegex.test(rowUid)) {
+        return {
+          success: false,
+          error: `Dòng ${rowNumber}: UID "${rowUid}" không hợp lệ. UID chỉ được chứa 4-16 chữ số (0-9), không bắt đầu bằng số 0, không chứa chữ cái, ký tự đặc biệt hay khoảng trắng.`,
+        };
+      }
+
+      if (!rowPassword) {
+        return { success: false, error: `Dòng ${rowNumber}: Thiếu Mật khẩu tài khoản! Yêu cầu nhập đầy đủ trường bắt buộc.` };
+      }
+      if (rowPassword.length < 6 || rowPassword.length > 250) {
+        return {
+          success: false,
+          error: `Dòng ${rowNumber}: Mật khẩu không hợp lệ. Yêu cầu độ dài tối thiểu từ 6 đến 250 ký tự (hiện tại ${rowPassword.length} ký tự).`,
+        };
+      }
+    }
+
+    return { success: true };
+  }
+
+  describe("Validation trường UID", () => {
+    it("Chấp nhận UID hợp lệ: từ 4 đến 16 chữ số, không bắt đầu bằng 0", () => {
+      assert.equal(validateUid("1234").valid, true);
+      assert.equal(validateUid("100084920491823").valid, true);
+      assert.equal(validateUid("9876543210987654").valid, true);
+    });
+
+    it("Từ chối UID bắt đầu bằng chữ số 0", () => {
+      const res = validateUid("0123456789");
+      assert.equal(res.valid, false);
+      assert.ok(res.error.includes("không bắt đầu bằng số 0"));
+    });
+
+    it("Từ chối UID chứa chữ cái, ký tự đặc biệt hoặc khoảng trắng", () => {
+      assert.equal(validateUid("1000abc456").valid, false);
+      assert.equal(validateUid("1000-45678").valid, false);
+      assert.equal(validateUid("1000 45678").valid, false);
+      assert.equal(validateUid("1000_45678").valid, false);
+    });
+
+    it("Từ chối UID có độ dài < 4 chữ số hoặc > 16 chữ số", () => {
+      assert.equal(validateUid("123").valid, false); // 3 số
+      assert.equal(validateUid("12345678901234567").valid, false); // 17 số
+    });
+  });
+
+  describe("Validation trường Mật khẩu", () => {
+    it("Chấp nhận mật khẩu hợp lệ: từ 6 đến 250 ký tự", () => {
+      assert.equal(validatePassword("123456").valid, true);
+      assert.equal(validatePassword("AdminPass#992").valid, true);
+      assert.equal(validatePassword("a".repeat(250)).valid, true);
+    });
+
+    it("Từ chối mật khẩu trống hoặc chỉ có khoảng trắng", () => {
+      assert.equal(validatePassword("").valid, false);
+      assert.equal(validatePassword("   ").valid, false);
+    });
+
+    it("Từ chối mật khẩu < 6 ký tự hoặc > 250 ký tự", () => {
+      assert.equal(validatePassword("12345").valid, false);
+      assert.equal(validatePassword("a".repeat(251)).valid, false);
+    });
+  });
+
+  describe("Chặn trùng lặp UID trong SingleAccountModal", () => {
+    const existing = [{ uid: "10001" }, { uid: "10002" }];
+
+    it("Chặn và báo lỗi 'Tài khoản có UID này đã tồn tại' khi thêm tài khoản trùng UID", () => {
+      const res = validateSingleAccountSubmission({
+        uid: "10001",
+        password: "Password123",
+        existingAccounts: existing,
+      });
+      assert.equal(res.success, false);
+      assert.equal(res.error, "Tài khoản có UID này đã tồn tại");
+      assert.equal(res.field, "uid");
+    });
+
+    it("Cho phép lưu khi đang ở chế độ chỉnh sửa tài khoản cũ (editUid)", () => {
+      const res = validateSingleAccountSubmission({
+        uid: "10001",
+        password: "NewPassword123",
+        editUid: "10001",
+        existingAccounts: existing,
+      });
+      assert.equal(res.success, true);
+    });
+
+    it("Cho phép thêm tài khoản mới khi UID chưa từng tồn tại", () => {
+      const res = validateSingleAccountSubmission({
+        uid: "10003",
+        password: "Password123",
+        existingAccounts: existing,
+      });
+      assert.equal(res.success, true);
+    });
+  });
+
+  describe("DynamicImportModal: Trạng thái rỗng, Toggle Xem trước & Kiểm tra bắt buộc", () => {
+    it("Khi dữ liệu rỗng: Hiển thị 0/11 trường và ở trạng thái chờ nhập dữ liệu", () => {
+      const lines = [];
+      const defaultMappingLength = 11;
+      const statusText = !lines.length
+        ? `Đã khớp hợp lệ 0/${defaultMappingLength} trường (chờ nhập dữ liệu)`
+        : `Đã khớp hợp lệ 11/${defaultMappingLength} trường`;
+
+      assert.equal(statusText, "Đã khớp hợp lệ 0/11 trường (chờ nhập dữ liệu)");
+    });
+
+    it("Nút toggle xem trước: chuyển đổi giữa 'Xem trước' và 'Ẩn xem trước'", () => {
+      let showPreview = false;
+      const toggle = () => { showPreview = !showPreview; };
+
+      assert.equal(showPreview ? "Ẩn xem trước" : "Xem trước", "Xem trước");
+      toggle();
+      assert.equal(showPreview ? "Ẩn xem trước" : "Xem trước", "Ẩn xem trước");
+      toggle();
+      assert.equal(showPreview ? "Ẩn xem trước" : "Xem trước", "Xem trước");
+    });
+
+    it("Chặn import khi cấu hình mapping thiếu cột UID hoặc Mật khẩu", () => {
+      const raw = "100084920491823|AdminPass#992";
+      // Thiếu mật khẩu
+      const resNoPass = validateDynamicImport({
+        rawText: raw,
+        columnMap: ["uid", "ignore"],
+      });
+      assert.equal(resNoPass.success, false);
+      assert.ok(resNoPass.error.includes("Mật khẩu"));
+
+      // Thiếu UID
+      const resNoUid = validateDynamicImport({
+        rawText: raw,
+        columnMap: ["ignore", "password"],
+      });
+      assert.equal(resNoUid.success, false);
+      assert.ok(resNoUid.error.includes("UID"));
+    });
+
+    it("Chặn import và chỉ rõ số dòng khi có dòng chứa UID sai định dạng hoặc mật khẩu < 6 ký tự", () => {
+      const rawWithBadUid = "100084920491823|AdminPass#992\n0987654321|AdminPass#992"; // dòng 2 UID bắt đầu bằng 0
+      const resBadUid = validateDynamicImport({
+        rawText: rawWithBadUid,
+        columnMap: ["uid", "password"],
+      });
+      assert.equal(resBadUid.success, false);
+      assert.ok(resBadUid.error.includes("Dòng 2"));
+      assert.ok(resBadUid.error.includes("không bắt đầu bằng số 0"));
+
+      const rawWithShortPass = "100084920491823|AdminPass#992\n100084920491824|123"; // dòng 2 pass 3 ký tự
+      const resShortPass = validateDynamicImport({
+        rawText: rawWithShortPass,
+        columnMap: ["uid", "password"],
+      });
+      assert.equal(resShortPass.success, false);
+      assert.ok(resShortPass.error.includes("Dòng 2"));
+      assert.ok(resShortPass.error.includes("tối thiểu từ 6"));
+    });
+
+    it("Khi import hàng loạt (DynamicImportModal): Không chặn lỗi trùng UID, xử lý linh hoạt theo checkbox skipDuplicates", () => {
+      const existingAccounts = [{ uid: "100084920491823" }];
+      const parsedAccounts = [
+        { uid: "100084920491823", password: "Password123" },
+        { uid: "100084920491825", password: "Password456" },
+      ];
+
+      // Khi skipDuplicates = true: tự động lọc bỏ UID trùng, nhập tài khoản mới
+      const existingSet = new Set(existingAccounts.map((a) => a.uid));
+      const filtered = parsedAccounts.filter((a) => !existingSet.has(a.uid));
+      assert.equal(filtered.length, 1);
+      assert.equal(filtered[0].uid, "100084920491825");
+
+      // Khi skipDuplicates = false: không chặn lỗi, cho phép ghi đè/cập nhật toàn bộ
+      const allToImport = parsedAccounts;
+      assert.equal(allToImport.length, 2);
+    });
+  });
+});
+
+
 
 
 

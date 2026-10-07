@@ -84,8 +84,9 @@ export default function DesktopDashboardLayout({
           localStorage.setItem("locked_username", user);
           clearAuthSession(false);
           window.location.replace("/lock-account");
-        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized")) {
+        } else if (errMsg.includes("401") || errMsg.includes("Unauthorized") || errMsg.includes("Không tìm thấy người dùng") || errMsg.includes("404")) {
           clearAuthSession(true);
+          window.location.replace("/login");
         } else {
           // If offline/network issue, still permit based on valid local token
           setIsAuthenticated(true);
@@ -107,8 +108,11 @@ export default function DesktopDashboardLayout({
       }
     };
 
+    const handleRevokedSession = () => clearAuthSession(true);
+
     window.addEventListener("pageshow", handlePageShow);
     window.addEventListener("popstate", handlePopState);
+    window.addEventListener("auth_session_revoked", handleRevokedSession);
 
     // 4. Realtime SSE Event Connection with VPS Server
     const VPS_BASE = process.env.NEXT_PUBLIC_VPS_API_URL || "http://localhost:8000";
@@ -126,16 +130,22 @@ export default function DesktopDashboardLayout({
 
         const newStatus = (data as any)?.status || (data as any)?.extra?.status;
 
-        if (data.action === "hwid_reset" || (data as any)?.extra?.hwid === null) {
+        if (data.action === "password_reset") {
+          toast.warning(
+            data.message || "Mật khẩu tài khoản đã được thay đổi. Vui lòng đăng nhập lại bằng mật khẩu mới.",
+            "YÊU CẦU ĐĂNG NHẬP LẠI",
+            5000
+          );
+          clearAuthSession(false);
+          setTimeout(() => window.location.replace("/login"), 300);
+        } else if (data.action === "hwid_reset" || (data as any)?.extra?.hwid === null) {
           toast.warning(
             data.message || "Mã máy HWID của bạn đã được đặt lại bởi Admin. Vui lòng đăng nhập lại để liên kết thiết bị mới!",
             "RESET HWID THÀNH CÔNG",
             6000
           );
           clearAuthSession(false);
-          setTimeout(() => {
-            window.location.replace("/login");
-          }, 2000);
+          setTimeout(() => window.location.replace("/login"), 300);
         } else if (data.action === "pending" || newStatus === "pending") {
           toast.info(
             data.message || "Tài khoản của bạn đã được chuyển về trạng thái CHỜ DUYỆT bởi Quản trị viên!",
@@ -227,6 +237,7 @@ export default function DesktopDashboardLayout({
       isMounted = false;
       window.removeEventListener("pageshow", handlePageShow);
       window.removeEventListener("popstate", handlePopState);
+      window.removeEventListener("auth_session_revoked", handleRevokedSession);
       window.removeEventListener("keydown", handleKeyDown);
       es.close();
     };

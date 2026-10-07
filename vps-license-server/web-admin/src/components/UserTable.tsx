@@ -95,6 +95,31 @@ function StatusPill({ status, daysRemaining }: { status: string; daysRemaining: 
   );
 }
 
+function parseApiDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  try {
+    const s = iso.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) return dt;
+    const fallback = new Date(iso);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  } catch {
+    return null;
+  }
+}
+
+function fmtLocalDate(iso?: string | null): string {
+  const d = parseApiDate(iso);
+  if (!d) return "—";
+  return d.toLocaleDateString("vi-VN");
+}
+
+function fmtLocalDateTime(iso?: string | null): string {
+  const d = parseApiDate(iso);
+  if (!d) return "—";
+  return d.toLocaleString("vi-VN");
+}
+
 function formatRelativeActivity(
   lastActiveAt?: string | null,
   isOnline?: boolean,
@@ -109,9 +134,9 @@ function formatRelativeActivity(
     return { label: "—", tone: "slate" };
   }
 
-  const s = effectiveTimeStr.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(effectiveTimeStr) ? effectiveTimeStr : `${effectiveTimeStr}Z`;
-  const time = new Date(s).getTime();
-  const diffMs = Date.now() - (isNaN(time) ? new Date(effectiveTimeStr).getTime() : time);
+  const dt = parseApiDate(effectiveTimeStr);
+  const time = dt ? dt.getTime() : 0;
+  const diffMs = Date.now() - time;
   if (Number.isNaN(diffMs) || diffMs < 0) return { label: "Vừa xong", tone: "green" };
 
   const mins = Math.floor(diffMs / 60000);
@@ -121,7 +146,7 @@ function formatRelativeActivity(
   if (hours < 24) return { label: `${hours} giờ trước`, tone: "amber" };
   const days = Math.floor(hours / 24);
   if (days < 7) return { label: `${days} ngày trước`, tone: "slate" };
-  return { label: new Date(s).toLocaleDateString("vi-VN"), tone: "slate" };
+  return { label: fmtLocalDate(effectiveTimeStr), tone: "slate" };
 }
 
 function ActivityCell({
@@ -147,7 +172,7 @@ function ActivityCell({
     return (
       <span
         className="ut-pill ut-pill--activity ut-pill--approved"
-        title={effectiveTimeStr ? `Đang hoạt động (Đăng nhập: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")})` : "Đang hoạt động"}
+        title={effectiveTimeStr ? `Đang hoạt động (Đăng nhập: ${fmtLocalDateTime(effectiveTimeStr)})` : "Đang hoạt động"}
       >
         <StatusDot tone="green" />
         Đang hoạt động
@@ -159,15 +184,15 @@ function ActivityCell({
     status === "banned"
       ? "ut-pill--banned"
       : tone === "green"
-      ? "ut-pill--approved"
-      : tone === "amber"
-      ? "ut-pill--pending"
-      : "ut-pill--banned";
+        ? "ut-pill--approved"
+        : tone === "amber"
+          ? "ut-pill--pending"
+          : "ut-pill--banned";
 
   return (
     <span
       className={`ut-pill ut-pill--activity ${pillClass}`}
-      title={effectiveTimeStr ? `Hoạt động/Đăng xuất gần nhất: ${new Date(effectiveTimeStr).toLocaleString("vi-VN")}` : ""}
+      title={effectiveTimeStr ? `Hoạt động/Đăng xuất gần nhất: ${fmtLocalDateTime(effectiveTimeStr)}` : ""}
     >
       <StatusDot tone={tone} />
       {label}
@@ -526,7 +551,7 @@ export default function UserTable({
                               {u.expired_at ? (
                                 <span className="ut-expiry">
                                   <img src="/icons/users-calendar-sm.svg" alt="" width={10} height={12} />
-                                  {new Date(u.expired_at).toLocaleDateString("vi-VN")}
+                                  {fmtLocalDate(u.expired_at)}
                                 </span>
                               ) : u.status === "approved" ? (
                                 <span className="ut-expiry text-amber-600 font-medium text-xs">
@@ -551,62 +576,62 @@ export default function UserTable({
 
                           {visibleColumns.createdAt && (
                             <td className="ut-td ut-date">
-                              {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                              {fmtLocalDate(u.created_at)}
                             </td>
                           )}
 
                           <td className="ut-td ut-td--actions">
-                        <div className="ut-actions">
-                          <Link
-                            href={`/dashboard/users/${u.id}`}
-                            className="ut-action-btn"
-                            title="Xem chi tiết"
-                          >
-                            <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
-                          </Link>
+                            <div className="ut-actions">
+                              <Link
+                                href={`/dashboard/users/${u.id}`}
+                                className="ut-action-btn"
+                                title="Xem chi tiết"
+                              >
+                                <img src="/icons/users-eye.svg" alt="" width={16} height={16} />
+                              </Link>
 
-                          {u.status === "rejected" ? (
-                            <button
-                              type="button"
-                              className="ut-action-btn opacity-35 cursor-not-allowed pointer-events-auto"
-                              title="Tài khoản bị từ chối chỉ được phép xem"
-                              disabled
-                            >
-                              <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                            </button>
-                          ) : (
-                            <Link
-                              href={`/dashboard/users/${u.id}/edit`}
-                              className="ut-action-btn"
-                              title="Sửa"
-                            >
-                              <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
-                            </Link>
-                          )}
+                              {u.status === "rejected" ? (
+                                <button
+                                  type="button"
+                                  className="ut-action-btn opacity-35 cursor-not-allowed pointer-events-auto"
+                                  title="Tài khoản bị từ chối chỉ được phép xem"
+                                  disabled
+                                >
+                                  <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                                </button>
+                              ) : (
+                                <Link
+                                  href={`/dashboard/users/${u.id}/edit`}
+                                  className="ut-action-btn"
+                                  title="Sửa"
+                                >
+                                  <img src="/icons/users-edit.svg" alt="" width={16} height={16} />
+                                </Link>
+                              )}
 
-                          <div className="ut-action-menu-wrap">
-                            <button
-                              type="button"
-                              ref={(el) => {
-                                menuBtnRefs.current[u.id] = el;
-                              }}
-                              onClick={() => toggleMenu(u.id)}
-                              className="ut-action-btn"
-                              title="Thêm thao tác"
-                              disabled={actionLoading === u.id}
-                              aria-expanded={menuUserId === u.id}
-                            >
-                              <img src="/icons/users-more.svg" alt="" width={4} height={16} />
-                            </button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                              <div className="ut-action-menu-wrap">
+                                <button
+                                  type="button"
+                                  ref={(el) => {
+                                    menuBtnRefs.current[u.id] = el;
+                                  }}
+                                  onClick={() => toggleMenu(u.id)}
+                                  className="ut-action-btn"
+                                  title="Thêm thao tác"
+                                  disabled={actionLoading === u.id}
+                                  aria-expanded={menuUserId === u.id}
+                                >
+                                  <img src="/icons/users-more.svg" alt="" width={4} height={16} />
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             );
           })()}
         </div>
@@ -660,9 +685,8 @@ export default function UserTable({
                     key={p}
                     type="button"
                     onClick={() => pagination.onPageChange(p)}
-                    className={`ut-pager-btn ${
-                      p === pagination.page ? "ut-pager-btn--current" : ""
-                    }`}
+                    className={`ut-pager-btn ${p === pagination.page ? "ut-pager-btn--current" : ""
+                      }`}
                   >
                     {p}
                   </button>
@@ -761,8 +785,10 @@ export default function UserTable({
                     type="button"
                     className="ut-menu-item"
                     onClick={() => {
-                      setSelectedUserForExtend(menuUser);
-                      closeMenu();
+                      if (menuUser) {
+                        setSelectedUserForExtend(menuUser);
+                        closeMenu();
+                      }
                     }}
                   >
                     <span className="ut-menu-icon ut-menu-icon--extend" aria-hidden />
@@ -772,7 +798,7 @@ export default function UserTable({
                 <button
                   type="button"
                   className="ut-menu-item"
-                  onClick={() => handleResetHwid(menuUser)}
+                  onClick={() => menuUser && handleResetHwid(menuUser)}
                 >
                   <span className="ut-menu-icon ut-menu-icon--hwid" aria-hidden />
                   Đặt lại HWID
@@ -780,7 +806,7 @@ export default function UserTable({
                 <button
                   type="button"
                   className="ut-menu-item"
-                  onClick={() => handleBan(menuUser)}
+                  onClick={() => menuUser && handleBan(menuUser)}
                 >
                   <span className="ut-menu-icon ut-menu-icon--lock" aria-hidden />
                   Khoá tài khoản
@@ -790,7 +816,7 @@ export default function UserTable({
             <button
               type="button"
               className="ut-menu-item"
-              onClick={() => handleDelete(menuUser)}
+              onClick={() => menuUser && handleDelete(menuUser)}
             >
               <span className="ut-menu-icon ut-menu-icon--delete" aria-hidden />
               Xoá người dùng

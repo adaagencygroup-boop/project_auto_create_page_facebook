@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { localApi, vpsApi, Account, CreatePageItem } from "@/lib/api_client";
+import { localApi, vpsApi, Account, CreatePageItem, translateErrorMessage } from "@/lib/api_client";
 
 import { SelectOption } from "@/components/common/CustomSelect";
 import { useToast } from "@/components/common/Alert";
 import { clearAllLogs } from "@/hooks/useLocalSSE";
 import { getAuthUser, getAuthToken, clearUserWorkspaceState } from "@/lib/auth";
-import { COUNTRY_LIST, STANDARD_GEMINI_MODELS, detectDelimiter, parsePageLines, validatePageItem } from "../_lib/creatorUtils";
+import { COUNTRY_LIST, STANDARD_GEMINI_MODELS, detectDelimiter, parsePageLines, validatePageItem, deduplicatePageLines } from "../_lib/creatorUtils";
 
 
 export function useCreatorPage() {
@@ -49,10 +49,10 @@ export function useCreatorPage() {
   const [adminSearchTerm, setAdminSearchTerm] = useState<string>("");
   const adminDropdownRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
-  const [maxThreads, setMaxThreads] = useState<number>(3);
+  const [maxThreads, setMaxThreads] = useState<number | string>(3);
   const [delayMin, setDelayMin] = useState<number | string>(120);
   const [delayMax, setDelayMax] = useState<number | string>(240);
-  const [repeatCount, setRepeatCount] = useState<number>(1);
+  const [repeatCount, setRepeatCount] = useState<number | string>(1);
   const [countryCode, setCountryCode] = useState<string>("+84");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
   const [geminiModel, setGeminiModel] = useState<string>(() => {
@@ -67,6 +67,8 @@ export function useCreatorPage() {
   const [checkingKey, setCheckingKey] = useState<boolean>(false);
   const [keyStatus, setKeyStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [running, setRunning] = useState<boolean>(false);
+  const [isStartingTask, setIsStartingTask] = useState<boolean>(false);
+  const startingTaskRef = useRef(false);
   const [viewMode, setViewMode] = useState<"setup" | "running">(() => {
     if (typeof window !== "undefined") {
       try {
@@ -251,7 +253,7 @@ export function useCreatorPage() {
   const [pageSize, setPageSize] = useState<number>(10);
 
   // Accounts table filter & pagination states
-  const [accountStatusFilter, setAccountStatusFilter] = useState<"all" | "logged_in" | "not_logged_in" | "live" | "die">("all");
+  const [accountStatusFilter, setAccountStatusFilter] = useState<"all" | "live" | "die" | "logged_in" | "not_logged_in">("all");
   const [accountCurrentPage, setAccountCurrentPage] = useState<number>(1);
   const [accountPageSize, setAccountPageSize] = useState<number>(10);
 
@@ -301,11 +303,16 @@ export function useCreatorPage() {
     }
   }, []);
 
+  // Filter only accounts with logged_in status (Bug 2.2 fix: hard filter for Page Creator)
+  const loggedInAccounts = useMemo(() => {
+    return accounts.filter((a) => a.login_status === "logged_in");
+  }, [accounts]);
+
   // Compute maximum threads allowed (never exceed selected accounts count, hard-capped at 10)
   const HARD_MAX_THREADS = 10;
   const maxAllowedThreads = Math.min(
     HARD_MAX_THREADS,
-    Math.max(1, selectedUids.length || accounts.length || 1)
+    Math.max(1, selectedUids.length || loggedInAccounts.length || 1)
   );
 
   // Số luồng thực tế áp dụng (tự động theo số nick chọn ở bảng bên trái hoặc cấu hình bên phải)
@@ -313,11 +320,22 @@ export function useCreatorPage() {
     if (threadMode === "auto") {
       return maxAllowedThreads;
     }
-    return Math.max(1, Math.min(maxThreads, maxAllowedThreads));
+    const num = typeof maxThreads === "string" ? parseInt(maxThreads, 10) : maxThreads;
+    return Math.max(1, Math.min(isNaN(num) || num < 1 ? 1 : num, maxAllowedThreads));
   }, [threadMode, maxAllowedThreads, maxThreads]);
 
-  const handleUpdateThreads = (val: number) => {
-    const safe = Math.max(1, Math.min(val, maxAllowedThreads));
+  const handleUpdateThreads = (val: number | string) => {
+    if (val === "" || val === undefined || val === null) {
+      setMaxThreads("");
+      return;
+    }
+    const parsed = typeof val === "string" ? parseInt(val.replace(/\D/g, ""), 10) : val;
+    if (isNaN(parsed) || parsed < 1) {
+      setMaxThreads(1);
+      localApi.saveSetting("threads", "1").catch(() => {});
+      return;
+    }
+    const safe = Math.max(1, Math.min(parsed, maxAllowedThreads));
     setMaxThreads(safe);
     localApi.saveSetting("threads", String(safe)).catch(() => {});
   };
@@ -330,8 +348,18 @@ export function useCreatorPage() {
     }
   }, [threadMode, maxAllowedThreads, isMounted]);
 
-  const handleUpdateRepeatCount = (val: number) => {
-    const safe = Math.max(1, Math.min(val, 100));
+  const handleUpdateRepeatCount = (val: number | string) => {
+    if (val === "" || val === undefined || val === null) {
+      setRepeatCount("");
+      return;
+    }
+    const parsed = typeof val === "string" ? parseInt(val.replace(/\D/g, ""), 10) : val;
+    if (isNaN(parsed) || parsed < 1) {
+      setRepeatCount(1);
+      localApi.saveSetting("repeat_count", "1").catch(() => {});
+      return;
+    }
+    const safe = Math.max(1, Math.min(parsed, 100));
     setRepeatCount(safe);
     localApi.saveSetting("repeat_count", String(safe)).catch(() => {});
   };
@@ -399,7 +427,7 @@ export function useCreatorPage() {
   useEffect(() => {
     if (threadMode === "auto") {
       handleUpdateThreads(maxAllowedThreads);
-    } else if (selectedUids.length > 0 && maxThreads > selectedUids.length) {
+    } else if (selectedUids.length > 0 && Number(maxThreads) > selectedUids.length) {
       handleUpdateThreads(selectedUids.length);
     }
   }, [selectedUids.length, threadMode, maxAllowedThreads]);
@@ -414,14 +442,15 @@ export function useCreatorPage() {
       ]);
       setAccounts(accs);
 
-      // Restore selected UIDs from localStorage if saved, else default to all accounts
+      // Restore selected UIDs from localStorage if saved, else default to logged-in accounts
+      const loggedInAccs = accs.filter((a: Account) => a.login_status === "logged_in");
       let savedUids: string[] = [];
       try {
         const raw = localStorage.getItem("pageforge_creator_selected_uids");
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const accUidSet = new Set(accs.map((a: Account) => a.uid));
+            const accUidSet = new Set(loggedInAccs.map((a: Account) => a.uid));
             savedUids = parsed.filter((id) => accUidSet.has(id));
           }
         }
@@ -430,7 +459,7 @@ export function useCreatorPage() {
       if (savedUids.length > 0) {
         setSelectedUids(savedUids);
       } else {
-        setSelectedUids((prev) => (prev.length === 0 ? accs.map((a: Account) => a.uid) : prev));
+        setSelectedUids((prev) => (prev.length === 0 ? loggedInAccs.map((a: Account) => a.uid) : prev.filter((id) => new Set(loggedInAccs.map((a: Account) => a.uid)).has(id))));
       }
 
       if (settings) {
@@ -650,7 +679,7 @@ export function useCreatorPage() {
 
   // Filter accounts by search query and status filter
   const filteredAccounts = useMemo(() => {
-    let result = accounts;
+    let result = loggedInAccounts;
     const q = searchTerm.trim().toLowerCase();
     if (q) {
       result = result.filter(
@@ -674,7 +703,7 @@ export function useCreatorPage() {
       );
     }
     return result;
-  }, [accounts, searchTerm, accountStatusFilter]);
+  }, [loggedInAccounts, searchTerm, accountStatusFilter]);
 
   const totalAccountPages = Math.max(1, Math.ceil(filteredAccounts.length / accountPageSize));
   const paginatedAccounts = useMemo(() => {
@@ -812,7 +841,12 @@ export function useCreatorPage() {
     return Math.min(100, Math.max(1, Math.ceil(parsedItems.length / selectedUids.length)));
   }, [parsedItems.length, selectedUids.length]);
 
-  const effectiveRepeatCount = repeatMode === "auto" ? autoCalculatedRounds : repeatCount;
+  const effectiveRepeatCount =
+    repeatMode === "auto"
+      ? autoCalculatedRounds
+      : typeof repeatCount === "string"
+      ? parseInt(repeatCount, 10) || 1
+      : repeatCount || 1;
 
   const repeatOptions = useMemo<SelectOption<string>[]>(() => {
     const autoLabel =
@@ -859,20 +893,109 @@ export function useCreatorPage() {
   );
 
   // Build pages[] with round-robin mapping to selected UIDs according to effectiveRepeatCount rounds
+  // Tự động xoay tua để tránh gán trùng 1 page cho cùng 1 UID qua các vòng nếu có nhiều UID
   const buildPages = (): CreatePageItem[] => {
     if (parsedItems.length === 0 || selectedUids.length === 0) return [];
     const maxPages = Math.min(parsedItems.length, selectedUids.length * Math.max(1, effectiveRepeatCount));
-    return parsedItems.slice(0, maxPages).map((item, idx) => ({
-      uid: selectedUids[idx % selectedUids.length],
-      page_name: item.page_name,
-      phone: item.phone,
-      email: item.email,
-      address: item.address,
-      loop_round: Math.floor(idx / selectedUids.length) + 1,
-    }));
+    const candidatePages = parsedItems.slice(0, maxPages);
+
+    const result: CreatePageItem[] = [];
+    const uidCreatedPages = new Map<string, Set<string>>();
+    selectedUids.forEach((uid) => uidCreatedPages.set(uid, new Set()));
+
+    candidatePages.forEach((item, idx) => {
+      const normName = (item.page_name || "").trim().toLowerCase();
+      const round = Math.floor(idx / selectedUids.length) + 1;
+      const defaultUid = selectedUids[idx % selectedUids.length];
+
+      // Nếu có nhiều nick, ưu tiên tìm nick chưa từng tạo page này
+      let assignedUid = defaultUid;
+      if (selectedUids.length > 1 && normName && uidCreatedPages.get(defaultUid)?.has(normName)) {
+        const availableUid = selectedUids.find((u) => !uidCreatedPages.get(u)?.has(normName));
+        if (availableUid) {
+          assignedUid = availableUid;
+        }
+      }
+
+      if (normName) {
+        uidCreatedPages.get(assignedUid)?.add(normName);
+      }
+
+      result.push({
+        uid: assignedUid,
+        page_name: item.page_name,
+        phone: item.phone,
+        email: item.email,
+        address: item.address,
+        loop_round: round,
+      });
+    });
+
+    return result;
   };
 
   const previewPages = useMemo(() => buildPages(), [parsedItems, selectedUids, effectiveRepeatCount]);
+
+  // Duplicate page name & UID assignment tracking across previewPages
+  const duplicateInfo = useMemo(() => {
+    const nameCount = new Map<string, number>();
+    const uidNameCount = new Map<string, number>();
+    const uidFirstRound = new Map<string, number>();
+
+    previewPages.forEach((p) => {
+      const nameKey = (p.page_name || "").trim().toLowerCase();
+      if (nameKey) {
+        nameCount.set(nameKey, (nameCount.get(nameKey) || 0) + 1);
+        const uidKey = `${p.uid}:::${nameKey}`;
+        uidNameCount.set(uidKey, (uidNameCount.get(uidKey) || 0) + 1);
+        if (!uidFirstRound.has(uidKey)) {
+          uidFirstRound.set(uidKey, p.loop_round || 1);
+        }
+      }
+    });
+
+    let duplicateInListTotal = 0;
+    nameCount.forEach((count) => {
+      if (count > 1) duplicateInListTotal += (count - 1);
+    });
+
+    return {
+      nameCount,
+      uidNameCount,
+      uidFirstRound,
+      duplicateCount: duplicateInListTotal,
+    };
+  }, [previewPages]);
+
+  // Helper validate function taking duplicate context into account
+  const getPageValidation = (item: CreatePageItem) => {
+    const nameKey = (item.page_name || "").trim().toLowerCase();
+    const uidKey = `${item.uid}:::${nameKey}`;
+    const isDuplicateInList = nameKey ? (duplicateInfo.nameCount.get(nameKey) || 0) > 1 : false;
+    const isDuplicateForUid = nameKey ? (duplicateInfo.uidNameCount.get(uidKey) || 0) > 1 : false;
+    const firstRound = nameKey ? duplicateInfo.uidFirstRound.get(uidKey) : undefined;
+    const isLaterRoundDuplicate = isDuplicateForUid && firstRound !== undefined && (item.loop_round || 1) > firstRound;
+
+    return validatePageItem(item, {
+      isDuplicateInList,
+      isDuplicateForUid,
+      earlierRound: isLaterRoundDuplicate ? firstRound : undefined,
+    });
+  };
+
+  const handleDeduplicatePages = () => {
+    if (!pageNamesText.trim()) return;
+    const { newText, duplicateCount } = deduplicatePageLines(pageNamesText, effectiveDelimiter);
+    if (duplicateCount > 0) {
+      setPageNamesText(newText);
+      toast.success(
+        `Đã tự động loại bỏ ${duplicateCount} dòng Fanpage bị trùng lặp khỏi danh sách!`,
+        "LỌC TRÙNG LẶP THÀNH CÔNG"
+      );
+    } else {
+      toast.info("Danh sách hiện tại không có Fanpage nào bị trùng lặp!", "THÔNG BÁO");
+    }
+  };
 
   const availableRounds = useMemo(() => {
     const rounds = new Set<number>();
@@ -910,16 +1033,16 @@ export function useCreatorPage() {
       );
     }
     if (pageStatusFilter === "valid") {
-      result = result.filter((p) => validatePageItem(p).isValid);
+      result = result.filter((p) => getPageValidation(p).isValid);
     } else if (pageStatusFilter === "error") {
-      result = result.filter((p) => !validatePageItem(p).isValid);
+      result = result.filter((p) => !getPageValidation(p).isValid);
     }
     if (pageRoundFilter !== "all") {
       const targetRound = Number(pageRoundFilter);
       result = result.filter((p) => (p.loop_round || 1) === targetRound);
     }
     return result;
-  }, [previewPages, pageSearchTerm, pageStatusFilter, pageRoundFilter]);
+  }, [previewPages, pageSearchTerm, pageStatusFilter, pageRoundFilter, duplicateInfo]);
 
   const totalPagePages = Math.max(1, Math.ceil(filteredPreviewPages.length / pageSize));
   const paginatedPreviewPages = useMemo(() => {
@@ -1058,6 +1181,7 @@ export function useCreatorPage() {
 
   // Start automation task
   const handleStartTask = async () => {
+    if (startingTaskRef.current) return;
     if (selectedUids.length === 0) {
       toast.warning("Vui lòng tích chọn ít nhất 1 tài khoản Facebook để thực thi!", "CHƯA CHỌN TÀI KHOẢN");
       return;
@@ -1086,7 +1210,26 @@ export function useCreatorPage() {
       }
     }
 
+    startingTaskRef.current = true;
+    setIsStartingTask(true);
+
     const pages = buildPages();
+    // Validate all pages before starting
+    const invalidItems = pages.filter((p) => !getPageValidation(p).isValid);
+    if (invalidItems.length > 0) {
+      toast.error(
+        `Danh sách có ${invalidItems.length} Fanpage Không hợp lệ (thiếu Email, Địa chỉ hoặc bị trùng lặp). Vui lòng kiểm tra và bổ sung trước khi tiến hành tạo page!`,
+        "THÔNG TIN KHÔNG HỢP LỆ"
+      );
+      setShowPreviewTable(true);
+      setTimeout(() => {
+        tablePreviewRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, 100);
+      return;
+    }
+
+    startingTaskRef.current = true;
+    setIsStartingTask(true);
     const now = Date.now();
     const newBatchId = `batch_${now}`;
 
@@ -1142,12 +1285,15 @@ export function useCreatorPage() {
         sessionStorage.setItem("pageforge_creator_start_time", String(now));
       } catch (e) {}
     } catch (e: any) {
-      toast.error("Lỗi khởi chạy tiến trình: " + (e.message || "Engine offline"), "KHỞI CHẠY THẤT BẠI");
+      toast.error("Lỗi khởi chạy tiến trình: " + translateErrorMessage(e.message || "Engine offline"), "KHỞI CHẠY THẤT BẠI");
       setRunning(false);
       setViewMode("setup");
       try {
         localStorage.setItem("pageforge_creator_view_mode", "setup");
       } catch (err) {}
+    } finally {
+      startingTaskRef.current = false;
+      setIsStartingTask(false);
     }
   };
 
@@ -1157,7 +1303,7 @@ export function useCreatorPage() {
     try {
       await localApi.stopPageCreation();
     } catch (e: any) {
-      toast.error("Lỗi dừng tiến trình: " + (e.message || "Engine offline"), "LỖI DỪNG TIẾN TRÌNH");
+      toast.error("Lỗi dừng tiến trình: " + translateErrorMessage(e.message || "Engine offline"), "LỖI DỪNG TIẾN TRÌNH");
     }
   };
 
@@ -1220,9 +1366,9 @@ export function useCreatorPage() {
       const error = (task.errorMessage || task.step || "").toLowerCase();
       if (
         error.includes("checkpoint") || error.includes("die") || error.includes("dead") ||
-        error.includes("khÃ³a") || error.includes("bá»‹ dá»«ng") ||
+        error.includes("khóa") || error.includes("bị dừng") ||
         error.includes("profile unavailable") || error.includes("login failed") ||
-        error.includes("Ä‘Äƒng nháº­p lá»—i")
+        error.includes("đăng nhập lỗi")
       ) failedCheckpointUids.add(task.uid);
     });
 
@@ -1255,8 +1401,8 @@ export function useCreatorPage() {
     } catch (e) {}
     if (healthyUids.length === 0) {
       toast.warning(
-        "Táº¥t cáº£ cÃ¡c tÃ i khoáº£n bá»‹ lá»—i/die hoáº·c khÃ´ng cÃ²n tÃ i khoáº£n nÃ o Ä‘Ã¡p á»©ng Ä‘á»ƒ cháº¡y.",
-        "Cáº¢NH BÃO TÃ€I KHOáº¢N",
+        "Tất cả các tài khoản bị lỗi/die hoặc không còn tài khoản nào đáp ứng để chạy.",
+        "CẢNH BÁO TÀI KHOẢN",
         5000,
       );
     }
@@ -1287,6 +1433,7 @@ export function useCreatorPage() {
     setExpiredAtStr,
     accounts,
     setAccounts,
+    loggedInAccounts,
     selectedUids,
     setSelectedUids,
     searchTerm,
@@ -1327,6 +1474,7 @@ export function useCreatorPage() {
     setKeyStatus,
     running,
     setRunning,
+    isStartingTask,
     viewMode,
     setViewMode,
     launchedPages,
@@ -1434,5 +1582,8 @@ export function useCreatorPage() {
     handleRetryFailed,
     isAllSelected,
     handleToggleSelectAll,
+    duplicateInfo,
+    getPageValidation,
+    handleDeduplicatePages,
   };
 }

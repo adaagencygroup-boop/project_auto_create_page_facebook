@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test src/tests/creator_flow.test.mjs"
+    "test": "node --test src/tests/creator_flow.test.mjs src/tests/accounts_realtime.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^1.6.0",

@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { AlertCircle } from "lucide-react";
 import { api, ActivityLog } from "@/lib/api";
 import {
   ActivityLogItem,
@@ -107,8 +109,10 @@ function mapActivityLogToItem(log: ActivityLog): ActivityLogItem {
   };
 }
 
-export default function ActivityLogsPage() {
+function ActivityLogsContent() {
+  const searchParams = useSearchParams();
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
+  const [adminUsernames, setAdminUsernames] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -120,6 +124,13 @@ export default function ActivityLogsPage() {
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
 
+  const isDateRangeInvalid = Boolean(
+    dateRange === "custom" &&
+    customStartDate &&
+    customEndDate &&
+    customEndDate < customStartDate
+  );
+
   // Pagination
   const [perPage, setPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -128,11 +139,34 @@ export default function ActivityLogsPage() {
   const [activeLog, setActiveLog] = useState<ActivityLogItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
+  // Synchronize URL search params (?search=..., ?admin=..., ?admin_id=...)
+  useEffect(() => {
+    const q = searchParams.get("search") || searchParams.get("q") || "";
+    const adm = searchParams.get("admin") || searchParams.get("admin_username") || "";
+    const admId = searchParams.get("admin_id") || "";
+    const action = searchParams.get("action") || "";
+
+    const query = q || adm || (admId ? `#${admId}` : "");
+    if (query) {
+      setSearchQuery(query);
+      setDateRange("30d");
+      setCurrentPage(1);
+    }
+    if (action) {
+      setSelectedAction(action);
+      setCurrentPage(1);
+    }
+  }, [searchParams]);
+
   // Fetch real data from backend /activity-logs API
   const fetchLiveLogs = async () => {
     setLoading(true);
     try {
-      const activityLogs = await api.getActivityLogs(200);
+      const [activityLogs, admins] = await Promise.all([
+        api.getActivityLogs(200),
+        api.getAdmins().catch(() => null),
+      ]);
+      setAdminUsernames(Array.isArray(admins) ? admins.map((u) => u.username) : null);
       if (Array.isArray(activityLogs) && activityLogs.length > 0) {
         setLogs(activityLogs.map(mapActivityLogToItem));
       } else {
@@ -163,17 +197,22 @@ export default function ActivityLogsPage() {
 
   // Filtered logs
   const filteredLogs = useMemo(() => {
+    // Khoảng ngày không hợp lệ thì không trả dữ liệu, tránh hiển thị/xuất log không đúng ý định lọc
+    if (isDateRangeInvalid) return [];
+
     return logs.filter((item) => {
       // 1. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
+        const cleanDigits = q.replace(/\D/g, "");
         const matchAdmin = item.admin.username.toLowerCase().includes(q);
         const matchTarget = item.target.name.toLowerCase().includes(q);
         const matchSub = (item.target.subtext || "").toLowerCase().includes(q);
         const matchAction = item.action.name.toLowerCase().includes(q);
         const matchDetail = item.changeDetail.text.toLowerCase().includes(q);
         const matchId = String(item.id).toLowerCase().includes(q);
-        if (!matchAdmin && !matchTarget && !matchSub && !matchAction && !matchDetail && !matchId) {
+        const matchTargetUid = Boolean(cleanDigits && item.target.userId && String(item.target.userId) === cleanDigits);
+        if (!matchAdmin && !matchTarget && !matchSub && !matchAction && !matchDetail && !matchId && !matchTargetUid) {
           return false;
         }
       }
@@ -228,7 +267,7 @@ export default function ActivityLogsPage() {
 
       return true;
     });
-  }, [logs, searchQuery, selectedAdmin, selectedAction, selectedResult, dateRange, customStartDate, customEndDate]);
+  }, [logs, searchQuery, selectedAdmin, selectedAction, selectedResult, dateRange, customStartDate, customEndDate, isDateRangeInvalid]);
 
   // Pagination calculation
   const totalItems = filteredLogs.length;
@@ -291,10 +330,13 @@ export default function ActivityLogsPage() {
     setIsModalOpen(true);
   };
 
-  // Distinct admins for dropdown
-  const adminOptions = Array.from(
-    new Set(logs.map((l) => l.admin.username))
-  );
+  // Lấy từ API để có cả admin chưa phát sinh log; chỉ suy từ log khi API admin lỗi
+  const logAdminUsernames = Array.from(new Set(logs.map((l) => l.admin.username)));
+  const adminOptions = adminUsernames ?? logAdminUsernames;
+  // Admin đã bị xóa nhưng còn log: vẫn cho lọc, không tính vào tổng để khớp màn Quản lý Admin
+  const deletedAdminOptions = adminUsernames
+    ? logAdminUsernames.filter((u) => !adminUsernames.includes(u))
+    : [];
 
   return (
     <div className="act-page">
@@ -312,6 +354,8 @@ export default function ActivityLogsPage() {
             type="button"
             className="act-btn-export"
             onClick={handleExportCSV}
+            disabled={isDateRangeInvalid}
+            title={isDateRangeInvalid ? "Khoảng ngày không hợp lệ" : undefined}
           >
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
               <path
@@ -393,6 +437,11 @@ export default function ActivityLogsPage() {
               {adminOptions.map((admin) => (
                 <option key={admin} value={admin}>
                   {admin}
+                </option>
+              ))}
+              {deletedAdminOptions.map((admin) => (
+                <option key={`deleted-${admin}`} value={admin}>
+                  {admin} (đã xóa)
                 </option>
               ))}
             </select>
@@ -509,8 +558,9 @@ export default function ActivityLogsPage() {
                 <span className="act-custom-date-label">Từ:</span>
                 <input
                   type="date"
-                  className="act-custom-date-input"
+                  className={`act-custom-date-input ${isDateRangeInvalid ? "has-error" : ""}`}
                   value={customStartDate}
+                  max={customEndDate || undefined}
                   onChange={(e) => {
                     setCustomStartDate(e.target.value);
                     setCurrentPage(1);
@@ -519,8 +569,9 @@ export default function ActivityLogsPage() {
                 <span className="act-custom-date-label">Đến:</span>
                 <input
                   type="date"
-                  className="act-custom-date-input"
+                  className={`act-custom-date-input ${isDateRangeInvalid ? "has-error" : ""}`}
                   value={customEndDate}
+                  min={customStartDate || undefined}
                   onChange={(e) => {
                     setCustomEndDate(e.target.value);
                     setCurrentPage(1);
@@ -540,6 +591,13 @@ export default function ActivityLogsPage() {
                     ✕
                   </button>
                 )}
+              </div>
+            )}
+
+            {isDateRangeInvalid && (
+              <div className="act-custom-date-error" role="alert">
+                <AlertCircle size={13} className="shrink-0" />
+                <span>Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu</span>
               </div>
             )}
           </div>
@@ -598,7 +656,9 @@ export default function ActivityLogsPage() {
                         <path d="M12 7V12M12 16H12.01" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
                       </svg>
                       <span>
-                        {logs.length === 0
+                        {isDateRangeInvalid
+                          ? "Khoảng ngày không hợp lệ"
+                          : logs.length === 0
                           ? "Chưa có nhật ký hoạt động nào. Hãy thực hiện một số thao tác quản trị để tạo nhật ký."
                           : "Không tìm thấy nhật ký hoạt động nào phù hợp với bộ lọc"}
                       </span>
@@ -794,5 +854,19 @@ export default function ActivityLogsPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function ActivityLogsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="act-page" style={{ padding: 48, textAlign: "center", color: "#64748b" }}>
+          Đang tải nhật ký hoạt động...
+        </div>
+      }
+    >
+      <ActivityLogsContent />
+    </Suspense>
   );
 }

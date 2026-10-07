@@ -1,9 +1,19 @@
 # Next.js
 .next/
+**/.next/
 out/
+**/out/
 
 # Node
 node_modules/
+**/node_modules/
+
+# Rust / Tauri Build Artifacts
+target/
+**/target/
+**/src-tauri/binaries/
+*.msi
+*.exe
 
 # Environment
 .env
@@ -18,8 +28,11 @@ venv/
 
 # Build
 dist/
+**/dist/
 build/
+**/build/
 *.tsbuildinfo
+*.spec.bak
 
 # Logs
 *.log
@@ -31,6 +44,7 @@ Thumbs.db
 
 # Local runtime — Selenium Chrome profiles & generated media
 local-engine/browser_profiles/
+browser_profiles/
 local-engine/generated_assets/
 
 # SQLite databases (local engine + VPS) and WAL sidecars

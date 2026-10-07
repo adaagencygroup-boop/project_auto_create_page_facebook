@@ -6,7 +6,7 @@ import {
   IconLockSmall,
   IconUnlock,
 } from "./AdminIcons";
-import { fmtDateTime, fmtDate, isToday, initials } from "../utils";
+import { fmtDateTime, fmtDate, initials } from "../utils";
 
 interface AdminTableProps {
   loading: boolean;
@@ -81,7 +81,6 @@ export function AdminTable({
                 </button>
               </th>
               <th>Username</th>
-              <th>Liên hệ</th>
               <th className="adm-th-center">Trạng thái</th>
               <th>Đăng nhập gần nhất</th>
               <th>Ngày tạo</th>
@@ -92,7 +91,7 @@ export function AdminTable({
             {pageItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={6}
                   style={{
                     textAlign: "center",
                     padding: "48px 16px",
@@ -109,8 +108,7 @@ export function AdminTable({
                 const isLocked = u.status === "banned";
                 const ordinal = (safePage - 1) * pageSize + idx + 1;
                 const admId = `#ADM-${String(u.id).padStart(3, "0")}`;
-                const loginAt = u.expired_at;
-                const loginToday = isToday(loginAt);
+                const loginAt = u.last_login_at;
 
                 return (
                   <tr key={u.id} className={checked ? "adm-tr--selected" : ""}>
@@ -156,13 +154,6 @@ export function AdminTable({
                       </div>
                     </td>
 
-                    {/* Liên hệ */}
-                    <td>
-                      <span className="adm-contact">
-                        {u.contact_info || "—"}
-                      </span>
-                    </td>
-
                     {/* Trạng thái */}
                     <td style={{ textAlign: "center" }}>
                       {isLocked ? (
@@ -180,14 +171,8 @@ export function AdminTable({
 
                     {/* Đăng nhập gần nhất */}
                     <td>
-                      <span
-                        className={`adm-login-time${
-                          loginToday ? " adm-login-time--today" : ""
-                        }`}
-                      >
-                        {loginToday
-                          ? `Hôm nay ${fmtDateTime(loginAt).slice(-5)}`
-                          : fmtDateTime(loginAt)}
+                      <span className="adm-login-time">
+                        {fmtDateTime(loginAt)}
                       </span>
                     </td>
 

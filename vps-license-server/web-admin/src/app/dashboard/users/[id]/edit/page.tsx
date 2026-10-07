@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, User, ActivityLog } from "@/lib/api";
+import { api, User, ActivityLog, getCurrentAdminUser } from "@/lib/api";
+import { LogoutNoticeModal } from "@/components/LogoutNoticeModal";
 import { isValidPhoneNumber, isValidPassword, validatePassword } from "@/lib/validation";
 import {
   ArrowLeft,
@@ -103,6 +104,13 @@ export default function UserEditPage() {
   const [passwordError, setPasswordError] = useState<string>("");
   const [expiryDateInput, setExpiryDateInput] = useState<string>("");
   const datePickerRef = useRef<HTMLInputElement>(null);
+  const [logoutNotice, setLogoutNotice] = useState<{
+    isOpen: boolean;
+    newUsername: string;
+  }>({
+    isOpen: false,
+    newUsername: "",
+  });
 
   const loadUserData = async () => {
     if (!userId) return;
@@ -359,15 +367,42 @@ export default function UserEditPage() {
         }
       }
 
+      const currentUser = getCurrentAdminUser();
+      const isCurrent = Boolean(
+        (currentUser?.username && user.username.toLowerCase() === currentUser.username.toLowerCase()) ||
+        (currentUser?.id && user.id === currentUser.id)
+      );
+      const isUsernameChanged = Boolean(payload.username && payload.username.toLowerCase() !== user.username.toLowerCase());
+
+      if (isCurrent && isUsernameChanged) {
+        sessionStorage.setItem("pending_logout_modal", "true");
+        await api.editUser(user.id, payload);
+        setLogoutNotice({
+          isOpen: true,
+          newUsername: payload.username!,
+        });
+        return;
+      }
+
       await api.editUser(user.id, payload);
       alert("Cập nhật thông tin người dùng thành công!");
       router.push("/dashboard/users");
     } catch (e: any) {
+      sessionStorage.removeItem("pending_logout_modal");
       alert(e.message || "Lỗi khi lưu thông tin");
     } finally {
       setActionLoading(false);
     }
   };
+
+  if (logoutNotice.isOpen) {
+    return (
+      <LogoutNoticeModal
+        isOpen={logoutNotice.isOpen}
+        newUsername={logoutNotice.newUsername}
+      />
+    );
+  }
 
   if (loading) {
     return (

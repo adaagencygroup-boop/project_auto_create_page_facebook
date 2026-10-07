@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { AlertCircle, ArrowRight, Eye, EyeOff, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, X, CheckCircle2 } from "lucide-react";
 import "./login.css";
 
 const REMEMBER_KEY = "admin_remember_username";
@@ -19,28 +19,68 @@ const ICONS = {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return localStorage.getItem(REMEMBER_KEY) || "";
-  });
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(() => {
-    if (typeof window === "undefined") return true;
-    return Boolean(localStorage.getItem(REMEMBER_KEY));
-  });
+  const [remember, setRemember] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const newErrors: { username?: string; password?: string } = {};
-    if (!username.trim()) {
-      newErrors.username = "Vui lòng điền vào trường này.";
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const savedUser = localStorage.getItem(REMEMBER_KEY);
+    if (savedUser) {
+      setUsername(savedUser);
     }
-    if (!password) {
+    const savedRemember = localStorage.getItem(REMEMBER_KEY);
+    if (savedRemember !== null) {
+      setRemember(Boolean(savedRemember));
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const queryError = params.get("error");
+    const querySuccess = params.get("success");
+    const queryUsername = params.get("username");
+    const sessionError = sessionStorage.getItem("auth_error");
+    const initialError = queryError || sessionError;
+
+    if (queryUsername) {
+      setUsername(queryUsername);
+    }
+    if (querySuccess) {
+      setSuccessMsg(querySuccess);
+    }
+    if (initialError) {
+      setError(initialError);
+      sessionStorage.removeItem("auth_error");
+    }
+    if (queryError || querySuccess || queryUsername) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+
+    // Đọc fallback trực tiếp từ DOM input để bắt trọn browser autofill
+    const userDom = (document.getElementById("admin-user") as HTMLInputElement)?.value ?? "";
+    const passDom = (document.getElementById("admin-pass") as HTMLInputElement)?.value ?? "";
+
+    const finalUsername = (username || userDom).trim();
+    const finalPassword = password || passDom;
+
+    const newErrors: { username?: string; password?: string } = {};
+    if (!finalUsername) {
+      newErrors.username = "Vui lòng điền vào trường này.";
+      document.getElementById("admin-user")?.focus();
+    } else if (!finalPassword) {
       newErrors.password = "Vui lòng nhập mật khẩu.";
+      document.getElementById("admin-pass")?.focus();
     }
     if (Object.keys(newErrors).length > 0) {
       setFieldErrors(newErrors);
@@ -51,12 +91,15 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const data = await api.adminLogin(username, password);
+      console.log(`[Admin Login] Sending login request for user: ${finalUsername}`);
+      const data = await api.adminLogin(finalUsername, finalPassword);
+      console.log("[Admin Login] Login successful, redirecting to dashboard...");
       localStorage.setItem("admin_token", data.access_token);
-      if (remember) localStorage.setItem(REMEMBER_KEY, username);
+      if (remember) localStorage.setItem(REMEMBER_KEY, finalUsername);
       else localStorage.removeItem(REMEMBER_KEY);
-      router.push("/dashboard/users");
+      window.location.href = "/dashboard/users";
     } catch (err: any) {
+      console.error("[Admin Login] Login error:", err);
       setError(err.message || "Tài khoản hoặc mật khẩu không chính xác");
     } finally {
       setLoading(false);
@@ -153,7 +196,16 @@ export default function LoginPage() {
                   </p>
                 </div>
 
-                <form className="admin-login-form" onSubmit={handleSubmit} noValidate>
+                <form
+                  className="admin-login-form"
+                  action="javascript:void(0);"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleSubmit(e);
+                  }}
+                  noValidate
+                >
                   <div className="admin-login-field">
                     <div className="admin-login-label-row">
                       <label htmlFor="admin-user">Tài khoản Quản trị</label>
@@ -168,6 +220,13 @@ export default function LoginPage() {
                         type="text"
                         autoComplete="username"
                         value={username}
+                        onInput={(e) => {
+                          const val = (e.target as HTMLInputElement).value;
+                          setUsername(val);
+                          if (fieldErrors.username) {
+                            setFieldErrors((prev) => ({ ...prev, username: undefined }));
+                          }
+                        }}
                         onChange={(e) => {
                           setUsername(e.target.value);
                           if (fieldErrors.username) {
@@ -209,6 +268,13 @@ export default function LoginPage() {
                         type={showPassword ? "text" : "password"}
                         autoComplete="current-password"
                         value={password}
+                        onInput={(e) => {
+                          const val = (e.target as HTMLInputElement).value;
+                          setPassword(val);
+                          if (fieldErrors.password) {
+                            setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                          }
+                        }}
                         onChange={(e) => {
                           setPassword(e.target.value);
                           if (fieldErrors.password) {
@@ -247,11 +313,43 @@ export default function LoginPage() {
                   </div>
 
                   <div className="admin-login-cta-wrap">
-                    <button type="submit" className="admin-login-cta" disabled={loading}>
+                    <button
+                      type="submit"
+                      className="admin-login-cta"
+                      disabled={loading}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSubmit();
+                      }}
+                    >
                       <span>{loading ? "Đang xác thực..." : "Đăng nhập"}</span>
                       {!loading && <ArrowRight size={13} />}
                     </button>
                   </div>
+
+                  {successMsg && !error && (
+                    <div className="admin-login-error-wrap">
+                      <div className="admin-login-error" style={{ background: "#ecfdf5", borderColor: "#a7f3d0" }} role="alert">
+                        <div className="admin-login-error-icon" style={{ background: "#d1fae5", color: "#059669" }}>
+                          <CheckCircle2 size={16} strokeWidth={2.5} />
+                        </div>
+                        <div className="admin-login-error-text">
+                          <p className="admin-login-error-title" style={{ color: "#065f46" }}>
+                            Thông báo
+                          </p>
+                          <p className="admin-login-error-msg" style={{ color: "#047857" }}>{successMsg}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="admin-login-error-close"
+                          aria-label="Đóng"
+                          onClick={() => setSuccessMsg("")}
+                        >
+                          <X size={14} strokeWidth={2.5} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {error && (
                     <div className="admin-login-error-wrap">
@@ -260,7 +358,9 @@ export default function LoginPage() {
                           <AlertCircle size={16} strokeWidth={2.5} />
                         </div>
                         <div className="admin-login-error-text">
-                          <p className="admin-login-error-title">Đăng nhập không thành công</p>
+                          <p className="admin-login-error-title">
+                            {error.toLowerCase().includes("khóa") ? "Tài khoản bị khóa" : "Đăng nhập không thành công"}
+                          </p>
                           <p className="admin-login-error-msg">{error}</p>
                         </div>
                         <button

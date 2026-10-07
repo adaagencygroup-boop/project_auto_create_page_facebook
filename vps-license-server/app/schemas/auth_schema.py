@@ -3,7 +3,7 @@ auth_schema.py — Pydantic schemas cho auth endpoints.
 """
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, field_serializer
 
 
 class RegisterRequest(BaseModel):
@@ -37,6 +37,14 @@ class TokenResponse(BaseModel):
     contact_info: Optional[str] = None
     created_at: Optional[datetime] = None
 
+    @field_serializer("expired_at", "created_at")
+    def serialize_token_datetimes(self, dt: Optional[datetime], _info):
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.isoformat() + "Z"
+        return dt.isoformat()
+
 
 class UserProfileResponse(BaseModel):
     id: int
@@ -51,6 +59,14 @@ class UserProfileResponse(BaseModel):
     total_days: int = 60
     used_days: int = 0
     used_percent: int = 0
+
+    @field_serializer("expired_at", "created_at")
+    def serialize_profile_datetimes(self, dt: Optional[datetime], _info):
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.isoformat() + "Z"
+        return dt.isoformat()
 
 
 class ChangePasswordRequest(BaseModel):
@@ -78,6 +94,14 @@ class UserSessionResponse(BaseModel):
     is_active: bool
     logout_at: Optional[datetime] = None
 
+    @field_serializer("login_at", "last_active_at", "logout_at")
+    def serialize_session_datetimes(self, dt: Optional[datetime], _info):
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.isoformat() + "Z"
+        return dt.isoformat()
+
     class Config:
         from_attributes = True
 
@@ -92,3 +116,11 @@ class UserSessionSummary(BaseModel):
     active_sessions_count: int = 0
     total_sessions: int = 0
     sessions: list[UserSessionResponse] = []
+
+    @field_serializer("last_login_at")
+    def serialize_last_login_at(self, dt: Optional[datetime], _info):
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.isoformat() + "Z"
+        return dt.isoformat()

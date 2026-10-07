@@ -32,6 +32,7 @@ export interface RegisterFormProps {
   contactInfo: string;
   setContactInfo: (val: string) => void;
   hwid: string;
+  hwidLoading?: boolean;
   showPassword: boolean;
   setShowPassword: (val: boolean) => void;
   showConfirmPassword: boolean;
@@ -56,6 +57,7 @@ export function RegisterForm({
   contactInfo,
   setContactInfo,
   hwid,
+  hwidLoading = false,
   showPassword,
   setShowPassword,
   showConfirmPassword,
@@ -101,7 +103,12 @@ export function RegisterForm({
                 type="text"
                 value={username}
                 onChange={(e) => {
-                  setUsername(e.target.value);
+                  setUsername(e.target.value.replace(/\s+/g, ""));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === " " || e.code === "Space") {
+                    e.preventDefault();
+                  }
                 }}
                 placeholder="username123"
                 className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
@@ -221,12 +228,42 @@ export function RegisterForm({
             >
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={10}
                 value={contactInfo}
                 onChange={(e) => {
-                  setContactInfo(e.target.value);
+                  setContactInfo(e.target.value.replace(/\D/g, "").slice(0, 10));
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Backspace" ||
+                    e.key === "Tab" ||
+                    e.key === "Delete" ||
+                    e.key === "ArrowLeft" ||
+                    e.key === "ArrowRight" ||
+                    e.key === "ArrowUp" ||
+                    e.key === "ArrowDown" ||
+                    e.key === "Home" ||
+                    e.key === "End" ||
+                    e.key === "Enter" ||
+                    e.ctrlKey ||
+                    e.metaKey
+                  ) {
+                    return;
+                  }
+                  if (!/[0-9]/.test(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  const pasted = e.clipboardData.getData("text");
+                  const clean = pasted.replace(/\D/g, "");
+                  setContactInfo(clean.slice(0, 10));
                 }}
                 placeholder="0987654321"
-                className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none"
+                className="w-full bg-transparent text-sm text-white placeholder-[#8B9CB6] outline-none font-mono"
               />
               <Phone
                 className={`w-5 h-5 flex-shrink-0 ml-3 transition-colors ${
@@ -249,24 +286,47 @@ export function RegisterForm({
                 HWID (mã máy tự động thu thập)
               </label>
               <div className="flex items-center gap-1.5 flex-shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                <span className="text-[#1B8DFD] font-mono text-[11px] tracking-wider">
-                  Đã kết nối phần cứng
-                </span>
+                {hwid ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]"></span>
+                    <span className="text-[#34D399] font-mono text-[11px] tracking-wider">
+                      Đã kết nối phần cứng
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span className="text-amber-400 font-mono text-[11px] tracking-wider animate-pulse">
+                      Đang kết nối phần cứng...
+                    </span>
+                  </>
+                )}
               </div>
             </div>
             <div className="h-[50px] px-5 rounded-2xl bg-[#14233E] border border-[#1E345B] flex items-center justify-between">
               <div className="flex items-center gap-3 overflow-hidden mr-2">
                 <Cpu className="w-5 h-5 text-[#8B9CB6] flex-shrink-0" />
-                <span className="font-mono text-xs sm:text-[13px] text-[#BAE6FD] tracking-wide truncate">
-                  {hwid || "Đang lấy HWID..."}
-                </span>
+                {hwid ? (
+                  <span className="font-mono text-xs sm:text-[13px] text-[#BAE6FD] tracking-wide truncate select-all">
+                    {hwid}
+                  </span>
+                ) : (
+                  <div className="flex items-center gap-2 text-slate-400 text-xs italic">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8AEBFF]" />
+                    <span>Đang nhận diện mã máy (HWID)...</span>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 onClick={onCopyHwid}
-                title="Sao chép HWID"
-                className="text-[#8B9CB6] hover:text-[#1B8DFD] transition-colors p-1 flex items-center gap-1.5 cursor-pointer flex-shrink-0 text-xs font-medium"
+                disabled={!hwid}
+                title={hwid ? "Sao chép HWID" : "Đang chờ nhận diện HWID"}
+                className={`p-1 flex items-center gap-1.5 text-xs font-medium transition-colors flex-shrink-0 ${
+                  hwid
+                    ? "text-[#8B9CB6] hover:text-[#1B8DFD] cursor-pointer"
+                    : "text-slate-600 cursor-not-allowed opacity-50"
+                }`}
               >
                 {copied ? (
                   <>

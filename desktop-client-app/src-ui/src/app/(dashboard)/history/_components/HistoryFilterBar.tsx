@@ -146,14 +146,6 @@ export default function HistoryFilterBar({
             <X className="w-3 h-3 text-[#8B90A0]" />
           </span>
         )}
-
-        <button
-          type="button"
-          onClick={onResetFilters}
-          className="text-[#7BD0FF] hover:underline font-semibold ml-1 cursor-pointer"
-        >
-          · Xóa lọc
-        </button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { api, User } from "@/lib/api";
-import { isValidPhoneNumber } from "@/lib/validation";
+import { api, User, getCurrentAdminUser } from "@/lib/api";
+import { isValidPassword, validatePassword } from "@/lib/validation";
+import { LogoutNoticeModal } from "@/components/LogoutNoticeModal";
 import {
   IconClose,
   IconLockField,
@@ -10,16 +11,13 @@ import {
   IconEditAdminHeader,
   IconSectionAccountBadge,
   IconUsernameAt,
-  IconSectionContactBadge,
-  IconChatBubble,
-  IconTelegramSend,
   IconSuspendedLock,
   IconDeleteTrashRed,
   IconSaveDiskWhite,
   IconModalHeaderUser,
   IconPlus,
 } from "./AdminIcons";
-import { fmtDate, parseContactInfo } from "../utils";
+import { fmtDate } from "../utils";
 
 interface AdminModalProps {
   isOpen: boolean;
@@ -39,23 +37,24 @@ export function AdminModal({
   const isEdit = editTarget !== null;
 
   const [username, setUsername] = useState("");
-  const [phone, setPhone] = useState("");
-  const [telegram, setTelegram] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [status, setStatus] = useState<"active" | "locked">("active");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [logoutNotice, setLogoutNotice] = useState<{
+    isOpen: boolean;
+    newUsername: string;
+  }>({
+    isOpen: false,
+    newUsername: "",
+  });
 
   useEffect(() => {
     if (isOpen) {
       setUsername(editTarget?.username ?? "");
-      const { phone: p, telegram: t } = parseContactInfo(
-        editTarget?.contact_info
-      );
-      setPhone(p);
-      setTelegram(t);
       setPassword("");
       setConfirmPassword("");
       setShowPassword(false);
@@ -67,8 +66,19 @@ export function AdminModal({
           : "active"
       );
       setErrorMsg("");
+      setSubmitted(false);
+      setLogoutNotice({ isOpen: false, newUsername: "" });
     }
   }, [isOpen, editTarget, isEdit]);
+
+  if (logoutNotice.isOpen) {
+    return (
+      <LogoutNoticeModal
+        isOpen={logoutNotice.isOpen}
+        newUsername={logoutNotice.newUsername}
+      />
+    );
+  }
 
   if (!isOpen) return null;
 
@@ -83,14 +93,38 @@ export function AdminModal({
     : 31;
 
   const handleSave = async () => {
+    setSubmitted(true);
     if (!username.trim()) {
       setErrorMsg("Vui lòng nhập tên đăng nhập.");
+      return;
+    }
+
+    // Validate username: must contain both letters and numbers, no spaces
+    const hasLetter = /[a-zA-Z]/.test(username);
+    const hasNumber = /[0-9]/.test(username);
+    const hasSpace = /\s/.test(username);
+
+    if (hasSpace) {
+      setErrorMsg("Tên đăng nhập không được chứa khoảng trắng.");
+      return;
+    }
+
+    if (!hasLetter || !hasNumber) {
+      setErrorMsg("Tên đăng nhập phải chứa cả chữ (a-z/A-Z) và số (0-9).");
       return;
     }
 
     if (!isEdit && !password.trim()) {
       setErrorMsg("Vui lòng nhập mật khẩu khởi tạo.");
       return;
+    }
+
+    if (password) {
+      const passValidation = validatePassword(password);
+      if (!passValidation.isValid) {
+        setErrorMsg(passValidation.message || "Mật khẩu không thỏa mãn các điều kiện bảo mật.");
+        return;
+      }
     }
 
     if (password && !confirmPassword.trim()) {
@@ -103,33 +137,48 @@ export function AdminModal({
       return;
     }
 
-    if (phone.trim() && !isValidPhoneNumber(phone)) {
-      setErrorMsg("Số điện thoại không đúng định dạng. Vui lòng nhập SĐT hợp lệ (ví dụ: 0988123456 hoặc +84988123456)");
-      return;
-    }
-
     setErrorMsg("");
     setSaving(true);
 
-    const contactParts: string[] = [];
-    if (phone.trim()) contactParts.push(phone.trim());
-    if (telegram.trim()) contactParts.push(telegram.trim());
-    const contact_info = contactParts.join(" | ");
-
     try {
       if (isEdit && editTarget) {
+        const currentUser = getCurrentAdminUser();
+        const isCurrent = Boolean(
+          (currentUser?.username && editTarget.username.toLowerCase() === currentUser.username.toLowerCase()) ||
+          (currentUser?.id && editTarget.id === currentUser.id)
+        );
+        const isUsernameChanged = username.trim().toLowerCase() !== editTarget.username.toLowerCase();
+
+        if (isCurrent && isUsernameChanged) {
+          // Bắt đầu quy trình đổi username của chính tài khoản đang đăng nhập
+          sessionStorage.setItem("pending_logout_modal", "true");
+          await api.editUser(editTarget.id, {
+            username: username.trim(),
+            status: status === "active" ? "approved" : "banned",
+            role: editTarget.role || "admin",
+            ...(password ? { password } : {}),
+          });
+
+          // Hiển thị modal popup logout trước khi thoát ra màn hình đăng nhập
+          setLogoutNotice({
+            isOpen: true,
+            newUsername: username.trim(),
+          });
+          return;
+        }
+
         await api.editUser(editTarget.id, {
-          contact_info,
+          username: username.trim(),
           status: status === "active" ? "approved" : "banned",
           role: editTarget.role || "admin",
           ...(password ? { password } : {}),
         });
-        onSuccess(`Đã cập nhật thông tin admin ${editTarget.username}`);
+        onSuccess(`Đã cập nhật thông tin admin ${username.trim()}`);
       } else {
         await api.createUser({
           username: username.trim(),
           password: password,
-          contact_info,
+          contact_info: "",
           days: 3650,
           status: status === "active" ? "approved" : "banned",
           role: "admin",
@@ -138,6 +187,7 @@ export function AdminModal({
       }
       onClose();
     } catch (e: any) {
+      sessionStorage.removeItem("pending_logout_modal");
       setErrorMsg(e.message || "Lỗi khi lưu thông tin");
     } finally {
       setSaving(false);
@@ -145,11 +195,16 @@ export function AdminModal({
   };
 
   const handleDeleteSelf = () => {
-    if (editTarget && onDelete) {
-      onClose();
-      onDelete(editTarget);
-    }
+    if (!editTarget || !onDelete) return;
+    onClose();
+    onDelete(editTarget);
   };
+
+  const isPasswordInvalid =
+    (password.length > 0 && !isValidPassword(password)) ||
+    (submitted && !isEdit && !password.trim());
+
+  const showPasswordError = isPasswordInvalid;
 
   return (
     <div
@@ -243,11 +298,7 @@ export function AdminModal({
               Tên đăng nhập{" "}
               {!isEdit && <span className="adm-req">*</span>}
             </label>
-            <div
-              className={`adm-input-wrap${
-                isEdit ? " adm-input-wrap--disabled" : ""
-              }`}
-            >
+            <div className="adm-input-wrap">
               <span className="adm-input-icon">
                 <IconUsernameAt />
               </span>
@@ -257,12 +308,11 @@ export function AdminModal({
                 placeholder="admin01"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                disabled={isEdit}
               />
             </div>
             <span className="adm-form-hint">
               {isEdit
-                ? "Không thể thay đổi để đảm bảo tính toàn vẹn kiểm toán (Audit Trail)."
+                ? "Tên đăng nhập phải chứa cả chữ (a-z/A-Z) và số (0-9), không chứa khoảng trắng."
                 : "Dùng để đăng nhập vào portal quản trị."}
             </span>
           </div>
@@ -281,7 +331,11 @@ export function AdminModal({
                     </span>
                   )}
                 </label>
-                <div className="adm-input-wrap">
+                <div
+                  className={`adm-input-wrap ${
+                    isPasswordInvalid ? "adm-input-wrap--error" : ""
+                  }`}
+                >
                   <span className="adm-input-icon">
                     <IconLockField />
                   </span>
@@ -308,6 +362,25 @@ export function AdminModal({
                     <IconEyeModal />
                   </button>
                 </div>
+                {showPasswordError && (
+                  <span
+                    className="adm-match-text adm-match-text--error"
+                    style={{ fontSize: "11.5px", lineHeight: "1.4", marginTop: "4px", display: "flex", alignItems: "flex-start" }}
+                  >
+                    {!password.trim()
+                      ? "Vui lòng nhập mật khẩu khởi tạo."
+                      : validatePassword(password).message}
+                  </span>
+                )}
+                {password && isValidPassword(password) && (
+                  <span
+                    className="adm-match-text adm-match-text--success"
+                    style={{ fontSize: "11.5px", marginTop: "4px", display: "flex", alignItems: "center" }}
+                  >
+                    <IconCheckCircle />
+                    Mật khẩu mạnh hợp lệ
+                  </span>
+                )}
               </div>
 
               <div className="adm-form-group">
@@ -356,52 +429,6 @@ export function AdminModal({
                 ({daysAgo} ngày trước)
               </span>
             )}
-          </div>
-
-          {/* Section 2: Contact Info */}
-          <div className="adm-modal-section-header">
-            <div className="adm-modal-section-title-left">
-              <span className="adm-modal-section-icon">
-                <IconSectionContactBadge />
-              </span>
-              <span className="adm-modal-section-heading">
-                2. THÔNG TIN LIÊN HỆ &amp; BỘ PHẬN
-              </span>
-            </div>
-          </div>
-
-          <div className="adm-form-row">
-            <div className="adm-form-group">
-              <label className="adm-form-label">Số điện thoại / Zalo</label>
-              <div className="adm-input-wrap">
-                <span className="adm-input-icon">
-                  <IconChatBubble />
-                </span>
-                <input
-                  type="text"
-                  className="adm-form-input"
-                  placeholder="0912.345.678"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="adm-form-group">
-              <label className="adm-form-label">Telegram Username</label>
-              <div className="adm-input-wrap">
-                <span className="adm-input-icon">
-                  <IconTelegramSend />
-                </span>
-                <input
-                  type="text"
-                  className="adm-form-input"
-                  placeholder="@admin_dev"
-                  value={telegram}
-                  onChange={(e) => setTelegram(e.target.value)}
-                />
-              </div>
-            </div>
           </div>
 
           {/* Section: Status Selection */}

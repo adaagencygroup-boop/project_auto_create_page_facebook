@@ -4,6 +4,7 @@ admin.py — Endpoints quản trị: duyệt user, thêm/sửa/xóa, gia hạn, 
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import List, Optional, Dict
 
@@ -12,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import verify_password, hash_password, decode_token
+from app.core.security import verify_password, hash_password, decode_token, token_fingerprint, revoke_active_sessions
 from app.core.config import settings
 from app.models.user import User
 from app.models.notification import SystemNotification
@@ -325,7 +326,7 @@ async def create_user_by_admin(
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),
-        contact_info=payload.contact_info,
+        contact_info=payload.contact_info or "",
         status=payload.status,
         expired_at=expired_at,
         role=payload.role or "user",
@@ -366,6 +367,8 @@ async def edit_user_by_admin(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
+
+    old_status = user.status
     
     if user.role in ("admin", "superadmin"):
         require_superadmin(request)
@@ -374,11 +377,16 @@ async def edit_user_by_admin(
     changes = []
     if payload.username is not None and payload.username.strip() and payload.username.strip() != user.username:
         new_uname = payload.username.strip()
+        if re.search(r"\s", new_uname):
+            raise HTTPException(status_code=400, detail="Tên đăng nhập không được chứa khoảng trắng")
+        if not (re.search(r"[a-zA-Z]", new_uname) and re.search(r"[0-9]", new_uname)):
+            raise HTTPException(status_code=400, detail="Tên đăng nhập phải chứa cả chữ (a-z/A-Z) và số (0-9)")
         dup = db.query(User).filter(User.username == new_uname, User.id != user_id).first()
         if dup:
             raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại trên hệ thống")
         changes.append(f"tên đăng nhập ({user.username} -> {new_uname})")
         user.username = new_uname
+        revoke_active_sessions(db, user.id)
 
     if payload.contact_info is not None and payload.contact_info != user.contact_info:
         changes.append("liên hệ")
@@ -407,7 +415,8 @@ async def edit_user_by_admin(
     if payload.contact_info is not None:
         user.contact_info = payload.contact_info
     if payload.status is not None:
-        if payload.status == "approved":
+        effective_role = payload.role if payload.role is not None else user.role
+        if payload.status == "approved" and effective_role not in ("admin", "superadmin"):
             # Đảm bảo luồng Phê duyệt: Tài khoản ở trạng thái Đã duyệt bắt buộc phải có thời hạn sử dụng
             if not user.expired_at and (payload.days is None or payload.days <= 0):
                 raise HTTPException(
@@ -417,10 +426,24 @@ async def edit_user_by_admin(
         elif payload.status == "pending":
             user.expired_at = None
         user.status = payload.status
+        if payload.status in ("banned", "locked", "rejected"):
+            revoke_active_sessions(db, user.id)
+            lock_event = {
+                "type": "USER_LOCKED",
+                "username": user.username,
+                "user_id": user.id,
+                "message": "Tài khoản của bạn đã bị khóa"
+            }
+            for q in list(_notification_queues):
+                try:
+                    q.put_nowait(lock_event)
+                except Exception:
+                    pass
     if payload.role is not None:
         user.role = payload.role
     if payload.password:
         user.password_hash = hash_password(payload.password)
+        revoke_active_sessions(db, user.id)
     if payload.days is not None and user.status != "pending":
         user.expired_at = datetime.utcnow() + timedelta(days=payload.days)
         now = datetime.utcnow()
@@ -432,6 +455,13 @@ async def edit_user_by_admin(
 
     db.commit()
     db.refresh(user)
+
+    if payload.password:
+        broadcast_client_event(
+            user.username,
+            action="password_reset",
+            message="Admin vừa đặt mật khẩu mới cho tài khoản. Vui lòng đăng nhập lại bằng mật khẩu mới.",
+        )
 
     admin_username, admin_role = _get_admin_from_request(request, db)
     ip_address = request.client.host if request and request.client else None
@@ -732,6 +762,9 @@ async def ban_user(
     old_status = user.status
     user.status = "banned"
 
+    # Vô hiệu hóa phiên đăng nhập (revoke session/tokens) ngay lập tức
+    revoke_active_sessions(db, user.id)
+
     notif = SystemNotification(
         user_id=user.id,
         type="ACCOUNT_ALERT",
@@ -740,6 +773,19 @@ async def ban_user(
     )
     db.add(notif)
     db.commit()
+
+    # Bắn sự kiện Realtime SSE tới Web Admin để ngay lập tức đá người dùng về trang đăng nhập
+    lock_event = {
+        "type": "USER_LOCKED",
+        "username": user.username,
+        "user_id": user.id,
+        "message": "Tài khoản của bạn đã bị khóa"
+    }
+    for q in list(_notification_queues):
+        try:
+            q.put_nowait(lock_event)
+        except Exception:
+            pass
 
     admin_username, admin_role = _get_admin_from_request(request, db)
     ip_address = request.client.host if request and request.client else None
@@ -800,16 +846,18 @@ async def unban_user(
 
     # Cách 2: Suy luận từ trường expired_at sẵn có nếu không tìm thấy log phù hợp
     if not target_status or target_status == "banned":
-        if not user.expired_at:
+        if user.role in ("admin", "superadmin"):
+            target_status = "approved"
+        elif not user.expired_at:
             target_status = "pending"
         elif user.expired_at <= datetime.utcnow():
             target_status = "expired"
         else:
             target_status = "approved"
 
-    # Đảm bảo luồng Phê duyệt:
-    # Tài khoản chỉ được phép ở trạng thái approved nếu đã có expired_at hợp lệ
-    if target_status == "approved":
+    # Đảm bảo luồng Phê duyệt cho user thông thường:
+    # Tài khoản người dùng thường chỉ được phép ở trạng thái approved nếu đã có expired_at hợp lệ
+    if target_status == "approved" and user.role not in ("admin", "superadmin"):
         if not user.expired_at:
             target_status = "pending"
         elif user.expired_at <= datetime.utcnow():
@@ -928,6 +976,7 @@ async def reject_user(request: Request, user_id: int, db: Session = Depends(get_
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     old_status = user.status
     user.status = "rejected"
+    revoke_active_sessions(db, user.id)
     db.commit()
 
     admin_username, admin_role = _get_admin_from_request(request, db)
@@ -968,6 +1017,7 @@ async def reset_hwid(
     user.hwid = None
     now = datetime.utcnow()
     user.last_hwid_reset_at = now
+    revoke_active_sessions(db, user.id, now)
 
     notif = SystemNotification(
         user_id=user.id,
@@ -1035,7 +1085,7 @@ async def reset_hwid(
     logger.info(f"HWID reset for user {user.username}, reason: {payload.reason}")
     return {
         "message": f"HWID reset for {user.username}",
-        "last_hwid_reset_at": user.last_hwid_reset_at.isoformat() if user.last_hwid_reset_at else None,
+        "last_hwid_reset_at": (user.last_hwid_reset_at.isoformat() + "Z") if user.last_hwid_reset_at else None,
     }
 
 
@@ -1188,6 +1238,15 @@ async def admin_login(
         device_type, browser, os_name = _detect_device_info(user_agent)
         ip_address = request.client.host if request and request.client else None
 
+        now = datetime.utcnow()
+        db.query(UserSession).filter(
+            UserSession.user_id == user.id,
+            UserSession.is_active == True,
+            UserSession.logout_at == None,
+            UserSession.device_type == device_type,
+            UserSession.browser == browser
+        ).update({"is_active": False, "logout_at": now, "last_active_at": now}, synchronize_session=False)
+
         session = UserSession(
             user_id=user.id,
             ip_address=ip_address,
@@ -1195,12 +1254,13 @@ async def admin_login(
             browser=browser,
             os=os_name,
             user_agent=user_agent,
-            login_at=datetime.utcnow(),
-            last_active_at=datetime.utcnow(),
+            login_at=now,
+            last_active_at=now,
             is_active=True,
+            token_hash=token_fingerprint(token),
         )
         db.add(session)
-        user.last_login_at = datetime.utcnow()
+        user.last_login_at = now
         user.last_login_ip = ip_address
         db.commit()
 
@@ -1219,6 +1279,8 @@ async def admin_login(
     # 2. Admin trong database
     user = db.query(User).filter(User.username == username).first()
     if user and user.role in ("admin", "superadmin") and verify_password(password, user.password_hash):
+        if user.status in ("banned", "locked", "rejected"):
+            raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
         if user.status != "approved":
             raise HTTPException(status_code=403, detail="Tài khoản admin đang bị khóa hoặc chưa được duyệt")
         
@@ -1229,6 +1291,15 @@ async def admin_login(
         device_type, browser, os = _detect_device_info(user_agent)
         ip_address = request.client.host if request and request.client else None
         
+        now = datetime.utcnow()
+        db.query(UserSession).filter(
+            UserSession.user_id == user.id,
+            UserSession.is_active == True,
+            UserSession.logout_at == None,
+            UserSession.device_type == device_type,
+            UserSession.browser == browser
+        ).update({"is_active": False, "logout_at": now, "last_active_at": now}, synchronize_session=False)
+
         session = UserSession(
             user_id=user.id,
             ip_address=ip_address,
@@ -1236,14 +1307,15 @@ async def admin_login(
             browser=browser,
             os=os,
             user_agent=user_agent,
-            login_at=datetime.utcnow(),
-            last_active_at=datetime.utcnow(),
+            login_at=now,
+            last_active_at=now,
             is_active=True,
+            token_hash=token_fingerprint(token),
         )
         db.add(session)
         
         # Cap nhat last_login fields
-        user.last_login_at = datetime.utcnow()
+        user.last_login_at = now
         user.last_login_ip = ip_address
         
         db.commit()
@@ -1288,14 +1360,16 @@ async def get_current_admin(
         # 1. Lấy thông tin từ database trước
         user = db.query(User).filter(User.username == username).first()
         if user:
+            if user.status in ("banned", "locked", "rejected"):
+                raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
             return {
                 "id": user.id,
                 "username": user.username,
                 "role": user.role,
                 "contact_info": user.contact_info or ("root@fbtool.internal" if user.role == "superadmin" else ""),
                 "status": user.status or "approved",
-                "created_at": user.created_at.isoformat() if user.created_at else None,
-                "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+                "created_at": (user.created_at.isoformat() + "Z") if user.created_at else None,
+                "last_login_at": (user.last_login_at.isoformat() + "Z") if user.last_login_at else None,
                 "last_login_ip": user.last_login_ip,
             }
 
@@ -1319,7 +1393,7 @@ async def get_current_admin(
                 "role": new_admin.role,
                 "contact_info": new_admin.contact_info,
                 "status": new_admin.status,
-                "created_at": new_admin.created_at.isoformat() if new_admin.created_at else None,
+                "created_at": (new_admin.created_at.isoformat() + "Z") if new_admin.created_at else None,
                 "last_login_at": None,
                 "last_login_ip": None,
             }
@@ -1370,7 +1444,7 @@ async def list_activity_logs(
             "ip_address": log.ip_address,
             "user_agent": log.user_agent,
             "note": log.note,
-            "created_at": log.created_at.isoformat() if log.created_at else None,
+            "created_at": (log.created_at.isoformat() + "Z") if log.created_at else None,
         })
 
     return result

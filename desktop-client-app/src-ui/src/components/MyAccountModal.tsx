@@ -14,7 +14,7 @@ interface Props {
 export default function MyAccountModal({ isOpen, onClose }: Props) {
   const [mounted, setMounted] = useState(false);
   const [username, setUsername] = useState("");
-  const [hwid, setHwid] = useState("");
+  const [hwid, setHwid] = useState(() => localApi.getCachedHwid());
   const [licenseStatus, setLicenseStatus] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");

@@ -29,6 +29,7 @@ export interface LoginFormProps {
   rememberMe: boolean;
   setRememberMe: (val: boolean) => void;
   hwid: string;
+  hwidLoading?: boolean;
   copied: boolean;
   onCopyHwid: () => void;
   loading: boolean;
@@ -48,6 +49,7 @@ export function LoginForm({
   rememberMe,
   setRememberMe,
   hwid,
+  hwidLoading = false,
   copied,
   onCopyHwid,
   loading,
@@ -178,23 +180,44 @@ export function LoginForm({
                   ĐỊNH DANH THIẾT BỊ
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-[#34D399]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]"></span>
-                <span className="text-[11px] font-medium">
-                  Đã kết nối phần cứng
-                </span>
-              </div>
+              {hwid ? (
+                <div className="flex items-center gap-1.5 text-[#34D399]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]"></span>
+                  <span className="text-[11px] font-medium">
+                    Đã kết nối phần cứng
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-amber-400 animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                  <span className="text-[11px] font-medium">
+                    Đang kết nối phần cứng...
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="h-10 px-3.5 rounded-xl bg-[#090E1C] border border-[#3C494C]/30 flex items-center justify-between">
-              <span className="font-mono text-xs sm:text-[13px] font-semibold tracking-wider text-[#67E8F9] truncate mr-2">
-                {hwid || "Đang lấy HWID..."}
-              </span>
+              {hwid ? (
+                <span className="font-mono text-xs sm:text-[13px] font-semibold tracking-wider text-[#67E8F9] truncate mr-2 select-all">
+                  {hwid}
+                </span>
+              ) : (
+                <div className="flex items-center gap-2 text-slate-400 text-xs italic">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8AEBFF]" />
+                  <span>Đang nhận diện mã máy (HWID)...</span>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onCopyHwid}
-                title="Sao chép HWID"
-                className="flex items-center gap-1.5 text-[#8AEBFF] hover:text-white transition-colors text-xs font-medium cursor-pointer flex-shrink-0"
+                disabled={!hwid}
+                title={hwid ? "Sao chép HWID" : "Đang chờ nhận diện HWID"}
+                className={`flex items-center gap-1.5 text-xs font-medium transition-colors flex-shrink-0 ${
+                  hwid
+                    ? "text-[#8AEBFF] hover:text-white cursor-pointer"
+                    : "text-slate-600 cursor-not-allowed opacity-50"
+                }`}
               >
                 {copied ? (
                   <>

@@ -758,3 +758,31 @@
   }
 }
 
+/* ── Inline Field Error Styles ── */
+.admin-login-field-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #dc2626;
+  animation: adminLoginShake 0.25s ease-in-out;
+}
+
+.admin-login-field-error-icon {
+  flex-shrink: 0;
+  color: #dc2626;
+}
+
+.admin-login-input-wrap.has-error {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
+}
+
+@keyframes adminLoginShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+

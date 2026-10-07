@@ -58,10 +58,10 @@ export function DashboardLicenseCard({
 
   const isApproved = profile?.status === "approved" || !profile?.status;
   const statusText = isApproved
-    ? "Đang hoạt động"
+    ? "Đã duyệt"
     : profile?.status === "pending"
-    ? "Chờ phê duyệt"
-    : "Đang bị khóa";
+    ? "Chờ duyệt"
+    : "Hết hạn";
 
   const daysRemaining = profile?.days_remaining ?? 15;
   const totalDays = profile?.total_days ?? 60;

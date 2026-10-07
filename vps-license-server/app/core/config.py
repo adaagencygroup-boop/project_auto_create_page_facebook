@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-in-production"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 giờ
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 525600  # 365 ngày (1 năm)
 
     DATABASE_URL: str = "sqlite:///./vps_license.db"
 

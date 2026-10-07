@@ -18,21 +18,23 @@ export default function DashboardHomePage() {
   const [historyCount, setHistoryCount] = useState<number>(0);
 
   useEffect(() => {
-    const user = localStorage.getItem("username") || "Nguyễn Văn A";
-    setUsername(user);
+    const user = localStorage.getItem("username");
+    if (user) {
+      setUsername(user);
 
-    // Fetch user profile from VPS
-    vpsApi
-      .getMyProfile(user)
-      .then((data) => {
-        if (data) {
-          setProfile(data);
-          if (data.username) setUsername(data.username);
-        }
-      })
-      .catch((err) => {
-        console.warn("Could not fetch user profile:", err);
-      });
+      // Fetch user profile from VPS
+      vpsApi
+        .getMyProfile(user)
+        .then((data) => {
+          if (data) {
+            setProfile(data);
+            if (data.username) setUsername(data.username);
+          }
+        })
+        .catch((err) => {
+          console.warn("Could not fetch user profile:", err);
+        });
+    }
 
     // Fetch support info from VPS
     vpsApi

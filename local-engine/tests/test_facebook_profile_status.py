@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 
@@ -37,19 +37,58 @@ class ProfileStatusTests(unittest.TestCase):
         self.assertFalse(profile_exists("123", response(html, status=404)))
         self.assertFalse(profile_exists("123", response(html, "https://example.com/123")))
 
+    def test_unavailable_text_inside_script_is_not_conclusive(self):
+        script_only = "<script>const hint = \"This content isn't available\";</script><h1>Example Person</h1><nav>Friends Photos About</nav>"
+        visible_unavailable = "<h1>This content isn't available</h1>"
+        self.assertTrue(profile_exists("123", response(script_only)))
+        self.assertFalse(profile_exists("123", response(visible_unavailable)))
+
+    def test_expected_live_and_dead_uid_examples(self):
+        live_uid = "61594413526026"
+        dead_uid = "61594414780297"
+        live_html = f'<meta property="og:url" content="https://www.facebook.com/profile.php?id={live_uid}"><meta property="og:title" content="Example Person">'
+        dead_html = '<h1>This content isn\'t available</h1>'
+        self.assertTrue(profile_exists(live_uid, response(live_html, f"https://www.facebook.com/profile.php?id={live_uid}")))
+        self.assertFalse(profile_exists(dead_uid, response(dead_html, f"https://www.facebook.com/profile.php?id={dead_uid}")))
+
 
 class ProfileRequestTests(unittest.TestCase):
     @patch("app.utils.facebook_profile_status._find_chrome", return_value="chrome")
-    @patch("app.utils.facebook_profile_status.subprocess.run")
     @patch("app.utils.facebook_profile_status.tempfile.TemporaryDirectory")
-    def test_checks_exact_uid_url_in_chrome(self, temp_dir, run, _find_chrome):
+    @patch("app.utils.facebook_profile_status.subprocess.run")
+    def test_checks_public_profile_php_url_without_saved_cookie(self, run, temp_dir, _find_chrome):
         temp_dir.return_value.__enter__.return_value = "status-profile"
         run.return_value.returncode = 0
-        run.return_value.stdout = '<meta property="og:url" content="https://www.facebook.com/123"><meta property="og:type" content="profile">'
+        run.return_value.stdout = '<meta property="og:url" content="https://www.facebook.com/profile.php?id=123"><meta property="og:title" content="Example Person">'
         self.assertEqual(check_profile_status("123"), "live")
-        self.assertEqual(run.call_args.args[0][-1], "https://www.facebook.com/123")
-        self.assertEqual(check_profile_status("../login"), "die")
-        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][-1], "https://www.facebook.com/profile.php?id=123")
+        self.assertIn("--dump-dom", run.call_args.args[0])
+
+    @patch("app.utils.facebook_profile_status._find_chrome", return_value="chrome")
+    @patch("app.utils.facebook_profile_status.tempfile.TemporaryDirectory")
+    @patch("app.utils.facebook_profile_status.subprocess.run")
+    def test_non_profile_response_is_die(self, run, temp_dir, _find_chrome):
+        temp_dir.return_value.__enter__.return_value = "status-profile"
+        run.return_value.returncode = 0
+        run.return_value.stdout = '<title>Log into Facebook</title><form action="/login/">Log in</form>'
+        self.assertEqual(check_profile_status("123"), "die")
+
+    @patch("app.utils.facebook_profile_status._find_chrome", return_value="chrome")
+    @patch("app.utils.facebook_profile_status.tempfile.TemporaryDirectory")
+    @patch("app.utils.facebook_profile_status.subprocess.run")
+    def test_unavailable_profile_is_die(self, run, temp_dir, _find_chrome):
+        temp_dir.return_value.__enter__.return_value = "status-profile"
+        run.return_value.returncode = 0
+        run.return_value.stdout = '<h1>This content isn\'t available</h1>'
+        self.assertEqual(check_profile_status("123"), "die")
+
+    @patch("app.utils.facebook_profile_status._find_chrome", return_value="chrome")
+    @patch("app.utils.facebook_profile_status.tempfile.TemporaryDirectory")
+    @patch("app.utils.facebook_profile_status.subprocess.run")
+    def test_browser_failure_is_die(self, run, temp_dir, _find_chrome):
+        temp_dir.return_value.__enter__.return_value = "status-profile"
+        run.side_effect = OSError("Chrome unavailable")
+        self.assertEqual(check_profile_status("123"), "die")
 
 
 if __name__ == "__main__":

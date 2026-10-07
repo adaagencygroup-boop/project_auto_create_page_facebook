@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { User, UserSessionSummary, api } from "@/lib/api";
 import {
   IconDetailBadge,
@@ -33,6 +34,7 @@ export function AdminDetailDrawer({
   onDelete,
   onViewLogs,
 }: AdminDetailDrawerProps) {
+  const router = useRouter();
   const [sessionData, setSessionData] = useState<UserSessionSummary | null>(null);
 
   useEffect(() => {
@@ -184,7 +186,7 @@ export function AdminDetailDrawer({
                 if (onViewLogs) {
                   onViewLogs(admin);
                 } else {
-                  window.location.href = `/dashboard/audit-log?search=${encodeURIComponent(admin.username)}`;
+                  router.push(`/dashboard/notifications?search=${encodeURIComponent(admin.username)}`);
                 }
               }}
             >

@@ -15,7 +15,8 @@ export default function DesktopRegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [contactInfo, setContactInfo] = useState("");
-  const [hwid, setHwid] = useState("");
+  const [hwid, setHwid] = useState(() => localApi.getCachedHwid());
+  const [hwidLoading, setHwidLoading] = useState(!localApi.getCachedHwid());
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -26,18 +27,25 @@ export default function DesktopRegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
 
   useEffect(() => {
+    let isMounted = true;
     localApi
-      .getHwid()
+      .getHwid(40, 300)
       .then((data) => {
-        if (data && data.hwid) {
+        if (isMounted && data && data.hwid) {
           setHwid(data.hwid);
-        } else {
-          setHwid("HWID-8F3K44-B902-99FA-2C9B");
+          setHwidLoading(false);
         }
       })
-      .catch(() => {
-        setHwid("HWID-8F3K44-B902-99FA-2C9B");
+      .catch((err) => {
+        if (isMounted) {
+          console.warn("Chưa kết nối được Local Engine để lấy HWID:", err);
+          setHwidLoading(false);
+        }
       });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleCopyHwid = () => {
@@ -59,20 +67,20 @@ export default function DesktopRegisterPage() {
   };
 
   const validateUsername = (val: string): string | undefined => {
-    const trimmed = val.trim();
+    const trimmed = val.replace(/\s+/g, "");
     if (!trimmed) {
       return "Vui lòng nhập tên đăng nhập.";
     }
-    if (val.length > 25) {
+    if (trimmed.length > 25) {
       return "Tên đăng nhập không được vượt quá 25 ký tự.";
     }
-    if (!/[a-zA-Z0-9]/.test(val)) {
+    if (!/[a-zA-Z0-9]/.test(trimmed)) {
       return "Tên đăng nhập phải chứa chữ cái hoặc chữ số.";
     }
-    if (/[^a-zA-Z0-9]/.test(val)) {
-      return "Tên đăng nhập không được chứa ký tự đặc biệt.";
+    if (/[^a-zA-Z0-9]/.test(trimmed)) {
+      return "Tên đăng nhập không được chứa ký tự đặc biệt hoặc dấu cách.";
     }
-    if (!/^[a-zA-Z]/.test(val)) {
+    if (!/^[a-zA-Z]/.test(trimmed)) {
       return "Tên đăng nhập phải bắt đầu bằng chữ cái.";
     }
     if (trimmed.length < 3) {
@@ -110,26 +118,24 @@ export default function DesktopRegisterPage() {
   };
 
   const validateContactInfo = (val: string): string | undefined => {
-    const trimmed = val.trim();
-    if (!trimmed) {
+    const digits = val.replace(/\D/g, "");
+    if (!digits) {
       return "Vui lòng nhập số điện thoại liên hệ.";
     }
-    if (!/^[0-9]+$/.test(trimmed)) {
-      return "Số điện thoại chỉ được chứa các chữ số.";
-    }
-    if (trimmed.length > 10) {
-      return "Số điện thoại không được vượt quá 10 chữ số.";
-    }
-    if (!trimmed.startsWith("0")) {
+    if (!digits.startsWith("0")) {
       return "Số điện thoại phải bắt đầu bằng số 0.";
     }
-    if (trimmed.length < 10) {
+    if (digits.length < 10) {
       return "Số điện thoại phải có đủ 10 chữ số.";
+    }
+    if (digits.length > 10) {
+      return "Số điện thoại không được vượt quá 10 chữ số.";
     }
     return undefined;
   };
 
-  const handleUsernameChange = (val: string) => {
+  const handleUsernameChange = (rawVal: string) => {
+    const val = rawVal.replace(/\s+/g, "");
     setUsername(val);
     const err = validateUsername(val);
     setFieldErrors((prev) => {
@@ -183,7 +189,8 @@ export default function DesktopRegisterPage() {
     if (serverError) setServerError("");
   };
 
-  const handleContactInfoChange = (val: string) => {
+  const handleContactInfoChange = (rawVal: string) => {
+    const val = rawVal.replace(/\D/g, "").slice(0, 10);
     setContactInfo(val);
     const err = validateContactInfo(val);
     setFieldErrors((prev) => {
@@ -246,7 +253,27 @@ export default function DesktopRegisterPage() {
     setLoading(true);
 
     try {
-      const res = await vpsApi.register(username.trim(), password, contactInfo.trim(), hwid);
+      let currentHwid = hwid;
+      if (!currentHwid) {
+        try {
+          setHwidLoading(true);
+          const hwidData = await localApi.getHwid(15, 300);
+          if (hwidData && hwidData.hwid) {
+            currentHwid = hwidData.hwid;
+            setHwid(currentHwid);
+          }
+          setHwidLoading(false);
+        } catch {
+          setHwidLoading(false);
+          const errMsg = "Đang khởi động dịch vụ phần cứng (Local Engine), vui lòng chờ vài giây rồi thử lại...";
+          setServerError(errMsg);
+          toast.warning(errMsg, "KẾT NỐI PHẦN CỨNG");
+          setLoading(false);
+          return;
+        }
+      }
+
+      const res = await vpsApi.register(username.trim(), password, contactInfo.trim(), currentHwid);
       if (res && (res.user_id || res.message || res.status === "pending")) {
         setSuccessMsg("Đăng ký tài khoản thành công! Đang chuyển hướng...");
         toast.success("Đăng ký tài khoản thành công! Đang chuyển hướng đến trang chờ kích hoạt...", "ĐĂNG KÝ THÀNH CÔNG");
@@ -302,6 +329,7 @@ export default function DesktopRegisterPage() {
           contactInfo={contactInfo}
           setContactInfo={handleContactInfoChange}
           hwid={hwid}
+          hwidLoading={hwidLoading}
           showPassword={showPassword}
           setShowPassword={setShowPassword}
           showConfirmPassword={showConfirmPassword}
