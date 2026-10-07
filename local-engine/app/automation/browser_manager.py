@@ -33,8 +33,7 @@ from app.automation.proxy_bridge import (
 
 logger = logging.getLogger(__name__)
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PROFILES_DIR = os.path.join(BASE_DIR, "browser_profiles")
+from app.utils.paths import BASE_DIR, PROFILES_DIR, get_profile_path
 
 # ── Quản lý khóa Profile theo UID & Danh sách Driver đang hoạt động ──
 _profile_locks = {}
@@ -96,68 +95,6 @@ def close_all_active_bridges():
         except Exception as e:
             logger.warning(f"Lỗi khi đóng ProxyBridge: {e}")
 
-def close_driver_for_uid(uid: str):
-    """Đóng driver đang chạy của UID nếu có để giải phóng profile lock trước khi mở mới."""
-    with _active_drivers_lock:
-        to_close = [
-            d for d, info in _active_drivers.items()
-            if (isinstance(info, dict) and info.get("uid") == str(uid)) or info == str(uid)
-        ]
-        for d in to_close:
-            try:
-                force_kill_driver(d)
-            except Exception as e:
-                logger.warning(f"Lỗi khi force kill driver cũ cho UID {uid}: {e}")
-            _active_drivers.pop(d, None)
-
-    # Giải phóng Local Proxy Bridge tương ứng của UID
-    close_bridge_for_uid(uid)
-    _cleanup_profile_lockfiles(uid)
-
-def close_scoped_active_drivers(scope: str = "creator", force: bool = False):
-    """Đóng tất cả driver thuộc scope chỉ định (ví dụ khi dừng khẩn cấp Tạo Page)."""
-    with _active_drivers_lock:
-        to_close = [
-            (d, info) for d, info in _active_drivers.items()
-            if isinstance(info, dict) and info.get("scope") == scope
-        ]
-        for d, _info in to_close:
-            _active_drivers.pop(d, None)
-
-    affected_uids = []
-    for d, info in to_close:
-        uid = info.get("uid", "") if isinstance(info, dict) else ""
-        if uid:
-            affected_uids.append(uid)
-        if force:
-            force_kill_driver(d)
-        else:
-            try:
-                d.quit()
-            except Exception as e:
-                logger.warning(f"Lỗi khi force quit browser ({scope}): {e}")
-
-    for uid in affected_uids:
-        close_bridge_for_uid(uid)
-
-    if force:
-        for uid in affected_uids:
-            _cleanup_profile_lockfiles(uid)
-
-    return affected_uids
-
-def close_all_active_drivers():
-    """Đóng tất cả driver đang mở (khi shutdown toàn bộ hệ thống)."""
-    with _active_drivers_lock:
-        drivers = list(_active_drivers.keys())
-        for d in drivers:
-            try:
-                d.quit()
-            except Exception as e:
-                logger.warning(f"Lỗi khi force quit browser: {e}")
-        _active_drivers.clear()
-    close_all_active_bridges()
-
 def force_kill_driver(driver):
     """Cưỡng chế kill tiến trình ChromeDriver và toàn bộ tiến trình con Chrome."""
     killed = False
@@ -183,6 +120,114 @@ def force_kill_driver(driver):
             pass
 
 
+def safe_close_driver(driver):
+    """Đóng driver an toàn bằng driver.quit() để Chrome kịp flush cookies & session xuống đĩa. Fallback force_kill_driver nếu treo."""
+    try:
+        # Nếu dùng detach=True, driver.quit() đôi khi để lại cửa sổ Chrome mở khiến profile bị lock.
+        # Ta đóng các window handles trước:
+        try:
+            for handle in driver.window_handles:
+                driver.switch_to.window(handle)
+                driver.close()
+        except Exception:
+            pass
+        driver.quit()
+        return
+    except Exception as e:
+        logger.debug(f"driver.quit() exception: {e}")
+    force_kill_driver(driver)
+
+
+def close_driver_for_uid(uid: str):
+    """Đóng driver đang chạy của UID nếu có để giải phóng profile lock trước khi mở mới."""
+    with _active_drivers_lock:
+        to_close = [
+            d for d, info in _active_drivers.items()
+            if (isinstance(info, dict) and info.get("uid") == str(uid)) or info == str(uid)
+        ]
+        for d in to_close:
+            _active_drivers.pop(d, None)
+
+    for d in to_close:
+        try:
+            # Trước khi đóng, thử trích xuất cookie mới nhất và lưu vào DB nếu có c_user!
+            try:
+                cookies = extract_cookies_as_string(d)
+                if cookies and "c_user=" in cookies:
+                    from app.database.local_db import SessionLocal, AccountRepo
+                    db_s = SessionLocal()
+                    try:
+                        AccountRepo.update_cookies(db_s, uid, cookies)
+                        AccountRepo.update_login_status(db_s, uid, "logged_in")
+                        logger.info(f"[{uid}] Tự động lưu cookies mới nhất vào DB trước khi đóng browser.")
+                    finally:
+                        db_s.close()
+            except Exception as e_ck:
+                logger.debug(f"[{uid}] Không thể trích xuất cookies trước khi đóng: {e_ck}")
+
+            safe_close_driver(d)
+        except Exception as e:
+            logger.warning(f"Lỗi khi đóng driver cũ cho UID {uid}: {e}")
+
+    # Giải phóng Local Proxy Bridge tương ứng của UID
+    close_bridge_for_uid(uid)
+    _cleanup_profile_lockfiles(uid)
+
+
+def close_scoped_active_drivers(scope: str = "creator", force: bool = False):
+    """Đóng tất cả driver thuộc scope chỉ định (ví dụ khi dừng khẩn cấp Tạo Page)."""
+    with _active_drivers_lock:
+        to_close = [
+            (d, info) for d, info in _active_drivers.items()
+            if isinstance(info, dict) and info.get("scope") == scope
+        ]
+        for d, _info in to_close:
+            _active_drivers.pop(d, None)
+
+    affected_uids = []
+    for d, info in to_close:
+        uid = info.get("uid", "") if isinstance(info, dict) else ""
+        if uid:
+            affected_uids.append(uid)
+        if force:
+            force_kill_driver(d)
+        else:
+            safe_close_driver(d)
+
+    for uid in affected_uids:
+        close_bridge_for_uid(uid)
+
+    if force:
+        for uid in affected_uids:
+            _cleanup_profile_lockfiles(uid)
+
+    return affected_uids
+
+
+def close_all_active_drivers():
+    """Đóng tất cả driver đang mở (khi shutdown toàn bộ hệ thống)."""
+    with _active_drivers_lock:
+        drivers = list(_active_drivers.keys())
+        for d in drivers:
+            try:
+                safe_close_driver(d)
+            except Exception as e:
+                logger.warning(f"Lỗi khi force quit browser: {e}")
+        _active_drivers.clear()
+    close_all_active_bridges()
+
+
+def extract_cookies_as_string(driver: webdriver.Chrome) -> str:
+    """Trích xuất cookies từ driver hiện tại thành chuỗi name=value;... chuẩn."""
+    try:
+        cookies = driver.get_cookies()
+        if cookies:
+            return "; ".join([f"{c['name']}={c['value']}" for c in cookies if c.get("name") and c.get("value")])
+    except Exception:
+        pass
+    return ""
+
+
 def _cleanup_profile_lockfiles(uid: str):
     """Xóa các file lock Chrome còn sót lại sau khi đóng."""
     profile_path = get_profile_path(uid)
@@ -200,13 +245,6 @@ def _cleanup_profile_lockfiles(uid: str):
                 os.remove(p)
             except Exception:
                 pass
-
-
-def get_profile_path(uid: str) -> str:
-    """Trả về đường dẫn profile Chrome cho UID."""
-    path = os.path.join(PROFILES_DIR, str(uid))
-    os.makedirs(path, exist_ok=True)
-    return path
 
 
 def create_driver(
@@ -256,6 +294,15 @@ def create_driver(
     options.add_argument("--disable-extensions")
     options.add_argument("--lang=vi-VN")
     options.add_argument("--window-size=1280,900")
+
+    # Anti-Crash exit flag & tắt thông báo khó chịu
+    options.add_experimental_option("prefs", {
+        "profile.default_content_setting_values.notifications": 2,
+        "credentials_enable_service": False,
+        "profile.password_manager_enabled": False,
+        "profile.exit_type": "Normal",
+        "profile.exited_cleanly": True,
+    })
 
     # User-Agent thật
     options.add_argument(
@@ -427,20 +474,17 @@ def load_cookies(driver: webdriver.Chrome, cookie_string: str):
     Nạp cookie string vào browser sau khi đã truy cập domain facebook.com.
     Cookie string định dạng: name=value; name2=value2
     """
-    driver.get("https://www.facebook.com")
-    time.sleep(1)
+    if not cookie_string or not cookie_string.strip() or "c_user=" not in cookie_string:
+        logger.info("load_cookies: cookie_string không có c_user hoặc rỗng, giữ nguyên cookie profile hiện tại.")
+        return
 
-    # Chỉ xóa cookie cũ nếu trong browser chưa có phiên đăng nhập c_user hợp lệ
     try:
-        current_cuser = driver.get_cookie("c_user")
-        if not (current_cuser and current_cuser.get("value")):
-            driver.delete_all_cookies()
-        else:
-            logger.info("Phiên c_user đang hoạt động, giữ nguyên cookie và nạp bổ sung.")
-    except Exception:
-        pass
+        driver.get("https://www.facebook.com")
+        time.sleep(1)
+    except Exception as e:
+        logger.warning(f"Lỗi truy cập facebook.com khi nạp cookie: {e}")
 
-    # Parse và thêm từng cookie
+    # Parse và thêm/ghi đè từng cookie (không dùng delete_all_cookies để giữ các token thiết bị và profile storage)
     for cookie_part in cookie_string.split(";"):
         cookie_part = cookie_part.strip()
         if "=" in cookie_part:

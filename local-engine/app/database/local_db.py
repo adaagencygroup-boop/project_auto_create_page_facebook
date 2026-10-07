@@ -15,9 +15,11 @@ from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
 logger = logging.getLogger(__name__)
 
-# Đường dẫn DB: đặt cạnh file thực thi
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DB_PATH = os.path.join(BASE_DIR, "local_data.db")
+from app.utils.paths import DB_PATH, BASE_DIR, sync_dev_data_if_needed
+
+# Đồng bộ dữ liệu cũ nếu chạy bản đóng gói .exe lần đầu
+sync_dev_data_if_needed()
+
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(
@@ -181,21 +183,21 @@ class AccountRepo:
 
     @staticmethod
     def upsert(db: Session, data: dict, owner_username: Optional[str] = None) -> FbAccount:
-        """Thêm mới hoặc cập nhật nếu UID đã tồn tại theo từng owner."""
+        """Thêm mới hoặc cập nhật nếu UID đã tồn tại."""
         owner = (owner_username or data.get("owner_username") or "").strip()
         if owner:
             data["owner_username"] = owner
 
-        query = db.query(FbAccount).filter(FbAccount.uid == data["uid"])
-        if owner:
-            query = query.filter(FbAccount.owner_username == owner)
-        existing = query.first()
+        # UID là duy nhất trong bảng fb_accounts (ix_fb_accounts_uid). Tìm account theo UID
+        existing = db.query(FbAccount).filter(FbAccount.uid == data["uid"]).first()
 
         if existing:
             for key, value in data.items():
                 if key == "login_status" and existing.login_status == "logged_in" and value == "not_logged_in":
                     continue
                 setattr(existing, key, value)
+            if owner:
+                existing.owner_username = owner
             db.commit()
             db.refresh(existing)
             return existing
@@ -222,6 +224,19 @@ class AccountRepo:
                 account.status_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
             if profile_name:
                 account.profile_name = profile_name
+            db.commit()
+
+    @staticmethod
+    def update_cookies(db: Session, uid: str, cookie_str: str, owner_username: Optional[str] = None):
+        """Lưu chuỗi cookie mới nhất đã trích xuất từ phiên đăng nhập thực tế của Chrome."""
+        if not cookie_str or not cookie_str.strip():
+            return
+        query = db.query(FbAccount).filter(FbAccount.uid == uid)
+        if owner_username and owner_username.strip():
+            query = query.filter(FbAccount.owner_username == owner_username.strip())
+        account = query.first()
+        if account:
+            account.cookie = cookie_str.strip()
             db.commit()
 
     @staticmethod

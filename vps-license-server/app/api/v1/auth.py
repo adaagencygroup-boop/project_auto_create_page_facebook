@@ -103,6 +103,19 @@ def _create_session(db: Session, user: User, request: Request, token: str) -> Us
     db.commit()
     db.refresh(session)
     
+    # Bắn thông báo Realtime SSE tới Web Admin để cập nhật trạng thái Online
+    try:
+        from app.api.v1.admin import broadcast_admin_event
+        broadcast_admin_event("USER_STATUS_CHANGE", {
+            "user_id": user.id,
+            "username": user.username,
+            "action": "login",
+            "is_online": True,
+            "last_active_at": now.isoformat() + "Z",
+        })
+    except Exception as e:
+        logger.warning(f"Failed to broadcast login SSE: {e}")
+
     logger.info(f"Created session for {user.username}: IP={ip_address}, Device={device_type}, Browser={browser}")
     return session
 
@@ -125,7 +138,7 @@ def _calculate_days_remaining(user: User, now: Optional[datetime] = None) -> int
 
 
 @router.post("/register", status_code=201)
-async def register(req: RegisterRequest, db: Session = Depends(get_db)):
+def register(req: RegisterRequest, db: Session = Depends(get_db)):
     """Đăng ký tài khoản mới. Status mặc định là 'pending'."""
     # ─── Validate Username ───
     trimmed_username = req.username.strip() if req.username else ""
@@ -225,8 +238,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
         role="user",
     )
     db.add(user)
-    db.commit()
-    db.refresh(user)
+    db.flush()
 
     # Tạo thông báo cho Admin
     notification = SystemNotification(
@@ -237,7 +249,6 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     )
     db.add(notification)
     db.commit()
-    db.refresh(notification)
 
     # Bắn thông báo Realtime SSE cho Web Admin
     try:
@@ -352,7 +363,7 @@ async def verify_license(
 
 
 @router.get("/me", response_model=UserProfileResponse)
-async def get_my_profile(
+def get_my_profile(
     username: Optional[str] = None,
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db)
@@ -701,6 +712,20 @@ async def logout_session(
         s.last_active_at = now
     
     db.commit()
+
+    # Bắn thông báo Realtime SSE tới Web Admin để chốt thời gian logout và chuyển trạng thái Offline ngay tức thì
+    try:
+        from app.api.v1.admin import broadcast_admin_event
+        broadcast_admin_event("USER_STATUS_CHANGE", {
+            "user_id": user.id,
+            "username": user.username,
+            "action": "logout",
+            "is_online": False,
+            "last_active_at": now.isoformat() + "Z",
+        })
+    except Exception as e:
+        logger.warning(f"Failed to broadcast logout SSE: {e}")
+
     logger.info(f"All active sessions logged out for user {username}")
     return {"success": True, "message": "Đăng xuất thành công"}
 

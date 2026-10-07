@@ -3,39 +3,96 @@ local_engine.py
 Entry point chính của Local Python Worker.
 Chạy FastAPI server tại http://127.0.0.1:28129
 """
+import copy
+import io
 import logging
 import os
 import sys
 
-if hasattr(sys.stdout, "reconfigure"):
+# ─── SafeStream chống crash AttributeError: 'NoneType' object has no attribute 'isatty' khi đóng gói GUI .exe ───
+class SafeStream:
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, log_path=None):
+        self._log_path = log_path
+
+    def write(self, s):
+        if not s:
+            return 0
+        if self._log_path:
+            try:
+                with open(self._log_path, "a", encoding="utf-8", errors="replace") as f:
+                    f.write(s)
+            except Exception:
+                pass
+        return len(s)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+    def reconfigure(self, **kwargs):
+        pass
+
+if sys.stdout is None:
+    sys.stdout = SafeStream()
+elif hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+if sys.stderr is None:
+    sys.stderr = SafeStream()
+elif hasattr(sys.stderr, "reconfigure"):
+    try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
 
+if sys.stdin is None:
+    sys.stdin = io.StringIO()
+
 from contextlib import asynccontextmanager
 
 import uvicorn
+from uvicorn.config import LOGGING_CONFIG
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 # Thêm thư mục gốc vào sys.path để import được tất cả module
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from app.utils.paths import LOG_PATH, PROFILES_DIR, ASSETS_DIR, BASE_DIR
 from app.database.local_db import init_db
 from app.local_api.routes import router
 
 # ─── Cấu hình logging ───
+handlers = [logging.FileHandler(LOG_PATH, encoding="utf-8")]
+if sys.stdout and not isinstance(sys.stdout, SafeStream):
+    handlers.append(logging.StreamHandler(sys.stdout))
+else:
+    handlers.append(logging.StreamHandler(SafeStream()))
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler("local_engine.log", encoding="utf-8"),
-    ]
+    handlers=handlers,
 )
 logger = logging.getLogger(__name__)
+
+
+def get_safe_uvicorn_log_config():
+    """Tạo cấu hình log uvicorn an toàn, tắt màu sắc hoàn toàn để không bao giờ gọi isatty() trên stdout."""
+    cfg = copy.deepcopy(LOGGING_CONFIG)
+    if "formatters" in cfg:
+        for fmt in cfg["formatters"].values():
+            if isinstance(fmt, dict):
+                fmt["use_colors"] = False
+    return cfg
 
 
 @asynccontextmanager
@@ -43,6 +100,7 @@ async def lifespan(app: FastAPI):
     """Startup / Shutdown lifecycle."""
     logger.info("=" * 60)
     logger.info("  Local Engine starting up on http://127.0.0.1:28129")
+    logger.info(f"  Persistent Storage Root: {BASE_DIR}")
     logger.info("=" * 60)
 
     # Khởi tạo database khi startup
@@ -50,7 +108,7 @@ async def lifespan(app: FastAPI):
     logger.info("✅ Local database initialized")
 
     # Tạo thư mục cần thiết
-    for folder in ["browser_profiles", "generated_assets"]:
+    for folder in [PROFILES_DIR, ASSETS_DIR]:
         os.makedirs(folder, exist_ok=True)
 
     yield
@@ -121,5 +179,6 @@ if __name__ == "__main__":
             port=args.port,
             reload=False,
             log_level="info",
+            log_config=get_safe_uvicorn_log_config(),
         )
 

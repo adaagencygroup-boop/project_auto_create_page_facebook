@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, User, getCurrentAdminUser } from "@/lib/api";
+import { api, User, ActivityLog, getCurrentAdminUser } from "@/lib/api";
 import { LogoutNoticeModal } from "@/components/LogoutNoticeModal";
 import { isValidPhoneNumber, isValidPassword, validatePassword } from "@/lib/validation";
 import {
@@ -15,6 +15,8 @@ import {
   EyeOff,
   Phone,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Ban,
   Unlock,
   Trash2,
@@ -22,6 +24,19 @@ import {
   User as UserIcon,
   Calendar,
 } from "lucide-react";
+
+function getPageNumbers(current: number, total: number): (number | string)[] {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 3) {
+    return [1, 2, 3, "...", total];
+  }
+  if (current >= total - 2) {
+    return [1, "...", total - 2, total - 1, total];
+  }
+  return [1, "...", current, "...", total];
+}
 
 // Figma User avatar SVG
 function FigmaUserAvatarIcon() {
@@ -70,9 +85,12 @@ export default function UserEditPage() {
   const userId = params?.id ? Number(params.id) : null;
 
   const [user, setUser] = useState<User | null>(null);
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [copiedHwid, setCopiedHwid] = useState(false);
+  const [logPage, setLogPage] = useState(1);
+  const [logPageSize, setLogPageSize] = useState(5);
 
   // Form states
   const [username, setUsername] = useState<string>("");
@@ -98,7 +116,10 @@ export default function UserEditPage() {
     if (!userId) return;
     setLoading(true);
     try {
-      const users = await api.getUsers();
+      const [users, logsData] = await Promise.all([
+        api.getUsers(),
+        api.getActivityLogs(200).catch(() => [] as ActivityLog[]),
+      ]);
       const found = users.find((u) => u.id === userId);
       if (found) {
         if (found.status === "rejected") {
@@ -119,6 +140,13 @@ export default function UserEditPage() {
         } else {
           const defaultExp = new Date(Date.now() + 30 * 86400000);
           setExpiryDateInput(formatDateToInput(defaultExp.toISOString()));
+        }
+
+        if (logsData) {
+          const userLogs = logsData.filter(
+            (l) => l.target_uid === userId || (found && l.target_username === found.username)
+          );
+          setActivityLogs(userLogs);
         }
       }
     } catch (e) {
@@ -429,46 +457,99 @@ export default function UserEditPage() {
   };
 
   const regTime = getTimestamp(user.created_at);
-  const resetHwidTime = getTimestamp(user.last_hwid_reset_at);
 
-  // Simulated activity logs matching Figma design
-  const logs = [
-    {
-      id: 1,
-      time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
-      rawTime: regTime,
-      action: "Đăng ký tài khoản",
-      tone: "slate",
-      info: "Tạo tài khoản mới từ form người dùng",
-      executor: "—",
-    },
-    ...(user.status === "approved" || user.expired_at
+  const dbLogItems = activityLogs.map((log) => {
+    const rawTime = getTimestamp(log.created_at);
+    let action = log.action_type;
+    let info = log.change_detail || "—";
+    let tone: "green" | "amber" | "red" | "blue" | "slate" = "blue";
+
+    if (log.action_type === "ban_user") {
+      action = "Khóa người dùng";
+      info = "Thay đổi trạng thái sang Đã khoá";
+      tone = "red";
+    } else if (log.action_type === "unban_user") {
+      action = "Mở khóa người dùng";
+      info = "Mở khóa và khôi phục trạng thái tài khoản";
+      tone = "green";
+    } else if (log.action_type === "reset_hwid") {
+      action = "Reset HWID";
+      info = log.change_detail ? `HWID mới: ${log.change_detail}` : "Đã reset HWID";
+      tone = "blue";
+    } else if (log.action_type === "approve_user") {
+      action = "Duyệt người dùng";
+      info = log.change_detail || "Cấp license sử dụng";
+      tone = "green";
+    } else if (log.action_type === "extend_license") {
+      action = "Gia hạn license";
+      info = log.change_detail || "Gia hạn thời hạn sử dụng";
+      tone = "green";
+    } else if (log.action_type === "reject_user") {
+      action = "Từ chối đăng ký";
+      info = log.change_detail || "Từ chối tài khoản";
+      tone = "red";
+    } else if (log.action_type === "delete_user") {
+      action = "Xóa người dùng";
+      info = log.change_detail || "Xóa tài khoản khỏi hệ thống";
+      tone = "red";
+    } else if (log.action_type === "edit_user") {
+      action = "Cập nhật người dùng";
+      info = log.change_detail || "Chỉnh sửa thông tin tài khoản";
+      tone = "blue";
+    }
+
+    return {
+      id: `db-${log.id}`,
+      time: log.created_at ? formatUtcDateTime(log.created_at) : "—",
+      rawTime,
+      action,
+      tone,
+      info,
+      executor: log.admin_username || "admin",
+    };
+  });
+
+  const hasBanLog = dbLogItems.some((l) => l.action === "Khóa người dùng");
+  const fallbackBanLog =
+    user.status === "banned" && !hasBanLog
       ? [
+          {
+            id: "fallback-ban",
+            time: formatUtcDateTime(user.created_at || new Date().toISOString()),
+            rawTime: regTime + 2000,
+            action: "Khóa người dùng",
+            tone: "red" as const,
+            info: "Thay đổi trạng thái sang Đã khoá",
+            executor: "admin",
+          },
+        ]
+      : [];
+
+  const baseRegLog = user.created_at
+    ? [
         {
-          id: 2,
-          time: user.created_at ? formatUtcDateTime(user.created_at) : "—",
-          rawTime: regTime + 1000,
-          action: "Duyệt người dùng",
-          tone: "green",
-          info: user.days_remaining ? `Cấp license ${user.days_remaining} ngày` : "Cấp license 30 ngày dùng thử",
-          executor: "admin",
+          id: "base-reg",
+          time: formatUtcDateTime(user.created_at),
+          rawTime: regTime,
+          action: "Đăng ký tài khoản",
+          tone: "slate" as const,
+          info: "Tạo tài khoản mới",
+          executor: user.username,
         },
       ]
-      : []),
-    ...(user.last_hwid_reset_at || user.hwid
-      ? [
-        {
-          id: 3,
-          time: user.last_hwid_reset_at ? formatUtcDateTime(user.last_hwid_reset_at) : formatUtcDateTime(new Date().toISOString()),
-          rawTime: resetHwidTime || Date.now(),
-          action: "Reset HWID",
-          tone: "blue",
-          info: user.hwid ? `HWID mới: ${user.hwid.slice(0, 6)}...` : "Đã reset HWID",
-          executor: "admin",
-        },
-      ]
-      : []),
-  ].sort((a, b) => b.rawTime - a.rawTime);
+    : [];
+
+  const logs = [...dbLogItems, ...fallbackBanLog, ...baseRegLog].sort((a, b) => b.rawTime - a.rawTime);
+
+  const totalLogItems = logs.length;
+  const totalLogPages = Math.max(1, Math.ceil(totalLogItems / logPageSize));
+  const safeLogPage = Math.min(logPage, totalLogPages);
+  const paginatedLogs = logs.slice(
+    (safeLogPage - 1) * logPageSize,
+    safeLogPage * logPageSize
+  );
+  const logRangeStart = totalLogItems === 0 ? 0 : (safeLogPage - 1) * logPageSize + 1;
+  const logRangeEnd = Math.min(safeLogPage * logPageSize, totalLogItems);
 
   return (
     <div className="w-full max-w-[1280px] mx-auto px-6 py-8 flex flex-col gap-6 bg-[#F5F7FB] min-h-[calc(100vh-65px)]">
@@ -701,7 +782,7 @@ export default function UserEditPage() {
                       passwordError || (password.trim() !== "" && !isValidPassword(password))
                         ? "border-red-500 focus:border-red-500 focus:ring-red-100"
                         : "border-[#E2E8F0] focus:border-blue-500 focus:ring-blue-100"
-                    } rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all`}
+                    } rounded-lg pl-3 pr-10 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all [&::-ms-reveal]:hidden [&::-ms-clear]:hidden`}
                   />
                   <button
                     type="button"
@@ -783,7 +864,7 @@ export default function UserEditPage() {
                 </h3>
               </div>
               <span className="text-xs font-medium text-[#64748B] bg-slate-100/70 px-2.5 py-1 rounded-full">
-                {logs.length} sự kiện ghi nhận
+                {totalLogItems} sự kiện ghi nhận
               </span>
             </div>
 
@@ -806,62 +887,141 @@ export default function UserEditPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9]">
-                  {logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="px-4 py-3.5 text-xs text-[#475569] whitespace-nowrap">
-                        {log.time}
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wide border ${log.tone === "green"
-                            ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
-                            : log.tone === "blue"
-                              ? "bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]"
-                              : "bg-[#F1F5F9] border-[#E2E8F0] text-[#334155]"
-                            }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${log.tone === "green"
-                              ? "bg-[#10B981]"
-                              : log.tone === "blue"
-                                ? "bg-[#3B82F6]"
-                                : "bg-[#64748B]"
-                              }`}
-                          />
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#334155]">
-                        {log.info.includes("HWID mới:") ? (
-                          <>
-                            HWID mới:{" "}
-                            <span className="font-mono font-medium text-blue-600">
-                              {log.info.replace("HWID mới:", "").trim()}
-                            </span>
-                          </>
-                        ) : (
-                          log.info
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        {log.executor === "admin" ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600">
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>admin</span>
-                          </span>
-                        ) : log.executor === "—" ? (
-                          <span className="text-slate-400 text-sm">—</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#475569]">
-                            <UserIcon className="w-3.5 h-3.5" />
-                            <span>{log.executor}</span>
-                          </span>
-                        )}
+                  {paginatedLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="text-center py-6 px-4 text-slate-400 text-xs">
+                        Chưa có lịch sử hoạt động
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    paginatedLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="px-4 py-3.5 text-xs text-[#475569] whitespace-nowrap">
+                          {log.time}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wide border ${
+                              log.tone === "green"
+                                ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
+                                : log.tone === "blue"
+                                ? "bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]"
+                                : log.tone === "red"
+                                ? "bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]"
+                                : "bg-[#F1F5F9] border-[#E2E8F0] text-[#334155]"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                log.tone === "green"
+                                  ? "bg-[#10B981]"
+                                  : log.tone === "blue"
+                                  ? "bg-[#3B82F6]"
+                                  : log.tone === "red"
+                                  ? "bg-[#EF4444]"
+                                  : "bg-[#64748B]"
+                              }`}
+                            />
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#334155]">
+                          {log.info.includes("HWID mới:") ? (
+                            <>
+                              HWID mới:{" "}
+                              <span className="font-mono font-medium text-blue-600">
+                                {log.info.replace("HWID mới:", "").trim()}
+                              </span>
+                            </>
+                          ) : (
+                            log.info
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          {log.executor === "admin" ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600">
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>admin</span>
+                            </span>
+                          ) : log.executor === "—" ? (
+                            <span className="text-slate-400 text-sm">—</span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#475569]">
+                              <UserIcon className="w-3.5 h-3.5" />
+                              <span>{log.executor}</span>
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Pagination Controls */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#F1F5F9]">
+              <p className="text-xs text-[#64748B]">
+                Hiển thị <span className="font-semibold text-[#1E293B]">{logRangeStart} - {logRangeEnd}</span> của <span className="font-semibold text-[#1E293B]">{totalLogItems}</span> sự kiện
+                {totalLogPages > 0 && (
+                  <span className="text-slate-400"> (Trang <span className="font-semibold text-[#1E293B]">{safeLogPage} / {totalLogPages}</span>)</span>
+                )}
+              </p>
+              <div className="flex items-center gap-3">
+                <div className="relative flex items-center">
+                  <select
+                    value={logPageSize}
+                    onChange={(e) => {
+                      setLogPageSize(Number(e.target.value));
+                      setLogPage(1);
+                    }}
+                    className="appearance-none h-8 bg-white border border-[#E2E8F0] rounded-lg pl-2.5 pr-7 text-xs font-medium text-[#334155] focus:outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    {[5, 10, 20].map((n) => (
+                      <option key={n} value={n}>{n} / trang</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="absolute right-2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safeLogPage <= 1}
+                    onClick={() => setLogPage(safeLogPage - 1)}
+                    className="w-8 h-8 rounded-lg border border-[#E2E8F0] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="Trang trước"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  {getPageNumbers(safeLogPage, totalLogPages).map((p, idx) =>
+                    typeof p === "number" ? (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setLogPage(p)}
+                        className={`w-8 h-8 rounded-lg text-xs font-semibold transition-colors ${
+                          p === safeLogPage
+                            ? "bg-blue-600 text-white shadow-sm"
+                            : "border border-[#E2E8F0] text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ) : (
+                      <span key={`ellipsis-${idx}`} className="px-1 text-slate-400 text-xs">...</span>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    disabled={safeLogPage >= totalLogPages}
+                    onClick={() => setLogPage(safeLogPage + 1)}
+                    className="w-8 h-8 rounded-lg border border-[#E2E8F0] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="Trang sau"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

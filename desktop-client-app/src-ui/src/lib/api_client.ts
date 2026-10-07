@@ -19,7 +19,17 @@ export function getVpsBase(): string {
 }
 
 function getLocalEngineBase(): string {
-  if (typeof window !== "undefined") return "/local-api";
+  if (typeof window !== "undefined") {
+    if (
+      (window as any).__TAURI__ ||
+      window.location.protocol === "tauri:" ||
+      window.location.protocol === "file:" ||
+      process.env.NODE_ENV === "production"
+    ) {
+      return "http://127.0.0.1:28129";
+    }
+    return "/local-api";
+  }
   return "http://127.0.0.1:28129";
 }
 
@@ -304,10 +314,62 @@ export const localApi = {
       headers: getLocalHeaders(),
     }).then((r) => r.json()),
 
-  getHwid: (): Promise<{ hwid: string }> =>
-    fetch(`${getLocalEngineBase()}/hwid`, {
-      headers: getLocalHeaders(),
-    }).then((r) => r.json()),
+  getCachedHwid: (): string => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("fb_automator_hwid");
+        if (cached && cached.trim() && !cached.includes("HWID-8F3K44")) {
+          return cached.trim();
+        }
+      } catch (_) {}
+    }
+    return "";
+  },
+
+  getHwid: async (maxRetries = 35, delayMs = 300): Promise<{ hwid: string }> => {
+    let lastError: any = null;
+    const base = getLocalEngineBase();
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+        const r = await fetch(`${base}/hwid`, {
+          headers: getLocalHeaders(),
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        if (r.ok) {
+          const data = await r.json();
+          if (
+            data &&
+            data.hwid &&
+            typeof data.hwid === "string" &&
+            data.hwid.trim() &&
+            data.hwid !== "UNKNOWN"
+          ) {
+            const cleanHwid = data.hwid.trim();
+            if (typeof window !== "undefined") {
+              try {
+                localStorage.setItem("fb_automator_hwid", cleanHwid);
+              } catch (_) {}
+            }
+            return { hwid: cleanHwid };
+          }
+        }
+      } catch (err) {
+        lastError = err;
+      }
+
+      if (attempt < maxRetries - 1) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+
+    throw lastError || new Error("Không thể kết nối đến Local Engine để nhận diện HWID");
+  },
 
   importAccounts: (accounts: Account[], checkStatus = false): Promise<{ imported: number; errors: Array<{ uid: string; error: string }>; checking: number }> => {
     const user = getAuthUser();

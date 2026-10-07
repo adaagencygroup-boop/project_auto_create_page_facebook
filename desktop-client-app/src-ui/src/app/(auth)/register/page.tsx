@@ -15,7 +15,8 @@ export default function DesktopRegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [contactInfo, setContactInfo] = useState("");
-  const [hwid, setHwid] = useState("");
+  const [hwid, setHwid] = useState(() => localApi.getCachedHwid());
+  const [hwidLoading, setHwidLoading] = useState(!localApi.getCachedHwid());
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -26,18 +27,25 @@ export default function DesktopRegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
 
   useEffect(() => {
+    let isMounted = true;
     localApi
-      .getHwid()
+      .getHwid(40, 300)
       .then((data) => {
-        if (data && data.hwid) {
+        if (isMounted && data && data.hwid) {
           setHwid(data.hwid);
-        } else {
-          setHwid("HWID-8F3K44-B902-99FA-2C9B");
+          setHwidLoading(false);
         }
       })
-      .catch(() => {
-        setHwid("HWID-8F3K44-B902-99FA-2C9B");
+      .catch((err) => {
+        if (isMounted) {
+          console.warn("Chưa kết nối được Local Engine để lấy HWID:", err);
+          setHwidLoading(false);
+        }
       });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleCopyHwid = () => {
@@ -245,7 +253,27 @@ export default function DesktopRegisterPage() {
     setLoading(true);
 
     try {
-      const res = await vpsApi.register(username.trim(), password, contactInfo.trim(), hwid);
+      let currentHwid = hwid;
+      if (!currentHwid) {
+        try {
+          setHwidLoading(true);
+          const hwidData = await localApi.getHwid(15, 300);
+          if (hwidData && hwidData.hwid) {
+            currentHwid = hwidData.hwid;
+            setHwid(currentHwid);
+          }
+          setHwidLoading(false);
+        } catch {
+          setHwidLoading(false);
+          const errMsg = "Đang khởi động dịch vụ phần cứng (Local Engine), vui lòng chờ vài giây rồi thử lại...";
+          setServerError(errMsg);
+          toast.warning(errMsg, "KẾT NỐI PHẦN CỨNG");
+          setLoading(false);
+          return;
+        }
+      }
+
+      const res = await vpsApi.register(username.trim(), password, contactInfo.trim(), currentHwid);
       if (res && (res.user_id || res.message || res.status === "pending")) {
         setSuccessMsg("Đăng ký tài khoản thành công! Đang chuyển hướng...");
         toast.success("Đăng ký tài khoản thành công! Đang chuyển hướng đến trang chờ kích hoạt...", "ĐĂNG KÝ THÀNH CÔNG");
@@ -301,6 +329,7 @@ export default function DesktopRegisterPage() {
           contactInfo={contactInfo}
           setContactInfo={handleContactInfoChange}
           hwid={hwid}
+          hwidLoading={hwidLoading}
           showPassword={showPassword}
           setShowPassword={setShowPassword}
           showConfirmPassword={showConfirmPassword}

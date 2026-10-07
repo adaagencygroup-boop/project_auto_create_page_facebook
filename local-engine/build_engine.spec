@@ -10,10 +10,7 @@ a = Analysis(
     ['local_engine.py'],
     pathex=[os.getcwd()],
     binaries=[],
-    datas=[
-        # Thêm các file tĩnh nếu cần
-        ('.env', '.'),
-    ],
+    datas=[('.env', '.')] if os.path.exists('.env') else [],
     hiddenimports=[
         'uvicorn.logging',
         'uvicorn.loops',
@@ -28,6 +25,10 @@ a = Analysis(
         'fastapi',
         'sqlalchemy.dialects.sqlite',
         'selenium',
+        'selenium.webdriver.chrome.service',
+        'selenium.webdriver.common.by',
+        'selenium.webdriver.support.ui',
+        'selenium.webdriver.support.expected_conditions',
         'PIL',
         'PIL.Image',
         'PIL.ImageDraw',
@@ -40,6 +41,9 @@ a = Analysis(
         'Crypto.Util.Padding',
         'webdriver_manager',
         'webdriver_manager.chrome',
+        'aiofiles',
+        'httpx',
+        'app.utils.paths',
     ],
     hookspath=[],
     hooksconfig={},
@@ -73,5 +77,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='icon.ico',         # Đặt file icon.ico vào thư mục local-engine/
+    icon='icon.ico' if os.path.exists('icon.ico') else None,
 )

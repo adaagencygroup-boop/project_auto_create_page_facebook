@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Account } from "@/lib/api_client";
 import { useToast } from "@/components/common/Alert";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 import {
   Braces, Check, ChevronDown, CircleCheck, Eye, EyeOff, Info, ListFilter,
   ShieldCheck, Sparkles, Trash2, Upload, UserRoundPlus, X,
@@ -196,6 +197,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
   const [delimiter, setDelimiter] = useState("|");
   const [columnMap, setColumnMap] = useState<AccountField[]>(DEFAULT_MAPPING);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [showOverwriteConfirm, setShowOverwriteConfirm] = useState(false);
   const [checkAfterImport, setCheckAfterImport] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -205,8 +207,18 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
     setMounted(true);
   }, []);
 
+  const handleToggleSkipDuplicates = (checked: boolean) => {
+    if (!checked) {
+      // Khi người dùng bấm BỎ TÍCH -> hiển thị Confirm Dialog để xác nhận ghi đè
+      setShowOverwriteConfirm(true);
+    } else {
+      // Khi người dùng tích lại -> bật lại chế độ tự động bỏ qua trùng lặp
+      setSkipDuplicates(true);
+    }
+  };
+
   const lines = useMemo(
-    () => rawText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 10000),
+    () => rawText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 100),
     [rawText],
   );
 
@@ -322,6 +334,16 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
     // 1. Kiểm tra dữ liệu rỗng
     if (!rawText.trim() || !lines.length) {
       toast.error("Vui lòng dán dữ liệu tài khoản vào khung nhập!", "LỖI NHẬP TÀI KHOẢN");
+      return;
+    }
+
+    // Kiểm tra giới hạn tối đa 100 tài khoản
+    const totalLinesCount = rawText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).length;
+    if (totalLinesCount > 100) {
+      toast.error(
+        `Bạn đang nhập ${totalLinesCount} tài khoản. Hệ thống chỉ cho phép tối đa 100 tài khoản cho mỗi lần import!`,
+        "VƯỢT QUÁ GIỚI HẠN"
+      );
       return;
     }
 
@@ -465,7 +487,7 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
                   <Braces className="h-4 w-4 text-[#18B9F5]" />Dữ liệu tài khoản
                 </h3>
                 <span className="rounded-full border border-[#2A4059] bg-[#18283A] px-3 py-1 text-[11px] font-medium font-mono tracking-[.08em] text-[#2CB9F2]">
-                  {lines.length.toLocaleString("vi-VN")} / 10,000 dòng
+                  {lines.length.toLocaleString("vi-VN")} / 100 dòng
                 </span>
               </div>
 
@@ -679,20 +701,61 @@ export default function DynamicImportModal({ isOpen, onClose, onImport, existing
             </section>
 
           <div className="mt-5 flex flex-col gap-3 rounded-xl bg-[#171F2C] px-4 py-3 text-[12px] font-inter text-[#BCC5D5] lg:flex-row lg:items-center lg:justify-between">
-            <label className="flex cursor-pointer items-center gap-2.5"><input type="checkbox" checked={skipDuplicates} onChange={(event) => setSkipDuplicates(event.target.checked)} className="peer sr-only" /><span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${skipDuplicates ? "bg-[#387FE8]" : "bg-transparent"}`}><Check className={`h-3.5 w-3.5 ${skipDuplicates ? "opacity-100" : "opacity-0"}`} /></span>Tự động bỏ qua UID trùng lặp trong hệ thống</label>
-            <label className="flex cursor-pointer items-center gap-2.5"><input type="checkbox" checked={checkAfterImport} onChange={(event) => setCheckAfterImport(event.target.checked)} className="peer sr-only" /><span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${checkAfterImport ? "bg-[#387FE8]" : "bg-transparent"}`}><Check className={`h-3.5 w-3.5 ${checkAfterImport ? "opacity-100" : "opacity-0"}`} /></span>Đánh dấu kiểm tra Live/Die sau khi import</label>
+            <label className="flex cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={skipDuplicates}
+                onChange={(event) => handleToggleSkipDuplicates(event.target.checked)}
+                className="peer sr-only"
+              />
+              <span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${skipDuplicates ? "bg-[#387FE8]" : "bg-transparent"}`}>
+                <Check className={`h-3.5 w-3.5 ${skipDuplicates ? "opacity-100" : "opacity-0"}`} />
+              </span>
+              Tự động bỏ qua UID trùng lặp trong hệ thống
+            </label>
+            <label className="flex cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={checkAfterImport}
+                onChange={(event) => setCheckAfterImport(event.target.checked)}
+                className="peer sr-only"
+              />
+              <span className={`flex h-5 w-5 items-center justify-center rounded border border-[#3B83E9] text-white peer-focus:ring-2 peer-focus:ring-[#4B8EFF]/30 ${checkAfterImport ? "bg-[#387FE8]" : "bg-transparent"}`}>
+                <Check className={`h-3.5 w-3.5 ${checkAfterImport ? "opacity-100" : "opacity-0"}`} />
+              </span>
+              Đánh dấu kiểm tra Live/Die sau khi import
+            </label>
             <span className="flex items-center gap-2 text-[#73D8B5]"><ShieldCheck className="h-5 w-5" />Mã hóa AES-256 an toàn</span>
           </div>
         </div>
 
         <footer className="flex shrink-0 flex-col gap-3 border-t border-[#182232] bg-[#171F2A] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <p className="flex items-center gap-2 text-[13px] text-[#AAB4C5] font-inter"><Info className="h-4 w-4 text-[#8EB7FF]" />Dung lượng hỗ trợ tối đa 10,000 tài khoản mỗi lượt nhập</p>
+          <p className="flex items-center gap-2 text-[13px] text-[#AAB4C5] font-inter"><Info className="h-4 w-4 text-[#8EB7FF]" />Dung lượng hỗ trợ tối đa 100 tài khoản mỗi lượt nhập</p>
           <div className="flex items-center justify-end gap-3">
             <button type="button" onClick={onClose} disabled={isImporting} className="h-[38px] px-5 rounded-[12px] bg-[#1A202B] hover:bg-[#242A36] border border-white/5 text-[#C1C6D6] hover:text-white text-[13px] font-semibold tracking-[0.13px] font-inter transition cursor-pointer disabled:opacity-50">Hủy</button>
             <button type="button" onClick={handleImport} disabled={isImporting || !rawText.trim()} className="flex h-[38px] min-w-[150px] items-center justify-center gap-[8px] rounded-[12px] bg-[#4B8EFF] hover:bg-[#3D7BE6] px-5 text-[13px] font-semibold text-white tracking-[0.13px] font-inter shadow-lg shadow-[#4B8EFF]/25 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 active:scale-95">{isImporting ? <><CircleCheck className="h-4 w-4 animate-pulse" />Đang import...</> : <><Upload className="h-4 w-4" />Import {accountsToImport.length > 0 ? `${accountsToImport.length} tài khoản` : "ngay"}</>}</button>
           </div>
         </footer>
       </div>
+
+      {/* Confirm Dialog cảnh báo khi bỏ tích Tự động bỏ qua UID trùng lặp */}
+      <ConfirmDialog
+        isOpen={showOverwriteConfirm}
+        onClose={() => setShowOverwriteConfirm(false)}
+        onConfirm={() => {
+          setSkipDuplicates(false);
+          setShowOverwriteConfirm(false);
+          toast.warning(
+            "Đã tắt bỏ qua trùng lặp: Nếu có UID trùng trong danh sách, thông tin cũ sẽ bị ghi đè khi bấm Import!",
+            "CHẾ ĐỘ GHI ĐÈ"
+          );
+        }}
+        title="Xác nhận ghi đè thông tin tài khoản cũ"
+        description="Khi bỏ chọn tính năng này, nếu danh sách có UID đã tồn tại trong hệ thống thì toàn bộ thông tin cũ (Mật khẩu, Cookie, 2FA, Token, Proxy...) sẽ bị GHI ĐÈ bằng thông tin mới. Bạn có chắc chắn muốn cho phép ghi đè không?"
+        confirmText="Đồng ý ghi đè"
+        cancelText="Hủy bỏ (Giữ bỏ qua)"
+        variant="warning"
+      />
     </div>
   );
 

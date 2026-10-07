@@ -253,6 +253,13 @@ export default function UserTable({
   const menuBtnRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const menuRef = useRef<HTMLDivElement | null>(null);
 
+  // Tự động re-render thời gian tương đối (Vừa xong, X phút trước...) mỗi 30 giây mà không cần F5
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
   const closeMenu = () => {
     setMenuUserId(null);
     setMenuPos(null);

@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 525600  # 365 ngày (1 năm)
 
-    DATABASE_URL: str = "sqlite:///./vps_license.db"
+    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/postgres"
 
     ADMIN_USERNAME: str = "admin"
     ADMIN_PASSWORD: str = "Admin@123456"

@@ -143,7 +143,8 @@ def check_profile_status(uid: str) -> str:
     if not chrome:
         return "die"
     try:
-        profiles_dir = Path(__file__).resolve().parents[2] / "browser_profiles"
+        from app.utils.paths import PROFILES_DIR
+        profiles_dir = Path(PROFILES_DIR)
         profiles_dir.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="fb-status-", dir=profiles_dir, ignore_cleanup_errors=True) as profile_dir:
             return _check_in_browser(uid, chrome, profile_dir)

@@ -42,9 +42,22 @@ def _check_logged_in(driver: webdriver.Chrome) -> bool:
             return False
         if is_checkpoint_url(current_url) or parsed.path.lower().startswith(("/login", "/recover", "/two_step", "/approvals", "/two_factor")):
             return False
-        has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in driver.get_cookies())
-        has_login_form = bool(driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]'))
-        return bool(has_user_cookie and not has_login_form)
+
+        cookies = driver.get_cookies()
+        has_user_cookie = any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in cookies)
+        if not has_user_cookie:
+            return False
+
+        # Nếu đã có c_user và không ở URL login/checkpoint, chỉ coi là chưa login nếu có ô mật khẩu hiển thị rõ ràng trên màn hình
+        try:
+            pass_inputs = driver.find_elements(By.XPATH, '//input[@type="password" and (@name="pass" or @id="pass")]')
+            has_visible_pass = any(el.is_displayed() for el in pass_inputs if el)
+            if has_visible_pass and parsed.path.lower() in ("/", "", "/login.php"):
+                return False
+        except Exception:
+            pass
+
+        return True
     except Exception as cookie_error:
         logger.debug(f"Could not inspect Facebook cookies: {cookie_error}")
         return False
@@ -121,71 +134,86 @@ def _try_cookie_login(driver: webdriver.Chrome, cookie_string: str) -> bool:
 
 def _handle_2fa(driver: webdriver.Chrome, two_fa_secret: str) -> bool:
     """
-    Xử lý màn hình 2FA tự động (hỗ trợ luồng 'Try another way' -> 'Authentication app' -> 'Continue').
+    Xử lý màn hình 2FA tự động:
+      - Nếu đã có ô nhập mã 2FA: Điền TOTP và chỉ bấm đúng nút Continue của form 2FA.
+      - Nếu chưa có ô nhập mã (màn hình chọn phương thức): Thử 'Try another way' -> 'Authentication app' -> 'Continue'.
+      - Tự động xử lý 'Trust this device' / 'Lưu trình duyệt' và 'Dismiss' popup.
     Returns: True nếu pass được 2FA.
     """
     logger.info("Detected 2FA screen, generating TOTP...")
 
-    # ── 1. Kiểm tra màn hình "Try another way" (Thử phương thức khác) ──
-    try:
-        try_other_el = None
-        for loc in LOGIN.get("try_another_way_button", []):
+    # ── 1. Kiểm tra xem ô nhập mã 2FA đã có sẵn trên màn hình chưa ──
+    has_input = False
+    for loc in LOGIN.get("two_fa_input", []):
+        try:
             elements = driver.find_elements(By.XPATH, loc)
-            for el in elements:
-                if el.is_displayed():
-                    try_other_el = el
-                    break
-            if try_other_el:
+            if any(el.is_displayed() for el in elements):
+                has_input = True
                 break
+        except Exception:
+            pass
 
-        if try_other_el:
-            logger.info("Found 'Try another way' option. Clicking...")
-            try:
-                try_other_el.click()
-            except Exception:
-                driver.execute_script("arguments[0].click();", try_other_el)
-            human_sleep(1.5, 2.5)
-
-            # ── 2. Chọn "Authentication app" ──
-            auth_app_el = None
-            for loc in LOGIN.get("auth_app_option", []):
+    # Chỉ khi chưa có ô nhập mã mới thử bấm 'Try another way'
+    if not has_input:
+        try:
+            try_other_el = None
+            for loc in LOGIN.get("try_another_way_button", []):
                 elements = driver.find_elements(By.XPATH, loc)
                 for el in elements:
                     if el.is_displayed():
-                        auth_app_el = el
+                        try_other_el = el
                         break
+                if try_other_el:
+                    break
+
+            if try_other_el:
+                logger.info("Found 'Try another way' option. Clicking...")
+                try:
+                    try_other_el.click()
+                except Exception:
+                    driver.execute_script("arguments[0].click();", try_other_el)
+                human_sleep(1.5, 2.5)
+
+                # ── 2. Chọn "Authentication app" ──
+                auth_app_el = None
+                for loc in LOGIN.get("auth_app_option", []):
+                    elements = driver.find_elements(By.XPATH, loc)
+                    for el in elements:
+                        if el.is_displayed():
+                            auth_app_el = el
+                            break
+                    if auth_app_el:
+                        break
+
                 if auth_app_el:
-                    break
+                    logger.info("Found 'Authentication app' option. Selecting...")
+                    try:
+                        auth_app_el.click()
+                    except Exception:
+                        driver.execute_script("arguments[0].click();", auth_app_el)
+                    human_sleep(1.0, 2.0)
 
-            if auth_app_el:
-                logger.info("Found 'Authentication app' option. Selecting...")
-                try:
-                    auth_app_el.click()
-                except Exception:
-                    driver.execute_script("arguments[0].click();", auth_app_el)
-                human_sleep(1.0, 2.0)
-
-            # ── 3. Bấm "Continue" ──
-            cont_el = None
-            for loc in LOGIN.get("continue_button", []):
-                elements = driver.find_elements(By.XPATH, loc)
-                for el in elements:
-                    if el.is_displayed():
-                        cont_el = el
+                # ── 3. Bấm "Continue" trong popup chọn phương thức ──
+                cont_el = None
+                for loc in LOGIN.get("continue_button", []):
+                    elements = driver.find_elements(By.XPATH, loc)
+                    for el in elements:
+                        if el.is_displayed():
+                            cont_el = el
+                            break
+                    if cont_el:
                         break
+
                 if cont_el:
-                    break
+                    logger.info("Clicking 'Continue' button after selecting Authentication app...")
+                    try:
+                        cont_el.click()
+                    except Exception:
+                        driver.execute_script("arguments[0].click();", cont_el)
+                    human_sleep(2.0, 3.5)
 
-            if cont_el:
-                logger.info("Clicking 'Continue' button after selecting Authentication app...")
-                try:
-                    cont_el.click()
-                except Exception:
-                    driver.execute_script("arguments[0].click();", cont_el)
-                human_sleep(2.0, 3.5)
-
-    except Exception as try_err:
-        logger.info(f"Try another way flow check note: {try_err}")
+        except Exception as try_err:
+            logger.info(f"Try another way flow check note: {try_err}")
 
     # ── 4. Nhập mã 2FA TOTP ──
     otp_code = generate_totp(two_fa_secret)
@@ -197,16 +225,69 @@ def _handle_2fa(driver: webdriver.Chrome, two_fa_secret: str) -> bool:
         except Exception:
             pass
         human_type(otp_input, otp_code)
-        human_sleep(0.5, 1.0)
+        human_sleep(0.5, 1.2)
 
-        submit_btn = wait_and_find(driver, LOGIN["two_fa_submit"], timeout=6)
+        # ── 5. Tìm và bấm nút 'Continue' (Tiếp tục) cho 2FA ──
+        submit_btn = None
+        start_wait = time.time()
+        while time.time() - start_wait < 6.0:
+            for loc in LOGIN.get("two_fa_submit", []):
+                try:
+                    elements = driver.find_elements(By.XPATH, loc)
+                    for el in elements:
+                        if el.is_displayed():
+                            submit_btn = el
+                            break
+                    if submit_btn:
+                        break
+                except Exception:
+                    pass
+            # Nếu tìm thấy nút và React đã kích hoạt (aria-disabled != 'true')
+            if submit_btn:
+                if submit_btn.get_attribute("aria-disabled") != "true":
+                    break
+            time.sleep(0.3)
+
+        if not submit_btn:
+            submit_btn = wait_and_find(driver, LOGIN["two_fa_submit"], timeout=4)
+
+        logger.info("Clicking 2FA 'Continue' submit button...")
+        clicked = False
         try:
             submit_btn.click()
-        except Exception:
-            driver.execute_script("arguments[0].click();", submit_btn)
-        human_sleep(2.0, 3.5)
+            clicked = True
+        except Exception as click_err:
+            logger.debug(f"Direct click on 2FA Continue button failed: {click_err}")
 
-        # ── 5. Kiểm tra và xử lý màn hình Trust this device / Lưu trình duyệt (nếu có) ──
+        if not clicked:
+            try:
+                driver.execute_script("arguments[0].click();", submit_btn)
+                clicked = True
+            except Exception as js_err:
+                logger.debug(f"JS click on 2FA Continue button failed: {js_err}")
+
+        # Dispatch click event & fallback Enter
+        try:
+            driver.execute_script("""
+                var btn = arguments[0];
+                if (btn) {
+                    btn.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, view: window}));
+                    btn.dispatchEvent(new MouseEvent('mouseup', {bubbles: true, cancelable: true, view: window}));
+                    btn.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window}));
+                }
+            """, submit_btn)
+        except Exception:
+            pass
+
+        try:
+            from selenium.webdriver.common.keys import Keys
+            otp_input.send_keys(Keys.ENTER)
+        except Exception:
+            pass
+
+        human_sleep(2.5, 4.0)
+
+        # ── 6. Kiểm tra và xử lý màn hình Trust this device / Lưu trình duyệt (nếu có) ──
         _handle_trust_device_screen(driver)
 
         _handle_post_login_popups(driver)
@@ -218,36 +299,38 @@ def _handle_2fa(driver: webdriver.Chrome, two_fa_secret: str) -> bool:
 
 def _is_2fa_required(driver: webdriver.Chrome) -> bool:
     """Kiểm tra có màn hình 2FA không."""
-    if is_checkpoint_url(driver.current_url or ""):
-        return False
-    # Kiểm tra element 2FA cũ
+    # 1. Kiểm tra có ô nhập mã 2FA không
     try:
-        driver.find_element(By.XPATH, '//input[@id="approvals_code"]')
-        return True
-    except NoSuchElementException:
+        for loc in LOGIN.get("two_fa_input", []):
+            elements = driver.find_elements(By.XPATH, loc)
+            if any(el.is_displayed() for el in elements):
+                return True
+    except Exception:
         pass
 
-    # Kiểm tra element 2FA mới (label "Code")
+    # 2. Kiểm tra element 2FA (label Code / approvals_code)
     try:
-        driver.find_element(
+        els = driver.find_elements(
             By.XPATH,
-            '//label[contains(text(),"Code") or contains(text(),"Mã")]'
+            '//input[@id="approvals_code"] | //label[normalize-space(text())="Code" or normalize-space(text())="Mã"] | //input[@autocomplete="one-time-code"]'
         )
-        return True
-    except NoSuchElementException:
+        if any(el.is_displayed() for el in els):
+            return True
+    except Exception:
         pass
 
-    # Kiểm tra nút "Try another way" hoặc "Authentication app"
+    # 3. Kiểm tra nút "Try another way" hoặc "Authentication app"
     try:
-        driver.find_element(
+        els = driver.find_elements(
             By.XPATH,
             '//span[contains(text(),"Try another way") or contains(text(),"Thử phương thức khác") or contains(text(),"Authentication app") or contains(text(),"Ứng dụng xác thực")]'
         )
-        return True
-    except NoSuchElementException:
+        if any(el.is_displayed() for el in els):
+            return True
+    except Exception:
         pass
 
-    url = driver.current_url.lower()
+    url = (driver.current_url or "").lower()
     return "two_step" in url or "approvals" in url or "two_factor" in url
 
 
@@ -494,11 +577,8 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
             pass_el.send_keys(Keys.ENTER)
 
         human_sleep(4.0, 6.0)
-        if is_checkpoint_url(driver.current_url or ""):
-            result["error"] = f"Checkpoint, URL: {driver.current_url}"
-            return result
 
-        # ── Bước 3: Xử lý 2FA nếu cần ──
+        # ── Bước 3: Xử lý 2FA nếu cần hoặc Checkpoint ──
         if _is_2fa_required(driver):
             if two_fa:
                 if not _handle_2fa(driver, two_fa):
@@ -507,6 +587,9 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
             else:
                 result["error"] = "2FA required but no secret key provided"
                 return result
+        elif is_checkpoint_url(driver.current_url or ""):
+            result["error"] = f"Checkpoint, URL: {driver.current_url}"
+            return result
 
         # ── Bước 4: Kiểm tra đăng nhập thành công & bắt Dismiss popup ──
         human_sleep(2.0, 3.0)
@@ -566,15 +649,44 @@ def ensure_logged_in(
         if "facebook.com" in current_url and not any(k in current_url for k in ["/login", "checkpoint", "two_step"]):
             if _check_logged_in(driver):
                 ensure_personal_profile(driver, uid)
+                # Tự động đồng bộ cookie còn sống vào database
+                try:
+                    from app.automation.browser_manager import extract_cookies_as_string
+                    fresh_c = extract_cookies_as_string(driver)
+                    if fresh_c and "c_user" in fresh_c:
+                        from app.database.local_db import SessionLocal, AccountRepo
+                        _db = SessionLocal()
+                        try:
+                            AccountRepo.update_cookies(_db, uid, fresh_c)
+                            AccountRepo.update_login_status(_db, uid, "logged_in")
+                        finally:
+                            _db.close()
+                except Exception:
+                    pass
                 result["success"] = True
                 return result
         else:
             driver.get(FB_HOME)
-            human_sleep(1.5, 2.5)
-            if _check_logged_in(driver):
-                ensure_personal_profile(driver, uid)
-                result["success"] = True
-                return result
+            # Chờ tối đa 6-8 giây cho phiên Facebook load xong cookie qua proxy
+            for _ in range(5):
+                human_sleep(1.0, 1.5)
+                if _check_logged_in(driver):
+                    ensure_personal_profile(driver, uid)
+                    try:
+                        from app.automation.browser_manager import extract_cookies_as_string
+                        fresh_c = extract_cookies_as_string(driver)
+                        if fresh_c and "c_user" in fresh_c:
+                            from app.database.local_db import SessionLocal, AccountRepo
+                            _db = SessionLocal()
+                            try:
+                                AccountRepo.update_cookies(_db, uid, fresh_c)
+                                AccountRepo.update_login_status(_db, uid, "logged_in")
+                            finally:
+                                _db.close()
+                    except Exception:
+                        pass
+                    result["success"] = True
+                    return result
     except Exception as e:
         logger.debug(f"[{uid}] Quick session check exception: {e}")
 
@@ -635,6 +747,9 @@ def ensure_logged_in(
             else:
                 result["error"] = "Facebook yêu cầu mã 2FA nhưng tài khoản chưa có Secret Key 2FA"
                 return result
+        elif is_checkpoint_url(driver.current_url or ""):
+            result["error"] = f"Checkpoint, URL: {driver.current_url}"
+            return result
 
         human_sleep(2.0, 3.0)
         _handle_post_login_popups(driver)
