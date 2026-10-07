@@ -138,7 +138,7 @@ def _calculate_days_remaining(user: User, now: Optional[datetime] = None) -> int
 
 
 @router.post("/register", status_code=201)
-async def register(req: RegisterRequest, db: Session = Depends(get_db)):
+def register(req: RegisterRequest, db: Session = Depends(get_db)):
     """Đăng ký tài khoản mới. Status mặc định là 'pending'."""
     # ─── Validate Username ───
     trimmed_username = req.username.strip() if req.username else ""
@@ -238,8 +238,7 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
         role="user",
     )
     db.add(user)
-    db.commit()
-    db.refresh(user)
+    db.flush()
 
     # Tạo thông báo cho Admin
     notification = SystemNotification(
@@ -250,7 +249,6 @@ async def register(req: RegisterRequest, db: Session = Depends(get_db)):
     )
     db.add(notification)
     db.commit()
-    db.refresh(notification)
 
     # Bắn thông báo Realtime SSE cho Web Admin
     try:
@@ -365,7 +363,7 @@ async def verify_license(
 
 
 @router.get("/me", response_model=UserProfileResponse)
-async def get_my_profile(
+def get_my_profile(
     username: Optional[str] = None,
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db)

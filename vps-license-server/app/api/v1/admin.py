@@ -10,6 +10,7 @@ from typing import List, Optional, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -197,40 +198,32 @@ def _populate_user_activity(db: Session, users: List[User]) -> List[UserResponse
     user_ids = [u.id for u in users]
     cutoff = datetime.utcnow() - timedelta(minutes=15)
 
-    # 1. Tìm danh sách user_id có session đang active (is_active=True, logout_at=None, last_active_at >= cutoff)
-    active_rows = db.query(UserSession.user_id).filter(
+    # 1. Truy vấn các active session gần đây (1 query duy nhất, không tải toàn bộ lịch sử)
+    active_rows = db.query(UserSession.user_id, UserSession.last_active_at).filter(
         UserSession.user_id.in_(user_ids),
         UserSession.is_active == True,
         UserSession.logout_at == None,
         UserSession.last_active_at >= cutoff
-    ).distinct().all()
-    active_set = {r[0] for r in active_rows}
-
-    # 2. Tìm mốc thời gian hoạt động / đăng xuất / đăng nhập mới nhất của từng user (sắp xếp id giảm dần để lấy session mới nhất)
-    sessions = db.query(UserSession).filter(
-        UserSession.user_id.in_(user_ids)
-    ).order_by(
-        UserSession.user_id,
-        UserSession.id.desc()
     ).all()
+    active_map = {r[0]: r[1] for r in active_rows}
 
-    last_active_map = {}
-    for s in sessions:
-        if s.user_id not in last_active_map:
-            last_time = s.logout_at or s.last_active_at or s.login_at
-            last_active_map[s.user_id] = last_time
-
+    now = datetime.utcnow()
     result = []
     for u in users:
-        is_online = u.id in active_set
-        last_active = last_active_map.get(u.id) or u.last_login_at
+        is_online = u.id in active_map
+        last_active = active_map.get(u.id) or getattr(u, 'last_login_at', None)
+
+        effective_status = u.status
+        if u.status == "approved" and u.expired_at and u.expired_at <= now:
+            effective_status = "expired"
+
         r = UserResponse(
             id=u.id,
             username=u.username,
             contact_info=u.contact_info,
             hwid=u.hwid,
             role=u.role,
-            status=u.status,
+            status=effective_status,
             expired_at=u.expired_at,
             created_at=u.created_at,
             days_remaining=_days_remaining(u),
@@ -245,26 +238,11 @@ def _populate_user_activity(db: Session, users: List[User]) -> List[UserResponse
 
 
 @router.get("/users", response_model=List[UserResponse])
-async def list_users(
+def list_users(
     status_filter: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     """Lấy danh sách user người dùng thường (loại trừ admin/superadmin), tùy chọn lọc theo status."""
-    now = datetime.utcnow()
-    db.query(User).filter(
-        User.status == "approved",
-        User.expired_at != None,
-        User.expired_at <= now
-    ).update({"status": "expired"}, synchronize_session=False)
-    # Đảm bảo luồng phê duyệt: Tài khoản thường ở trạng thái approved bắt buộc phải có expired_at
-    # Nếu chưa từng được cấp expired_at -> đưa về pending để admin phê duyệt và cấp thời hạn
-    db.query(User).filter(
-        User.status == "approved",
-        User.expired_at == None,
-        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
-    ).update({"status": "pending"}, synchronize_session=False)
-    db.commit()
-
     query = db.query(User).filter(
         (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
     )
@@ -276,7 +254,7 @@ async def list_users(
 
 
 @router.get("/admins", response_model=List[UserResponse])
-async def list_admins(
+def list_admins(
     request: Request,
     status_filter: Optional[str] = None,
     db: Session = Depends(get_db)
@@ -1090,35 +1068,35 @@ async def reset_hwid(
 
 
 @router.get("/stats")
-async def dashboard_stats(db: Session = Depends(get_db)):
-    """Thống kê tổng quan cho Admin Dashboard (chỉ tính người dùng phần mềm)."""
-    user_q = db.query(User).filter(
-        (User.role.notin_(["admin", "superadmin"])) | (User.role == None)
-    )
-    total = user_q.count()
-    pending = user_q.filter(User.status == "pending").count()
-    approved = user_q.filter(User.status == "approved").count()
-    banned = user_q.filter(User.status == "banned").count()
-    expired = user_q.filter(User.status == "expired").count()
+def dashboard_stats(db: Session = Depends(get_db)):
+    """Thống kê tổng quan cho Admin Dashboard (tối ưu hóa 1 query duy nhất trên PostgreSQL)."""
+    now = datetime.utcnow()
+    soon = now + timedelta(days=7)
 
-    soon_expire = user_q.filter(
-        User.status == "approved",
-        User.expired_at <= datetime.utcnow() + timedelta(days=7),
-        User.expired_at > datetime.utcnow()
-    ).count()
+    row = db.execute(text("""
+        SELECT 
+            COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+            COUNT(*) FILTER (WHERE status = 'approved') AS approved,
+            COUNT(*) FILTER (WHERE status = 'banned') AS banned,
+            COUNT(*) FILTER (WHERE status = 'expired') AS expired,
+            COUNT(*) FILTER (WHERE status = 'approved' AND expired_at <= :soon AND expired_at > :now) AS expiring_soon
+        FROM users
+        WHERE (role NOT IN ('admin', 'superadmin') OR role IS NULL)
+    """), {"now": now, "soon": soon}).fetchone()
 
-    unread_notif = db.query(SystemNotification).filter(
-        SystemNotification.is_read == False,
-        SystemNotification.target.in_(["admin", "all"])
-    ).count()
+    unread_notif = db.execute(text("""
+        SELECT COUNT(*) FROM system_notifications 
+        WHERE is_read = false AND target IN ('admin', 'all')
+    """)).scalar() or 0
 
     return {
-        "total_users": total,
-        "pending": pending,
-        "approved": approved,
-        "banned": banned,
-        "expired": expired,
-        "expiring_soon": soon_expire,
+        "total_users": row[0] if row else 0,
+        "pending": row[1] if row else 0,
+        "approved": row[2] if row else 0,
+        "banned": row[3] if row else 0,
+        "expired": row[4] if row else 0,
+        "expiring_soon": row[5] if row else 0,
         "unread_notifications": unread_notif,
     }
 
@@ -1126,7 +1104,7 @@ async def dashboard_stats(db: Session = Depends(get_db)):
 # ─────────────── NOTIFICATIONS ───────────────
 
 @router.get("/notifications", response_model=List[NotificationResponse])
-async def list_notifications(
+def list_notifications(
     unread_only: bool = False,
     target: Optional[str] = "admin",
     db: Session = Depends(get_db)
@@ -1207,7 +1185,7 @@ async def notifications_sse():
 # ─────────────── ADMIN AUTH ───────────────
 
 @router.post("/login")
-async def admin_login(
+def admin_login(
     username: str,
     password: str,
     request: Request = None,
@@ -1337,7 +1315,7 @@ async def admin_login(
 
 
 @router.get("/me")
-async def get_current_admin(
+def get_current_admin(
     request: Request,
     db: Session = Depends(get_db)
 ):
@@ -1409,7 +1387,7 @@ async def get_current_admin(
 # ─────────────── ACTIVITY LOGS ───────────────
 
 @router.get("/activity-logs")
-async def list_activity_logs(
+def list_activity_logs(
     request: Request,
     skip: int = 0,
     limit: int = 200,

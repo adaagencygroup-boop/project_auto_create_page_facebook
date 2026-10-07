@@ -177,10 +177,10 @@ function UsersPageContent() {
       }
     };
 
-    // Tự động kiểm tra cập nhật ngầm mỗi 10s để đảm bảo dữ liệu luôn mới nhất mà không cần ấn F5
+    // Tự động kiểm tra cập nhật ngầm dự phòng mỗi 45s (Realtime SSE đã xử lý sự kiện tức thời)
     const pollInterval = setInterval(() => {
       loadUsers(false);
-    }, 10000);
+    }, 45000);
 
     return () => {
       es.close();
