@@ -15,6 +15,11 @@ LOGIN = {
         '//input[contains(@aria-label, "Email") or contains(@aria-label, "email") or contains(@aria-label, "phôn") or contains(@aria-label, "Phone") or contains(@aria-label, "phone") or contains(@aria-label, "Số điện thoại")]',
         '//input[@type="text"]',
     ],
+    # Màn chọn tài khoản đã lưu → nút mở form login thường
+    "use_another_profile": [
+        '//div[@role="button" or @role="link" or self::a or self::button][.//*[normalize-space(text())="Dùng trang cá nhân khác" or normalize-space(text())="Use another profile" or normalize-space(text())="Use another account" or normalize-space(text())="Đăng nhập bằng tài khoản khác"]]',
+        '//*[normalize-space(text())="Dùng trang cá nhân khác" or normalize-space(text())="Use another profile" or normalize-space(text())="Use another account" or normalize-space(text())="Đăng nhập bằng tài khoản khác"]',
+    ],
     "password_input": [
         '//input[@id="pass"]',
         '//input[@name="pass"]',
@@ -143,10 +148,11 @@ PAGE_CREATION = {
         '//textarea',
     ],
     # 4. Nút Tạo Trang (Song ngữ VI/EN)
+    # (FB 12/2026: nút đổi thành "Create a Page" / "Tạo Trang")
     "create_page_button": [
-        '//div[@aria-label="Tạo Trang" or @aria-label="Tạo trang" or @aria-label="Create Page" or @aria-label="Create page" and @role="button"]',
-        '//span[text()="Tạo Trang" or text()="Tạo trang" or text()="Create Page" or text()="Create page"]/ancestor::div[@role="button"]',
-        '//div[@role="button" and (contains(.,"Tạo Trang") or contains(.,"Tạo trang") or contains(.,"Create Page") or contains(.,"Create page"))]',
+        '//div[@role="button" and (@aria-label="Create a Page" or @aria-label="Create a page" or @aria-label="Create Page" or @aria-label="Create page" or @aria-label="Tạo Trang" or @aria-label="Tạo trang" or @aria-label="Tạo một Trang")]',
+        '//span[normalize-space()="Create a Page" or normalize-space()="Create a page" or normalize-space()="Create Page" or normalize-space()="Create page" or normalize-space()="Tạo Trang" or normalize-space()="Tạo trang" or normalize-space()="Tạo một Trang"]/ancestor::div[@role="button"][1]',
+        '//div[@role="button" and (contains(.,"Create a Page") or contains(.,"Create Page") or contains(.,"Create page") or contains(.,"Tạo Trang") or contains(.,"Tạo trang"))]',
     ],
     # 5. Mã quốc gia (Song ngữ VI/EN)
     "country_code_selector": [

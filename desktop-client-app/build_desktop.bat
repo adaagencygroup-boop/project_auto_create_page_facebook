@@ -41,6 +41,11 @@ if errorlevel 1 (
 echo.
 echo [4/4] Dong goi Tauri Desktop (.exe)...
 cd /d "%~dp0"
+rem Truyen dia chi VPS (tu src-ui\.env) vao binary Tauri de Local Engine dung khi check license
+for /f "usebackq tokens=1,* delims==" %%a in ("src-ui\.env") do (
+    if "%%a"=="NEXT_PUBLIC_VPS_API_URL" set "FB_VPS_API_URL=%%b"
+)
+echo   + VPS URL: %FB_VPS_API_URL%
 call npx -y @tauri-apps/cli@1.6.0 build
 if errorlevel 1 (
     echo [ERROR] Build Tauri that bai!

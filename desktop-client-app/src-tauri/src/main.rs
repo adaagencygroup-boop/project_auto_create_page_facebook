@@ -51,6 +51,10 @@ fn main() {
             let mut cmd = Command::new(&engine_path);
             cmd.current_dir(&app_dir);
             cmd.env("FB_PAGE_AUTOMATOR_DATA_DIR", &app_dir);
+            // Địa chỉ VPS License Server, nhúng lúc build (build_desktop.bat đọc từ src-ui/.env)
+            if let Some(vps_url) = option_env!("FB_VPS_API_URL") {
+                cmd.env("VPS_LICENSE_URL", vps_url);
+            }
 
             #[cfg(target_os = "windows")]
             {
