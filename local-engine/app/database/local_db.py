@@ -95,12 +95,14 @@ class CreatedPage(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     owner_username = Column(String(100), nullable=True, index=True)
     creator_fb_uid = Column(String(50), nullable=False)
-    shared_admin_uid = Column(String(50), nullable=False)
+    shared_admin_uid = Column(String(50), nullable=False, default="")
+    shared_admin_name = Column(String(150), nullable=False, default="")
     page_name = Column(String(255), nullable=False)
     page_category = Column(String(100), nullable=True)
     page_url = Column(Text, nullable=True)
     status = Column(String(30), nullable=False)           # SUCCESS | FAILED | PARTIAL
     log_detail = Column(Text, nullable=True)
+    run_log = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
 
@@ -142,6 +144,14 @@ def init_db():
             if "owner_username" not in page_cols:
                 logger.info("Migrating SQLite DB: Adding 'owner_username' column to created_pages...")
                 conn.execute(text("ALTER TABLE created_pages ADD COLUMN owner_username VARCHAR(100)"))
+                conn.commit()
+            if "shared_admin_name" not in page_cols:
+                logger.info("Migrating SQLite DB: Adding 'shared_admin_name' column to created_pages...")
+                conn.execute(text("ALTER TABLE created_pages ADD COLUMN shared_admin_name VARCHAR(150) DEFAULT ''"))
+                conn.commit()
+            if "run_log" not in page_cols:
+                logger.info("Migrating SQLite DB: Adding 'run_log' column to created_pages...")
+                conn.execute(text("ALTER TABLE created_pages ADD COLUMN run_log TEXT"))
                 conn.commit()
     except Exception as e:
         logger.warning(f"DB auto-migration note: {e}")
@@ -279,14 +289,35 @@ class PageRepo:
 
     @staticmethod
     def create(db: Session, data: dict, owner_username: Optional[str] = None) -> CreatedPage:
-        owner = (owner_username or data.get("owner_username") or "").strip()
+        payload = dict(data)
+        owner = (owner_username or payload.get("owner_username") or "").strip()
         if owner:
-            data["owner_username"] = owner
-        page = CreatedPage(**data)
+            payload["owner_username"] = owner
+        payload.setdefault("shared_admin_uid", "")
+        payload.setdefault("shared_admin_name", "")
+        page = CreatedPage(**payload)
         db.add(page)
         db.commit()
         db.refresh(page)
         return page
+
+    @staticmethod
+    def remember_admin_name(db: Session, admin_uid: str, admin_name: str) -> int:
+        """Ghi tên admin vừa đọc được cho mọi page đang trỏ tới UID này mà chưa có tên."""
+        uid = (admin_uid or "").strip()
+        name = (admin_name or "").strip()
+        if not uid or not name:
+            return 0
+        updated = (
+            db.query(CreatedPage)
+            .filter(
+                CreatedPage.shared_admin_uid == uid,
+                (CreatedPage.shared_admin_name.is_(None)) | (CreatedPage.shared_admin_name == ""),
+            )
+            .update({CreatedPage.shared_admin_name: name[:150]}, synchronize_session=False)
+        )
+        db.commit()
+        return updated
 
     @staticmethod
     def update_status(db: Session, page_id: int, status: str, log: str = None, url: str = None):

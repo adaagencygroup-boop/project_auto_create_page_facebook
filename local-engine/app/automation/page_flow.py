@@ -6,7 +6,9 @@ Kịch bản tự động điền form tạo Fanpage Facebook (UC-05):
 import time
 import logging
 import os
+import re
 from selenium import webdriver
+from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
@@ -21,6 +23,13 @@ from app.automation.locators import PAGE_CREATION
 logger = logging.getLogger(__name__)
 
 PAGE_CREATION_URL = "https://web.facebook.com/pages/creation/?ref_type=launch_point"
+
+
+def _raise_if_creator_stopped():
+    """Tạm dừng ngay nếu FE pause; cắt hẳn nếu dừng khẩn cấp (tránh import vòng)."""
+    from app.local_api.routes import raise_if_creator_stopped, wait_if_paused
+    wait_if_paused()
+    raise_if_creator_stopped()
 
 
 def _type_and_verify(driver, element, text: str, attempts: int = 3):
@@ -74,11 +83,39 @@ def _install_create_response_hook(driver):
         logger.debug(f"Create hook install note: {e}")
 
 
+def _on_setup_step2(driver) -> bool:
+    """Nhận diện dương tính đã chuyển sang Bước 1/5 (Hoàn tất quá trình thiết lập Trang)."""
+    markers = (
+        list(PAGE_CREATION.get("step2_markers", []))
+        + list(PAGE_CREATION.get("phone_input", [])[:3])
+        + list(PAGE_CREATION.get("email_input", [])[:3])
+        + list(PAGE_CREATION.get("next_button", [])[:2])
+    )
+    for xp in markers:
+        try:
+            if any(el.is_displayed() for el in driver.find_elements(By.XPATH, xp)):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _still_on_create_form(driver) -> bool:
-    try:
-        return any(el.is_displayed() for el in driver.find_elements(By.XPATH, PAGE_CREATION["category_input"][1]))
-    except Exception:
+    """Chỉ kiểm tra các locator ngữ nghĩa của Bước 1 (không dùng fallback combobox/search chung)."""
+    if _on_setup_step2(driver):
         return False
+    step1_locators = (
+        list(PAGE_CREATION["category_input"][:4])
+        + list(PAGE_CREATION["page_name_input"][:3])
+        + list(PAGE_CREATION["create_page_button"][:4])
+    )
+    for xp in step1_locators:
+        try:
+            if any(el.is_displayed() for el in driver.find_elements(By.XPATH, xp)):
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _wait_create_page_result(driver, timeout: int = 25):
@@ -86,18 +123,26 @@ def _wait_create_page_result(driver, timeout: int = 25):
     Sau khi bấm Tạo Page: chờ form đổi sang bước tiếp theo.
     Nếu FB trả error_message (vd: 'You have created too many Pages recently') → raise ngay với lỗi rõ ràng.
     """
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        time.sleep(1.0)
+    steps = max(1, int(timeout * 2))
+    for step in range(steps):
+        _raise_if_creator_stopped()
+        time.sleep(0.5)
         try:
             res = driver.execute_script("return window.__fbCreateResult;")
         except Exception:
             res = None
         if res and res.get("error"):
             raise RuntimeError(f"Facebook từ chối tạo Page: {res['error']}")
-        if not _still_on_create_form(driver):
+        if _on_setup_step2(driver) or not _still_on_create_form(driver):
             logger.info("Create Page accepted by Facebook, moved to next step")
             return
+        # Form vẫn còn sau ~5s và chưa có lỗi XHR: thử click lại 1 lần giữa chừng
+        if step == 10:
+            try:
+                again = wait_and_find(driver, PAGE_CREATION["create_page_button"], timeout=3)
+                driver.execute_script("arguments[0].click();", again)
+            except Exception:
+                pass
     raise RuntimeError("Đã bấm 'Tạo Trang' nhưng Facebook không chuyển sang bước tiếp theo")
 
 
@@ -114,27 +159,311 @@ def _save_debug_snapshot(driver, tag: str):
         logger.debug(f"Debug snapshot failed: {snap_err}")
 
 
-def _select_category(driver, category: str):
-    """Điền hạng mục và chọn suggestion đầu tiên."""
-    cat_input = wait_and_find(driver, PAGE_CREATION["category_input"])
-    cat_input.clear()
-    human_type(cat_input, category)
+def _is_global_search_input(driver, element) -> bool:
+    """Chặn tuyệt đối trường hợp bắt nhầm ô Tìm kiếm toàn cục ở top navbar (role=banner)."""
+    try:
+        aria = (element.get_attribute("aria-label") or "").lower()
+        ph = (element.get_attribute("placeholder") or "").lower()
+        if "tìm kiếm trên facebook" in aria or "search facebook" in aria:
+            return True
+        if "tìm kiếm trên facebook" in ph or "search facebook" in ph:
+            return True
+    except Exception:
+        pass
+    try:
+        in_banner = driver.execute_script(
+            "return Boolean(arguments[0] && arguments[0].closest && arguments[0].closest('[role=\"banner\"]'));",
+            element,
+        )
+        return bool(in_banner)
+    except Exception:
+        return False
+
+
+def _type_category_query(driver, cat_input, query: str):
+    """Click/focus ô hạng mục, xóa sạch kiểu React rồi gõ query."""
+    try:
+        cat_input.click()
+    except Exception:
+        driver.execute_script("arguments[0].focus();", cat_input)
+    time.sleep(0.3)
+    try:
+        cat_input.send_keys(Keys.CONTROL, "a")
+        cat_input.send_keys(Keys.BACKSPACE)
+    except Exception:
+        try:
+            cat_input.clear()
+        except Exception:
+            pass
+    time.sleep(0.2)
+    human_type(cat_input, query)
     human_sleep(1.5, 2.5)
 
-    # Chờ dropdown xuất hiện và click item đầu tiên
+
+def _is_create_button_disabled(driver):
+    """Kiểm tra nút Tạo Trang có đang bị khóa (aria-disabled='true') không. Trả None nếu không tìm thấy."""
+    for xp in PAGE_CREATION.get("create_page_button", []):
+        try:
+            for el in driver.find_elements(By.XPATH, xp):
+                if el.is_displayed():
+                    aria_dis = (el.get_attribute("aria-disabled") or "").strip().lower()
+                    dis_attr = el.get_attribute("disabled")
+                    return aria_dis == "true" or bool(dis_attr)
+        except Exception:
+            continue
+    return None
+
+
+def _is_category_selected(driver, cat_input=None) -> bool:
+    """Xác minh Facebook đã thực sự chọn hạng mục (nút Tạo Trang mở khóa hoặc có chip đã chọn)."""
+    btn_disabled = _is_create_button_disabled(driver)
+    if btn_disabled is False:
+        return True
+    try:
+        has_chip = driver.execute_script(
+            """
+            const removeBtns = Array.from(document.querySelectorAll(
+              '[role="button"][aria-label], button[aria-label]'
+            ));
+            for (const el of removeBtns) {
+              if (el.closest && el.closest('[role="banner"]')) continue;
+              const a = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+              if (/^(xóa|gỡ|remove)\\b/.test(a)) {
+                const r = el.getBoundingClientRect();
+                if (r && r.width > 5 && r.height > 5) return true;
+              }
+            }
+            return false;
+            """
+        )
+        if has_chip:
+            return True
+    except Exception:
+        pass
+    if btn_disabled is True:
+        return False
+    if cat_input is not None:
+        try:
+            return (cat_input.get_attribute("value") or "").strip() == ""
+        except Exception:
+            pass
+    return False
+
+
+def _dispatch_pointer_click(driver, element):
+    """Phát đầy đủ chuỗi pointerdown/mousedown/mouseup/click cho React Comet typeahead."""
+    driver.execute_script(
+        """
+        const el = arguments[0];
+        if (!el) return;
+        const target = el.querySelector('span') || el;
+        const rect = target.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const opts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1 };
+        for (const [type, Cls] of [
+          ['pointerdown', PointerEvent],
+          ['mousedown', MouseEvent],
+          ['pointerup', PointerEvent],
+          ['mouseup', MouseEvent],
+          ['click', MouseEvent],
+        ]) {
+          try {
+            target.dispatchEvent(new Cls(type, opts));
+          } catch (e) {
+            target.dispatchEvent(new MouseEvent(type, opts));
+          }
+        }
+        """,
+        element,
+    )
+
+
+def _real_click_option(driver, element, cat_input=None) -> bool:
+    """Thử click thật (native -> ActionChains -> pointer events) và xác minh đã chọn thành công."""
+    strategies = [
+        lambda: element.click(),
+        lambda: ActionChains(driver).move_to_element(element).pause(0.1).click().perform(),
+        lambda: _dispatch_pointer_click(driver, element),
+    ]
+    for fn in strategies:
+        try:
+            fn()
+        except Exception:
+            continue
+        time.sleep(0.6)
+        if _is_category_selected(driver, cat_input):
+            return True
+    return False
+
+
+def _click_category_dropdown_option(driver, cat_input, query: str) -> bool:
+    """Tìm option trong dropdown ngay bên dưới cat_input rồi click thật và xác minh."""
+    option_el = None
+    try:
+        option_el = driver.execute_script(
+            """
+            const inp = arguments[0];
+            const query = String(arguments[1] || '').toLowerCase().trim();
+            if (!inp || !inp.getBoundingClientRect) return null;
+            const ir = inp.getBoundingClientRect();
+            if (!ir || ir.width < 10 || ir.height < 10) return null;
+            let nodes = Array.from(document.querySelectorAll(
+              '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="listbox"] [role="button"], ul[role="listbox"] li'
+            ));
+            if (!nodes.length) {
+              nodes = Array.from(document.querySelectorAll('[role="button"], [tabindex="0"]'));
+            }
+            const scored = [];
+            for (const el of nodes) {
+              if (el.closest && el.closest('[role="banner"]')) continue;
+              const r = el.getBoundingClientRect();
+              if (!r || r.width < 60 || r.height < 20 || r.height > 90) continue;
+              if (r.top < ir.bottom - 6 || r.top > ir.bottom + 360) continue;
+              if (r.left < ir.left - 50 || r.right > ir.right + 60) continue;
+              const text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+              if (!text || text.length > 80) continue;
+              const lower = text.toLowerCase();
+              if (lower === 'tạo trang' || lower === 'create page' || lower === 'create a page' || lower.includes('hạng mục phổ biến') || lower.includes('popular categories')) continue;
+              let score = 1;
+              if (query && lower === query) score = 100;
+              else if (query && (lower.includes(query) || query.includes(lower))) score = 50;
+              scored.push({ el, score, top: r.top });
+            }
+            if (!scored.length) return null;
+            scored.sort((a, b) => (b.score - a.score) || (a.top - b.top));
+            return scored[0].el;
+            """,
+            cat_input,
+            query,
+        )
+    except Exception:
+        option_el = None
+
+    if option_el is not None:
+        if _real_click_option(driver, option_el, cat_input):
+            human_sleep(0.4, 0.8)
+            return True
+
     try:
         first_suggestion = wait_and_find(
-            driver, PAGE_CREATION["category_first_suggestion"], timeout=8
+            driver, PAGE_CREATION["category_first_suggestion"], timeout=5
         )
-        first_suggestion.click()
-        human_sleep(0.5, 1.0)
-        logger.info(f"Category selected: {category}")
+        if _real_click_option(driver, first_suggestion, cat_input):
+            human_sleep(0.4, 0.8)
+            return True
     except TimeoutException:
-        # Fallback: gửi ArrowDown + Enter
+        pass
+    return False
+
+
+def _click_matching_popular_chip(driver, category: str) -> bool:
+    """Nếu category trùng sẵn với chip 'Hạng mục phổ biến', click thẳng chip cho nhanh và chắc."""
+    want = (category or "").strip().lower()
+    if not want:
+        return False
+    try:
+        chip_el = driver.execute_script(
+            """
+            const want = arguments[0];
+            const buttons = Array.from(document.querySelectorAll('[role="button"]'));
+            for (const el of buttons) {
+              if (el.closest && el.closest('[role="banner"]')) continue;
+              const r = el.getBoundingClientRect();
+              if (!r || r.width < 20 || r.height < 16 || r.height > 60) continue;
+              const text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+              if (text === want) return el;
+            }
+            return null;
+            """,
+            want,
+        )
+    except Exception:
+        chip_el = None
+
+    if chip_el is not None:
+        try:
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'});", chip_el)
+        except Exception:
+            pass
+        if _real_click_option(driver, chip_el):
+            human_sleep(0.4, 0.8)
+            return True
+    return False
+
+
+def _select_popular_category_chip(driver) -> bool:
+    """Fallback click 1 chip trong mục 'Hạng mục phổ biến' nếu dropdown không có kết quả."""
+    for xp in PAGE_CREATION.get("popular_category_chips", []):
+        try:
+            for chip in driver.find_elements(By.XPATH, xp):
+                if chip.is_displayed():
+                    try:
+                        driver.execute_script("arguments[0].scrollIntoView({block:'center'});", chip)
+                    except Exception:
+                        pass
+                    if _real_click_option(driver, chip):
+                        human_sleep(0.4, 0.8)
+                        return True
+        except Exception:
+            continue
+    return False
+
+
+def _select_category(driver, category: str):
+    """Điền hạng mục vào ô 'Tìm kiếm hạng mục' (không bắt nhầm banner), click thật và xác minh đã chọn."""
+    _raise_if_creator_stopped()
+
+    # Bước 0: Nếu category trùng sẵn với chip 'Hạng mục phổ biến', click thẳng
+    if _click_matching_popular_chip(driver, category):
+        logger.info(f"Category selected directly via popular chip: {category}")
+        return
+
+    cat_input = wait_and_find(driver, PAGE_CREATION["category_input"], timeout=15)
+    if _is_global_search_input(driver, cat_input):
+        raise RuntimeError("Phát hiện input nằm trong thanh tìm kiếm toàn cục Facebook (banner), từ chối thao tác")
+
+    # Bước 1: Gõ hạng mục từ Gemini
+    _type_category_query(driver, cat_input, category)
+    if _click_category_dropdown_option(driver, cat_input, category):
+        logger.info(f"Category selected: {category}")
+        return
+
+    # Thử ArrowDown + Enter (an toàn vì đã xác nhận cat_input không nằm trong banner)
+    try:
         cat_input.send_keys(Keys.ARROW_DOWN)
         time.sleep(0.3)
         cat_input.send_keys(Keys.ENTER)
-        logger.warning(f"Category fallback key press used for: {category}")
+        time.sleep(0.7)
+        if _is_category_selected(driver, cat_input):
+            logger.info(f"Category selected via keyboard: {category}")
+            return
+    except Exception:
+        pass
+
+    # Bước 2: Fallback sang hạng mục chuẩn phổ biến của Facebook
+    for fb_cat in ("Sản phẩm/Dịch vụ", "Mua sắm & bán lẻ", "Product/service"):
+        if fb_cat.lower() == (category or "").strip().lower():
+            continue
+        _raise_if_creator_stopped()
+        _type_category_query(driver, cat_input, fb_cat)
+        if _click_category_dropdown_option(driver, cat_input, fb_cat):
+            logger.warning(f"Category '{category}' had no match; fallback selected: {fb_cat}")
+            return
+
+    # Bước 3: Đóng dropdown, xóa ô search và click chip 'Hạng mục phổ biến'
+    try:
+        cat_input.send_keys(Keys.ESCAPE)
+        cat_input.send_keys(Keys.CONTROL, "a")
+        cat_input.send_keys(Keys.BACKSPACE)
+        time.sleep(0.4)
+    except Exception:
+        pass
+    if _select_popular_category_chip(driver):
+        logger.warning(f"Category '{category}' fallback selected via popular chip")
+        return
+
+    raise RuntimeError(f"Không chọn được hạng mục Facebook cho '{category}' (nút Tạo Trang vẫn bị khóa)")
 
 
 def _fill_address(driver, address: str):
@@ -204,60 +533,218 @@ def _upload_file(driver, locators: list, file_path: str):
     return False
 
 
+# Tên tìm trong menu Country code (FB EN/VI). Ưu tiên tên nước vì "+1" khớp cả nhiều quốc gia.
+_COUNTRY_SEARCH_TERMS = {
+    "+84": ["Vietnam", "Việt Nam", "Viet Nam", "+84"],
+    "+1": ["United States", "Hoa Kỳ", "US +1", "+1"],
+    "+63": ["Philippines", "Philippine", "+63"],
+    "+62": ["Indonesia", "+62"],
+    "+66": ["Thailand", "Thái Lan", "+66"],
+    "+855": ["Cambodia", "Campuchia", "+855"],
+    "+856": ["Laos", "Lào", "+856"],
+    "+60": ["Malaysia", "+60"],
+    "+65": ["Singapore", "+65"],
+    "+81": ["Japan", "Nhật Bản", "+81"],
+    "+82": ["South Korea", "Korea", "Hàn Quốc", "+82"],
+    "+86": ["China", "Trung Quốc", "+86"],
+    "+44": ["United Kingdom", "UK", "+44"],
+    "+61": ["Australia", "Úc", "+61"],
+}
+
+
+def _country_code_label(driver) -> str:
+    """Đọc aria-label hoặc text ngắn nút Country code hiện tại (vd: 'Country code, US +1' hoặc 'US+1')."""
+    try:
+        return driver.execute_script(
+            """
+            const nodes = Array.from(document.querySelectorAll(
+              '[role="button"], [role="combobox"]'
+            ));
+            for (const el of nodes) {
+              if (el.closest && el.closest('[role="banner"]')) continue;
+              const a = (el.getAttribute('aria-label') || '').trim();
+              if (/country code|mã quốc gia/i.test(a)) return a;
+            }
+            for (const el of nodes) {
+              if (el.closest && el.closest('[role="banner"]')) continue;
+              const r = el.getBoundingClientRect();
+              if (!r || r.width < 20 || r.height < 16) continue;
+              const t = (el.innerText || el.textContent || '').replace(/\\s+/g, '').trim();
+              if (t && t.length <= 16 && /^([A-Z]{2})?\\+\\d+$/.test(t)) return t;
+            }
+            return '';
+            """
+        ) or ""
+    except Exception:
+        return ""
+
+
+def _country_code_matches(label: str, clean_cc: str) -> bool:
+    """Khớp mã trong phần sau dấu phẩy của aria-label (tránh +1 khớp nhầm)."""
+    if not label or not clean_cc:
+        return False
+    digits = clean_cc.lstrip("+")
+    tail = label.split(",")[-1].strip() if "," in label else label
+    found = re.findall(r"\+(\d+)", tail)
+    if found:
+        return found[-1] == digits
+    return clean_cc in tail
+
+
 def _select_country_code(driver, country_code: str):
-    """Chọn mã quốc gia trên form Facebook (ví dụ: +84, +1, +63, +62...)."""
+    """Chọn mã quốc gia trên form pages/creation. FB hay mặc định US +1 theo locale nick."""
     if not country_code:
         return
     clean_cc = country_code.strip()
     if not clean_cc.startswith("+"):
         clean_cc = "+" + clean_cc
+    search_terms = list(_COUNTRY_SEARCH_TERMS.get(clean_cc, [clean_cc]))
+    if clean_cc not in search_terms:
+        search_terms.append(clean_cc)
 
-    try:
-        cc_btn = wait_and_find(driver, PAGE_CREATION["country_code_selector"], timeout=5)
+    def _already_ok() -> bool:
+        return _country_code_matches(_country_code_label(driver), clean_cc)
+
+    if _already_ok():
+        logger.info("Country code already %s (%s)", clean_cc, _country_code_label(driver))
+        return
+
+    last_err = None
+    for attempt in range(1, 4):
         try:
-            cc_btn.click()
-        except Exception:
-            driver.execute_script("arguments[0].click();", cc_btn)
-        human_sleep(1.0, 1.8)
+            cc_btn = wait_and_find(driver, PAGE_CREATION["country_code_selector"], timeout=8)
+            try:
+                cc_btn.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", cc_btn)
+            human_sleep(0.8, 1.4)
 
-        # 1. Thử tìm option chứa mã quốc gia cụ thể
-        opt_xpaths = [
-            f'//div[@role="option" or @role="button" or @role="menuitem"][contains(., "{clean_cc}")]',
-            f'//span[contains(text(), "{clean_cc}")]',
-            f'//li[contains(., "{clean_cc}")]',
-        ]
-        found_opt = False
-        for xp in opt_xpaths:
-            opts = driver.find_elements(By.XPATH, xp)
-            for opt in opts:
-                if opt.is_displayed():
+            search_inputs = driver.find_elements(
+                By.XPATH,
+                "//*[@role='menu' or @role='listbox' or @role='dialog']"
+                "//input[not(@type='hidden')]",
+            )
+            typed = False
+            for term in search_terms:
+                for inp in search_inputs:
                     try:
-                        opt.click()
+                        if not inp.is_displayed():
+                            continue
+                        inp.click()
+                        inp.send_keys(Keys.CONTROL, "a")
+                        inp.send_keys(Keys.BACKSPACE)
+                        human_type(inp, term)
+                        human_sleep(0.9, 1.4)
+                        typed = True
+                        break
                     except Exception:
-                        driver.execute_script("arguments[0].click();", opt)
-                    found_opt = True
+                        continue
+                if typed:
                     break
-            if found_opt:
-                break
 
-        # 2. Nếu không thấy trực tiếp, gõ mã vào ô tìm kiếm trong dropdown
-        if not found_opt:
-            search_inputs = driver.find_elements(By.XPATH, '//div[@role="dialog" or @role="menu" or @role="listbox"]//input')
-            if search_inputs and search_inputs[0].is_displayed():
-                search_inputs[0].clear()
-                human_type(search_inputs[0], clean_cc)
-                human_sleep(1.0, 1.8)
-                first_items = driver.find_elements(By.XPATH, '//div[@role="option" or @role="button"][1]')
-                if first_items and first_items[0].is_displayed():
+            opt_el = driver.execute_script(
+                """
+                const wantCode = arguments[0];
+                const terms = (arguments[1] || []).map((t) => String(t).toLowerCase());
+                const digits = String(wantCode).replace('+', '');
+                const roles = new Set(['option', 'menuitem', 'menuitemradio', 'button', 'row']);
+                const nodes = Array.from(document.querySelectorAll(
+                  '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="button"], [role="row"], li'
+                ));
+                const visible = (el) => {
+                  const r = el.getBoundingClientRect();
+                  return r.width > 8 && r.height > 8;
+                };
+                const scored = [];
+                for (const el of nodes) {
+                  if (el.closest && el.closest('[role="banner"]')) continue;
+                  if (!visible(el)) continue;
+                  const role = (el.getAttribute('role') || '').toLowerCase();
+                  if (role && !roles.has(role) && el.tagName !== 'LI') continue;
+                  const aria = (el.getAttribute('aria-label') || '');
+                  if (/country code|mã quốc gia/i.test(aria) && /\\+\\d+/.test(aria)) continue;
+                  const text = ((el.innerText || el.textContent || '') + ' ' + aria)
+                    .replace(/\\s+/g, ' ').trim();
+                  if (!text || text.length > 120) continue;
+                  const lower = text.toLowerCase();
+                  const hasCode = text.includes(wantCode)
+                    || new RegExp('\\\\+' + digits + '(?!\\\\d)').test(text);
+                  const hasName = terms.some((t) => t && lower.includes(t));
+                  if (!hasCode && !hasName) continue;
+                  scored.push({ el, score: (hasCode ? 10 : 0) + (hasName ? 5 : 0) });
+                }
+                scored.sort((a, b) => b.score - a.score);
+                return scored.length ? scored[0].el : null;
+                """,
+                clean_cc,
+                search_terms,
+            )
+            clicked = False
+            if opt_el is not None:
+                try:
+                    opt_el.click()
+                    clicked = True
+                except Exception:
                     try:
-                        first_items[0].click()
+                        _dispatch_pointer_click(driver, opt_el)
+                        clicked = True
                     except Exception:
-                        driver.execute_script("arguments[0].click();", first_items[0])
+                        try:
+                            driver.execute_script("arguments[0].click();", opt_el)
+                            clicked = True
+                        except Exception:
+                            clicked = False
 
-        human_sleep(0.8, 1.5)
-        logger.info(f"Country code selected: {clean_cc}")
-    except Exception as cc_err:
-        logger.info(f"Country code selection note: {cc_err}")
+            if not clicked:
+                fallback_xpaths = [
+                    f'//div[@role="option" or @role="menuitem" or @role="menuitemradio"][contains(., "{clean_cc}")]',
+                    f'//span[contains(., "{clean_cc}")]/ancestor::*[@role="option" or @role="menuitem" or @role="button"][1]',
+                ]
+                if clean_cc == "+84":
+                    fallback_xpaths[1:1] = list(PAGE_CREATION.get("country_vietnam_option") or [])
+                for xp in fallback_xpaths:
+                    for opt in driver.find_elements(By.XPATH, xp):
+                        try:
+                            if opt.is_displayed():
+                                driver.execute_script("arguments[0].click();", opt)
+                                clicked = True
+                                break
+                        except Exception:
+                            continue
+                    if clicked:
+                        break
+
+            human_sleep(0.7, 1.2)
+            try:
+                driver.switch_to.active_element.send_keys(Keys.ESCAPE)
+            except Exception:
+                pass
+
+            if _already_ok():
+                logger.info(
+                    "Country code selected: %s (attempt %s) → %s",
+                    clean_cc,
+                    attempt,
+                    _country_code_label(driver),
+                )
+                return
+
+            last_err = f"sau lần {attempt} vẫn là: {_country_code_label(driver) or '(không đọc được)'}"
+            logger.warning("Chưa chọn được %s — %s", clean_cc, last_err)
+            human_sleep(0.5, 0.9)
+        except Exception as cc_err:
+            last_err = str(cc_err)
+            logger.warning("Country code attempt %s failed: %s", attempt, cc_err)
+
+    logger.error(
+        "Không chọn được mã quốc gia %s (FB mặc định US +1). Chi tiết: %s",
+        clean_cc,
+        last_err,
+    )
+    raise RuntimeError(
+        f"Không đổi được Country code sang {clean_cc} (đang: {_country_code_label(driver) or 'US +1'}). "
+        "Nút Next sẽ bị khóa nếu SĐT Việt Nam gắn mã Mỹ."
+    )
 
 
 def run_page_creation(
@@ -278,6 +765,7 @@ def run_page_creation(
     result = {"success": False, "page_url": "", "error": ""}
 
     try:
+        _raise_if_creator_stopped()
         # ── Đảm bảo trình duyệt đang ở Profile cá nhân gốc, không kẹt trong Fanpage vòng trước ──
         try:
             from app.automation.login_flow import ensure_personal_profile
@@ -286,11 +774,13 @@ def run_page_creation(
             logger.debug(f"Pre-creation ensure_personal_profile note: {pe}")
 
         # ── B1: Truy cập trang tạo Page ──
+        _raise_if_creator_stopped()
         logger.info(f"Opening page creation form for '{page_name}'")
         driver.get(PAGE_CREATION_URL)
         human_sleep(3.0, 5.0)
 
         # ── B2: Nhập tên trang (kèm fallback nếu phiên FB bị kẹt hoặc chưa load) ──
+        _raise_if_creator_stopped()
         name_input = None
         try:
             name_input = wait_and_find(driver, PAGE_CREATION["page_name_input"], timeout=10)
@@ -301,6 +791,7 @@ def run_page_creation(
                 ensure_personal_profile(driver)
             except Exception:
                 pass
+            _raise_if_creator_stopped()
             driver.get(PAGE_CREATION_URL)
             human_sleep(3.5, 5.5)
             name_input = wait_and_find(driver, PAGE_CREATION["page_name_input"], timeout=15)
@@ -309,9 +800,11 @@ def run_page_creation(
         human_sleep(0.5, 1.0)
 
         # ── B3: Nhập hạng mục ──
+        _raise_if_creator_stopped()
         _select_category(driver, category)
 
         # ── B4: Nhập bio (form FB mới không còn ô Bio → chờ ngắn rồi bỏ qua) ──
+        _raise_if_creator_stopped()
         try:
             bio_el = wait_and_find(driver, PAGE_CREATION["bio_textarea"], timeout=3)
             human_type(bio_el, bio)
@@ -320,39 +813,101 @@ def run_page_creation(
             logger.warning("Bio textarea not found, skipping")
 
         # ── B5: Click "Tạo Trang" và xác nhận FB đã thực sự tạo Page ──
+        _raise_if_creator_stopped()
         _install_create_response_hook(driver)
-        create_btn = wait_and_find(driver, PAGE_CREATION["create_page_button"])
-        create_btn.click()
+        create_btn = wait_and_find(driver, PAGE_CREATION["create_page_button"], timeout=25)
+        if (create_btn.get_attribute("aria-disabled") or "").strip().lower() == "true":
+            try:
+                driver.switch_to.active_element.send_keys(Keys.ESCAPE)
+            except Exception:
+                pass
+            time.sleep(1.0)
+            if (create_btn.get_attribute("aria-disabled") or "").strip().lower() == "true":
+                raise RuntimeError("Nút 'Tạo Trang' vẫn đang bị khóa (chưa chọn được hạng mục hoặc tên Trang chưa hợp lệ)")
+        try:
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'});", create_btn)
+        except Exception:
+            pass
+        human_sleep(0.3, 0.6)
+        clicked = False
+        try:
+            create_btn.click()
+            clicked = True
+        except Exception as click_err:
+            logger.warning(f"Create Page native click failed, fallback JS: {click_err}")
+        if not clicked:
+            try:
+                driver.execute_script("arguments[0].click();", create_btn)
+                clicked = True
+            except Exception as js_err:
+                logger.warning(f"Create Page JS click failed: {js_err}")
+        if not clicked:
+            raise TimeoutException("Không bấm được nút Create Page / Tạo Trang")
         logger.info("Clicked 'Tạo Trang' button, waiting for page to be created...")
         _wait_create_page_result(driver)
-        human_sleep(4.0, 6.0)
+        human_sleep(2.0, 3.5)
 
         # ── B6: Điền thông tin liên hệ ──
+        _raise_if_creator_stopped()
         if phone:
             try:
-                # 1. Chọn Mã Quốc Gia được yêu cầu (Ví dụ: +84, +1, +63...)
-                _select_country_code(driver, country_code)
-
-                # 2. Điền số điện thoại (Chuẩn hóa)
                 phone_el = wait_and_find(driver, PAGE_CREATION["phone_input"], timeout=12)
-                phone_el.clear()
-                clean_phone = phone.strip()
-                prefix = country_code.replace("+", "").strip()
-                if prefix and clean_phone.startswith(f"+{prefix}"):
-                    clean_phone = clean_phone[len(prefix)+1:]
-                elif prefix and clean_phone.startswith(prefix) and len(clean_phone) > 9:
-                    clean_phone = clean_phone[len(prefix):]
-                if country_code == "+84" and not clean_phone.startswith("0") and len(clean_phone) == 9:
-                    clean_phone = "0" + clean_phone
-                
-                human_type(phone_el, clean_phone)
-                human_sleep(0.8, 1.5)
             except TimeoutException:
+                phone_el = None
                 logger.warning("Phone input not found")
+
+            if phone_el is not None:
+                cc_ok = True
+                try:
+                    _select_country_code(driver, country_code or "+84")
+                except Exception as cc_fail:
+                    cc_ok = False
+                    logger.warning("Không đổi được mã quốc gia (%s) — bỏ trống SĐT để tiếp tục điền Email/Địa chỉ.", cc_fail)
+                    try:
+                        phone_el.send_keys(Keys.CONTROL, "a")
+                        phone_el.send_keys(Keys.BACKSPACE)
+                    except Exception:
+                        pass
+
+                if cc_ok:
+                    try:
+                        driver.execute_script("arguments[0].scrollIntoView({block:'center'});", phone_el)
+                    except Exception:
+                        pass
+                    try:
+                        phone_el.clear()
+                    except Exception:
+                        driver.execute_script("arguments[0].value='';", phone_el)
+                    clean_phone = phone.strip()
+                    prefix = (country_code or "+84").replace("+", "").strip()
+                    if prefix and clean_phone.startswith(f"+{prefix}"):
+                        clean_phone = clean_phone[len(prefix) + 1 :]
+                    elif prefix and clean_phone.startswith(prefix) and len(clean_phone) > 9:
+                        clean_phone = clean_phone[len(prefix) :]
+                    if (country_code or "+84") == "+84" and not clean_phone.startswith("0") and len(clean_phone) == 9:
+                        clean_phone = "0" + clean_phone
+
+                    human_type(phone_el, clean_phone)
+                    human_sleep(0.8, 1.5)
+                    if not _country_code_matches(_country_code_label(driver), country_code or "+84"):
+                        logger.warning(
+                            "Sau khi điền SĐT, Country code vẫn là '%s' (cần %s) — xóa SĐT để tránh khóa nút Tiếp.",
+                            _country_code_label(driver),
+                            country_code or "+84",
+                        )
+                        try:
+                            phone_el.send_keys(Keys.CONTROL, "a")
+                            phone_el.send_keys(Keys.BACKSPACE)
+                        except Exception:
+                            pass
 
         if email:
             try:
                 email_el = wait_and_find(driver, PAGE_CREATION["email_input"], timeout=12)
+                try:
+                    driver.execute_script("arguments[0].scrollIntoView({block:'center'});", email_el)
+                except Exception:
+                    pass
                 email_el.clear()
                 human_type(email_el, email)
                 human_sleep(0.8, 1.5)
@@ -360,14 +915,20 @@ def run_page_creation(
                 logger.warning("Email input not found")
 
         # ── B7: Điền địa chỉ ──
+        _raise_if_creator_stopped()
         if address:
             _fill_address(driver, address)
 
         human_sleep(1.0, 2.0)
 
         # ── B8: Chọn "Luôn mở cửa" ──
+        _raise_if_creator_stopped()
         try:
             radio = wait_and_find(driver, PAGE_CREATION["always_open_radio"], timeout=10)
+            try:
+                driver.execute_script("arguments[0].scrollIntoView({block:'center'});", radio)
+            except Exception:
+                pass
             if not radio.is_selected():
                 try:
                     radio.click()
@@ -377,7 +938,12 @@ def run_page_creation(
             logger.warning("Always open radio not found")
 
         # ── B9: Bấm "Tiếp" để chuyển sang trang media ──
+        _raise_if_creator_stopped()
         next_btn = wait_and_find(driver, PAGE_CREATION["next_button"], timeout=20)
+        try:
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'});", next_btn)
+        except Exception:
+            pass
         try:
             next_btn.click()
         except Exception:
@@ -385,12 +951,14 @@ def run_page_creation(
         human_sleep(4.0, 6.0)
 
         # ── B10: Tải Avatar ──
+        _raise_if_creator_stopped()
         if avatar_path:
             logger.info(f"Uploading avatar from: {avatar_path}")
             _upload_file(driver, PAGE_CREATION["avatar_file_input"], avatar_path)
             human_sleep(2.0, 3.5)
 
         # ── B10: Tải Cover ──
+        _raise_if_creator_stopped()
         if cover_path:
             logger.info(f"Uploading cover from: {cover_path}")
             # 1. Thử click nút "Thêm ảnh bìa" / "Add cover photo" để kích hoạt input
@@ -442,11 +1010,17 @@ def run_page_creation(
         human_sleep(2.5, 4.0)
 
         # Trả về thành công ở bước điền form và upload media. URL chính thức sẽ được lấy ở finalize_page sau khi bấm Xong.
+        _raise_if_creator_stopped()
         result["page_url"] = ""
         result["success"] = True
         logger.info(f"Page '{page_name}' wizard inputs & media completed. Ready for finalization.")
 
     except Exception as e:
+        from app.local_api.routes import CreatorStopRequested, stop_task_requested
+        if isinstance(e, CreatorStopRequested) or stop_task_requested:
+            result["error"] = "Đã dừng khẩn cấp"
+            result["success"] = False
+            return result
         logger.exception(f"Page creation failed for '{page_name}': {e}")
         result["error"] = str(e)
         _save_debug_snapshot(driver, "page_creation_failed")
@@ -517,6 +1091,7 @@ def finalize_page(driver: webdriver.Chrome) -> str:
     """
     real_page_url = ""
     try:
+        _raise_if_creator_stopped()
         # Bước 1: Click Tiếp sau khi upload media
         try:
             next_btn = wait_and_find(driver, PAGE_CREATION["next_button"], timeout=8)
@@ -565,6 +1140,7 @@ def finalize_page(driver: webdriver.Chrome) -> str:
         # Bước 5: Chờ Facebook redirect ra khỏi trang pages/creation (tối đa 20s)
         start_wait = time.time()
         while time.time() - start_wait < 20:
+            _raise_if_creator_stopped()
             cur = (driver.current_url or "").strip()
             if cur and "pages/creation" not in cur and ("facebook.com" in cur):
                 real_page_url = cur

@@ -39,6 +39,13 @@ export function useCreatorPage() {
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const hasLoadedAccountsRef = useRef(false);
+
+  const isSelectableCreatorAccount = (account: Account): boolean => {
+    if (account.login_status !== "logged_in") return false;
+    const status = String(account.status || (account as any).account_status || "").toLowerCase();
+    return status !== "die" && status !== "dead" && status !== "checkpoint";
+  };
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [pageNamesText, setPageNamesText] = useState<string>("");
   const [inputTab, setInputTab] = useState<"paste" | "upload">("paste");
@@ -442,16 +449,17 @@ export function useCreatorPage() {
       ]);
       setAccounts(accs);
 
-      // Restore selected UIDs from localStorage if saved, else default to logged-in accounts
-      const loggedInAccs = accs.filter((a: Account) => a.login_status === "logged_in");
+      // Restore selected UIDs from localStorage if saved, else default to selectable logged-in accounts
+      hasLoadedAccountsRef.current = true;
+      const selectableAccs = accs.filter(isSelectableCreatorAccount);
+      const selectableUidSet = new Set(selectableAccs.map((a: Account) => a.uid));
       let savedUids: string[] = [];
       try {
         const raw = localStorage.getItem("pageforge_creator_selected_uids");
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const accUidSet = new Set(loggedInAccs.map((a: Account) => a.uid));
-            savedUids = parsed.filter((id) => accUidSet.has(id));
+            savedUids = Array.from(new Set(parsed.filter((id) => selectableUidSet.has(id))));
           }
         }
       } catch (e) {}
@@ -459,7 +467,11 @@ export function useCreatorPage() {
       if (savedUids.length > 0) {
         setSelectedUids(savedUids);
       } else {
-        setSelectedUids((prev) => (prev.length === 0 ? loggedInAccs.map((a: Account) => a.uid) : prev.filter((id) => new Set(loggedInAccs.map((a: Account) => a.uid)).has(id))));
+        setSelectedUids((prev) =>
+          prev.length === 0
+            ? selectableAccs.map((a: Account) => a.uid)
+            : Array.from(new Set(prev.filter((id) => selectableUidSet.has(id))))
+        );
       }
 
       if (settings) {
@@ -641,6 +653,17 @@ export function useCreatorPage() {
       localStorage.setItem("pageforge_creator_selected_uids", JSON.stringify(selectedUids));
     } catch (e) {}
   }, [selectedUids, isMounted]);
+
+  useEffect(() => {
+    if (!hasLoadedAccountsRef.current) return;
+    const selectableUidSet = new Set(
+      accounts.filter(isSelectableCreatorAccount).map((a) => a.uid)
+    );
+    setSelectedUids((prev) => {
+      const next = Array.from(new Set(prev.filter((id) => selectableUidSet.has(id))));
+      return next.length === prev.length && next.every((id, i) => id === prev[i]) ? prev : next;
+    });
+  }, [accounts]);
 
   useEffect(() => {
     if (!isMounted) return;
@@ -1382,11 +1405,7 @@ export function useCreatorPage() {
     } catch (e) {}
 
     const healthyUids = latestAccounts
-      .filter((account) => {
-        const status = String(account.status || "live").toLowerCase();
-        const isUnavailable = status === "die" || status === "dead" || status === "checkpoint";
-        return !isUnavailable && !failedCheckpointUids.has(account.uid);
-      })
+      .filter((account) => isSelectableCreatorAccount(account) && !failedCheckpointUids.has(account.uid))
       .map((account) => account.uid);
     setSelectedUids(healthyUids);
     try {
@@ -1408,16 +1427,17 @@ export function useCreatorPage() {
     }
   };
 
+  const selectableFiltered = filteredAccounts.filter(isSelectableCreatorAccount);
   const isAllSelected =
-    filteredAccounts.length > 0 &&
-    filteredAccounts.every((a) => selectedUids.includes(a.uid));
+    selectableFiltered.length > 0 &&
+    selectableFiltered.every((a) => selectedUids.includes(a.uid));
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
-      const filteredUidSet = new Set(filteredAccounts.map((a) => a.uid));
+      const filteredUidSet = new Set(selectableFiltered.map((a) => a.uid));
       setSelectedUids((prev) => prev.filter((id) => !filteredUidSet.has(id)));
     } else {
-      const newUids = Array.from(new Set([...selectedUids, ...filteredAccounts.map((a) => a.uid)]));
+      const newUids = Array.from(new Set([...selectedUids, ...selectableFiltered.map((a) => a.uid)]));
       setSelectedUids(newUids);
     }
   };
@@ -1434,6 +1454,7 @@ export function useCreatorPage() {
     accounts,
     setAccounts,
     loggedInAccounts,
+    isSelectableCreatorAccount,
     selectedUids,
     setSelectedUids,
     searchTerm,

@@ -7,7 +7,7 @@ import json
 import logging
 import re
 from typing import Optional
-import google.generativeai as genai
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ Nhiệm vụ của bạn là tạo nội dung hoàn chỉnh cho Fanpage Facebook
 Luôn trả về JSON thuần túy (không dùng markdown code block, không thêm giải thích)."""
 
 USER_PROMPT_TEMPLATE = """Dựa vào tên Page: '{page_name}', hãy trả về định dạng JSON thuần túy gồm:
-1. "category": 1 hạng mục chuẩn xác và phổ biến của Facebook (ví dụ: "Nhà hàng", "Quần áo (Thương hiệu)", "Dịch vụ kinh doanh", "Cửa hàng tạp hóa").
+1. "category": Đúng 1 hạng mục chuẩn danh mục chính thức của Facebook, viết hoa chữ cái đầu, ngắn gọn, không tự ghép cụm dài với ký tự '&' tự chế (ví dụ: "Cửa hàng điện tử", "Mua sắm & bán lẻ", "Sản phẩm/Dịch vụ", "Nhà hàng", "Cửa hàng quần áo", "Dịch vụ kinh doanh", "Sức khỏe/làm đẹp").
 2. "bio": Mô tả ngắn dưới 150 ký tự, chuẩn SEO, hấp dẫn, gợi cảm giác tin tưởng.
 3. "post_content": Bài viết chào mừng ra mắt trang khoảng 150-200 từ, văn phong chuyên nghiệp và thân thiện, có kèm hashtag #{tag} và các hashtag liên quan. QUY TẮC: Không dùng dấu ngoặc kép " bên trong nội dung văn bản (thay bằng dấu ' nếu có).
 4. "avatar_prompt": Prompt tiếng Anh chi tiết (dưới 60 từ) để AI tạo ảnh logo avatar dạng Emblem Badge tròn/vuông cực đẹp, sang trọng, màu sắc rực rỡ bắt mắt, thể hiện biểu tượng ngành nghề.
@@ -72,11 +72,28 @@ class GeminiClient:
     """Client giao tiếp với Google Gemini API."""
 
     def __init__(self, api_key: str):
-        genai.configure(api_key=api_key)
         self.api_key = api_key
         logger.info("Gemini client initialized with API Key")
 
-    def generate_page_content(self, page_name: str, preferred_model: str = None) -> dict:
+    def _call_model(self, model_name: str, prompt: str, json_mode: bool) -> str:
+        config = {"temperature": 0.7, "maxOutputTokens": 2048}
+        if json_mode:
+            config["responseMimeType"] = "application/json"
+        response = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+            params={"key": self.api_key},
+            json={
+                "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": config,
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+        parts = response.json()["candidates"][0]["content"]["parts"]
+        return "".join(part.get("text", "") for part in parts)
+
+    def generate_page_content(self, page_name: str, preferred_model: str = None, stop_checker=None) -> dict:
         """
         Sinh nội dung cho một Page Facebook với tùy chọn Model từ người dùng.
         Args:
@@ -119,31 +136,20 @@ class GeminiClient:
 
         last_error = None
         for model_name in candidate_models:
+            if stop_checker and stop_checker():
+                raise InterruptedError("Đã dừng khẩn cấp")
             try:
                 logger.info(f"Calling Gemini model '{model_name}' for page: '{page_name}'")
                 
                 raw_text = None
                 # Thử với response_mime_type="application/json"
                 try:
-                    model = genai.GenerativeModel(
-                        model_name=model_name,
-                        system_instruction=SYSTEM_PROMPT,
-                        generation_config=genai.GenerationConfig(
-                            response_mime_type="application/json",
-                            temperature=0.7,
-                            max_output_tokens=2048,
-                        )
-                    )
-                    response = model.generate_content(prompt)
-                    raw_text = response.text
+                    raw_text = self._call_model(model_name, prompt, json_mode=True)
                 except Exception as config_err:
+                    if stop_checker and stop_checker():
+                        raise InterruptedError("Đã dừng khẩn cấp")
                     logger.warning(f"Failed JSON mode for '{model_name}': {config_err}. Retrying standard config...")
-                    model = genai.GenerativeModel(
-                        model_name=model_name,
-                        system_instruction=SYSTEM_PROMPT,
-                    )
-                    response = model.generate_content(prompt)
-                    raw_text = response.text
+                    raw_text = self._call_model(model_name, prompt, json_mode=False)
 
                 if not raw_text:
                     raise ValueError("Gemini returned empty response")
@@ -168,9 +174,13 @@ class GeminiClient:
                     result["_fallback_reason"] = str(last_error) if last_error else "Model ban đầu không phản hồi"
                 return result
 
+            except InterruptedError:
+                raise
             except Exception as e:
                 logger.warning(f"Gemini model '{model_name}' failed: {e}")
                 last_error = e
+                if stop_checker and stop_checker():
+                    raise InterruptedError("Đã dừng khẩn cấp")
 
         raise ValueError(f"Tất cả các model Gemini ({candidate_models}) đều thất bại. Lỗi chi tiết: {last_error}")
 

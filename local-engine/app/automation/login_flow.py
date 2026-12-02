@@ -644,8 +644,7 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
                 result["error"] = "2FA required but no secret key provided"
                 return result
         elif is_checkpoint_url(driver.current_url or ""):
-            result["error"] = f"Checkpoint, URL: {driver.current_url}"
-            return result
+            return _checkpoint_failure(driver, result)
 
         # ── Bước 4: Kiểm tra đăng nhập thành công & bắt Dismiss popup ──
         human_sleep(2.0, 3.0)
@@ -693,6 +692,23 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
     return result
 
 
+def _on_checkpoint(driver: webdriver.Chrome) -> bool:
+    try:
+        return driver is not None and is_checkpoint_url(driver.current_url or "")
+    except Exception:
+        return False
+
+
+def _checkpoint_failure(driver: webdriver.Chrome, result: dict) -> dict:
+    """Ghi thông tin lỗi yêu cầu xác minh danh tính để dừng ngay thay vì cố đăng nhập lại."""
+    result["checkpoint"] = True
+    result["error"] = (
+        "Tài khoản Facebook đang bị yêu cầu xác minh danh tính / bảo mật. "
+        "Vui lòng đăng nhập trình duyệt để xác minh thủ công trước khi chạy lại."
+    )
+    return result
+
+
 def ensure_logged_in(
     driver: webdriver.Chrome,
     uid: str,
@@ -706,10 +722,14 @@ def ensure_logged_in(
     Nếu phiên bị hết hạn / văng ra trang login: Tự động đăng nhập lại (Cookie hoặc Form + 2FA).
     Không đóng trình duyệt driver khi hoàn tất.
     """
-    result = {"success": False, "error": "", "reloaded": False}
+    result = {"success": False, "error": "", "reloaded": False, "checkpoint": False}
 
     try:
         current_url = (driver.current_url or "").lower()
+        if is_checkpoint_url(current_url):
+            _checkpoint_failure(driver, result)
+            logger.warning(f"[{uid}] {result['error']}")
+            return result
         if "facebook.com" in current_url and not any(k in current_url for k in ["/login", "checkpoint", "two_step"]):
             if _check_logged_in(driver):
                 ensure_personal_profile(driver, uid)
@@ -734,6 +754,10 @@ def ensure_logged_in(
             # Chờ tối đa 6-8 giây cho phiên Facebook load xong cookie qua proxy
             for _ in range(5):
                 human_sleep(1.0, 1.5)
+                if _on_checkpoint(driver):
+                    _checkpoint_failure(driver, result)
+                    logger.warning(f"[{uid}] {result['error']}")
+                    return result
                 if _check_logged_in(driver):
                     ensure_personal_profile(driver, uid)
                     try:
@@ -765,6 +789,10 @@ def ensure_logged_in(
             ensure_personal_profile(driver, uid)
             result["success"] = True
             return result
+        if _on_checkpoint(driver):
+            _checkpoint_failure(driver, result)
+            logger.warning(f"[{uid}] {result['error']}")
+            return result
         logger.info(f"[{uid}] Cookie hết hạn hoặc không hợp lệ, chuyển sang form login")
 
     # 2. Thử login bằng tài khoản mật khẩu
@@ -775,6 +803,10 @@ def ensure_logged_in(
     try:
         driver.get(FB_HOME)
         human_sleep(2.0, 3.5)
+        if _on_checkpoint(driver):
+            _checkpoint_failure(driver, result)
+            logger.warning(f"[{uid}] {result['error']}")
+            return result
         _dismiss_saved_account_chooser(driver)
 
         email_el = wait_and_find(driver, LOGIN["email_input"], timeout=8)
@@ -813,8 +845,7 @@ def ensure_logged_in(
                 result["error"] = "Facebook yêu cầu mã 2FA nhưng tài khoản chưa có Secret Key 2FA"
                 return result
         elif is_checkpoint_url(driver.current_url or ""):
-            result["error"] = f"Checkpoint, URL: {driver.current_url}"
-            return result
+            return _checkpoint_failure(driver, result)
 
         human_sleep(2.0, 3.0)
         _handle_post_login_popups(driver)

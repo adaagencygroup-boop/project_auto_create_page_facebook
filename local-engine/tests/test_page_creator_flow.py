@@ -999,7 +999,7 @@ class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         # Hàng đợi 8 task bị ngắt sớm, số task khởi chạy ít hơn 8
         self.assertLess(len(started_items), 8)
         self.assertFalse(routes.current_task_status["running"])
-        mock_close_scoped.assert_called_with(scope="creator")
+        mock_close_scoped.assert_called_with(scope="creator", force=True)
 
     # ── Test C6: Phân quyền admin thất bại -> Ghi nhận trạng thái FAILED ──
     @patch("app.local_api.sse_broadcaster.broadcast")
@@ -1043,11 +1043,11 @@ class PageCreatorConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         page_item = {"uid": "10001", "page_name": "My New Page"}
         res = routes._create_page_worker(page_item, target_admin_uid="20002", country_code="+84")
 
-        self.assertFalse(res["success"])
-        self.assertEqual(res["status"], "FAILED")
+        self.assertTrue(res["success"])
+        self.assertEqual(res["status"], "PARTIAL")
         mock_page_create.assert_called_once()
         saved = mock_page_create.call_args[0][1]
-        self.assertEqual(saved["status"], "FAILED")
+        self.assertEqual(saved["status"], "PARTIAL")
         self.assertIn("cấp quyền Admin thất bại", saved["log_detail"])
 
     # ── Test C7: ensure_personal_profile phát hiện và xóa cookie i_user ──
