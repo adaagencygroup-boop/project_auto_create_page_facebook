@@ -16,7 +16,7 @@ raw_db_url = "".join((settings.DATABASE_URL or "").split())
 if raw_db_url.startswith("postgres://"):
     raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
 
-logger.info("Initializing PostgreSQL database engine (Supabase)...")
+logger.info("Initializing PostgreSQL database engine...")
 
 engine = create_engine(
     raw_db_url,

@@ -3,6 +3,7 @@ const VPS_TARGET = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, ""
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  output: "standalone",
   async rewrites() {
     return [
       {

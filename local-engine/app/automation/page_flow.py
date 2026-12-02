@@ -23,6 +23,97 @@ logger = logging.getLogger(__name__)
 PAGE_CREATION_URL = "https://web.facebook.com/pages/creation/?ref_type=launch_point"
 
 
+def _type_and_verify(driver, element, text: str, attempts: int = 3):
+    """
+    Gõ text vào input rồi kiểm tra lại value. Form FB (React) đôi khi nuốt ký tự đầu
+    khi ô vừa nhận focus → xoá và gõ lại nếu value không khớp.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            element.click()
+        except Exception:
+            driver.execute_script("arguments[0].focus();", element)
+        time.sleep(0.6)
+        element.send_keys(Keys.CONTROL, "a")
+        element.send_keys(Keys.DELETE)
+        time.sleep(0.3)
+        human_type(element, text)
+        time.sleep(0.5)
+        value = (element.get_attribute("value") or "").strip()
+        if value == text.strip():
+            return
+        logger.warning(f"Typed value mismatch (attempt {attempt}): expected '{text}', got '{value}'")
+    raise RuntimeError(f"Không nhập được đúng tên Page: '{text}'")
+
+
+_CREATE_HOOK_JS = """
+window.__fbCreateResult = null;
+if (!window.__fbCreateHooked) {
+  window.__fbCreateHooked = true;
+  const grab = (text) => {
+    if (!text || text.indexOf('additional_profile_plus_create') === -1) return;
+    try {
+      const m = text.match(/"error_message":"((?:[^"\\\\]|\\\\.)*)"/);
+      window.__fbCreateResult = { error: m ? JSON.parse('"' + m[1] + '"') : null };
+    } catch (e) { window.__fbCreateResult = { error: null }; }
+  };
+  const os = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function () {
+    this.addEventListener('load', () => { try { grab(this.responseText); } catch (e) {} });
+    return os.apply(this, arguments);
+  };
+}
+"""
+
+
+def _install_create_response_hook(driver):
+    """Bắt response GraphQL 'additional_profile_plus_create' để đọc lỗi FB trả về (FB không hiện lỗi trên UI)."""
+    try:
+        driver.execute_script(_CREATE_HOOK_JS)
+    except Exception as e:
+        logger.debug(f"Create hook install note: {e}")
+
+
+def _still_on_create_form(driver) -> bool:
+    try:
+        return any(el.is_displayed() for el in driver.find_elements(By.XPATH, PAGE_CREATION["category_input"][1]))
+    except Exception:
+        return False
+
+
+def _wait_create_page_result(driver, timeout: int = 25):
+    """
+    Sau khi bấm Tạo Page: chờ form đổi sang bước tiếp theo.
+    Nếu FB trả error_message (vd: 'You have created too many Pages recently') → raise ngay với lỗi rõ ràng.
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(1.0)
+        try:
+            res = driver.execute_script("return window.__fbCreateResult;")
+        except Exception:
+            res = None
+        if res and res.get("error"):
+            raise RuntimeError(f"Facebook từ chối tạo Page: {res['error']}")
+        if not _still_on_create_form(driver):
+            logger.info("Create Page accepted by Facebook, moved to next step")
+            return
+    raise RuntimeError("Đã bấm 'Tạo Trang' nhưng Facebook không chuyển sang bước tiếp theo")
+
+
+def _save_debug_snapshot(driver, tag: str):
+    """Lưu screenshot + URL khi lỗi để debug (generated_assets/debug)."""
+    try:
+        from app.utils.paths import ASSETS_DIR
+        debug_dir = os.path.join(str(ASSETS_DIR), "debug")
+        os.makedirs(debug_dir, exist_ok=True)
+        path = os.path.join(debug_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{tag}.png")
+        driver.save_screenshot(path)
+        logger.info(f"Debug screenshot saved: {path} (url={driver.current_url})")
+    except Exception as snap_err:
+        logger.debug(f"Debug snapshot failed: {snap_err}")
+
+
 def _select_category(driver, category: str):
     """Điền hạng mục và chọn suggestion đầu tiên."""
     cat_input = wait_and_find(driver, PAGE_CREATION["category_input"])
@@ -214,25 +305,27 @@ def run_page_creation(
             human_sleep(3.5, 5.5)
             name_input = wait_and_find(driver, PAGE_CREATION["page_name_input"], timeout=15)
 
-        human_type(name_input, page_name)
+        _type_and_verify(driver, name_input, page_name)
         human_sleep(0.5, 1.0)
 
         # ── B3: Nhập hạng mục ──
         _select_category(driver, category)
 
-        # ── B4: Nhập bio ──
+        # ── B4: Nhập bio (form FB mới không còn ô Bio → chờ ngắn rồi bỏ qua) ──
         try:
-            bio_el = wait_and_find(driver, PAGE_CREATION["bio_textarea"], timeout=8)
+            bio_el = wait_and_find(driver, PAGE_CREATION["bio_textarea"], timeout=3)
             human_type(bio_el, bio)
             human_sleep(0.5, 1.0)
         except TimeoutException:
             logger.warning("Bio textarea not found, skipping")
 
-        # ── B5: Click "Tạo Trang" ──
+        # ── B5: Click "Tạo Trang" và xác nhận FB đã thực sự tạo Page ──
+        _install_create_response_hook(driver)
         create_btn = wait_and_find(driver, PAGE_CREATION["create_page_button"])
         create_btn.click()
         logger.info("Clicked 'Tạo Trang' button, waiting for page to be created...")
-        human_sleep(6.0, 9.0)
+        _wait_create_page_result(driver)
+        human_sleep(4.0, 6.0)
 
         # ── B6: Điền thông tin liên hệ ──
         if phone:
@@ -356,6 +449,7 @@ def run_page_creation(
     except Exception as e:
         logger.exception(f"Page creation failed for '{page_name}': {e}")
         result["error"] = str(e)
+        _save_debug_snapshot(driver, "page_creation_failed")
 
     return result
 

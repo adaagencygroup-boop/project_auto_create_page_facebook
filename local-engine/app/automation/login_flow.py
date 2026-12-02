@@ -33,6 +33,26 @@ def is_checkpoint_url(url: str) -> bool:
     return path == "/checkpoint" or path.startswith("/checkpoint/")
 
 
+
+def _dismiss_saved_account_chooser(driver) -> bool:
+    """
+    FB (12/2026) hiện màn chọn tài khoản đã lưu ("Tiếp tục" / "Dùng trang cá nhân khác")
+    thay vì form login khi cookie hết hạn. Bấm "Dùng trang cá nhân khác" để ra form email/mật khẩu.
+    """
+    try:
+        if any(el.is_displayed() for el in driver.find_elements(By.XPATH, '//input[@name="email"]')):
+            return False
+        el = wait_and_find(driver, LOGIN["use_another_profile"], timeout=4)
+        try:
+            el.click()
+        except Exception:
+            driver.execute_script("arguments[0].click();", el)
+        logger.info("Saved-account chooser detected → clicked 'Use another profile'")
+        human_sleep(2.0, 3.0)
+        return True
+    except Exception:
+        return False
+
 def _check_logged_in(driver: webdriver.Chrome) -> bool:
     """Only an authenticated Facebook session outside login/checkpoint is valid."""
     try:
@@ -585,6 +605,7 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
             return result
         driver.get(FB_HOME)
         human_sleep(2.0, 3.5)
+        _dismiss_saved_account_chooser(driver)
 
         email_el = wait_and_find(driver, LOGIN["email_input"])
         human_type(email_el, uid)
@@ -661,6 +682,9 @@ def run_login(uid: str, password: str, two_fa: str = None, cookie: str = None, p
     except Exception as e:
         logger.exception(f"[{uid}] Unexpected error during login: {e}")
         result["error"] = str(e)
+        if driver:
+            from app.automation.page_flow import _save_debug_snapshot
+            _save_debug_snapshot(driver, f"login_failed_{uid}")
     finally:
         if driver:
             from app.automation.browser_manager import unregister_active_driver
@@ -751,6 +775,7 @@ def ensure_logged_in(
     try:
         driver.get(FB_HOME)
         human_sleep(2.0, 3.5)
+        _dismiss_saved_account_chooser(driver)
 
         email_el = wait_and_find(driver, LOGIN["email_input"], timeout=8)
         human_type(email_el, uid)

@@ -1,6 +1,10 @@
 export function getVpsBase(): string {
   const fromEnv = process.env.NEXT_PUBLIC_VPS_API_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
+  // Production build behind Nginx: API is served on the same origin under /api/.
+  if (process.env.NODE_ENV === "production" && typeof window !== "undefined") {
+    return window.location.origin;
+  }
   return "http://127.0.0.1:8000";
 }
 
