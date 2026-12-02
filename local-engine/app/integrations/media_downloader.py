@@ -185,7 +185,7 @@ def create_placeholder_image(uid: str, kind: str, page_name: str = "") -> str:
     return path
 
 
-def generate_ai_page_media(uid: str, kind: str, page_name: str, prompt: str = "") -> str:
+def generate_ai_page_media(uid: str, kind: str, page_name: str, prompt: str = "", stop_checker=None) -> str:
     """
     Sinh ảnh AI nghệ thuật chất lượng cao (Avatar, Cover, Post) chuẩn tỉ lệ & kích thước Facebook.
     - Avatar: 800x800 (1:1 Vuông, dạng Emblem Badge Logo)
@@ -251,8 +251,10 @@ def generate_ai_page_media(uid: str, kind: str, page_name: str, prompt: str = ""
     logger.info(f"[{uid}] Generating AI image for kind='{kind}' ({width}x{height}) via AI engine...")
 
     for url in engine_urls:
+        if stop_checker and stop_checker():
+            return ""
         try:
-            with httpx.Client(timeout=35.0, follow_redirects=True) as client:
+            with httpx.Client(timeout=18.0, follow_redirects=True) as client:
                 resp = client.get(url)
                 if resp.status_code == 200 and len(resp.content) > 10000:
                     img = Image.open(io.BytesIO(resp.content)).convert("RGB")
@@ -268,5 +270,40 @@ def generate_ai_page_media(uid: str, kind: str, page_name: str, prompt: str = ""
         except Exception as e:
             logger.warning(f"[{uid}] AI engine attempt note for {kind}: {e}. Retrying next engine...")
 
+    if stop_checker and stop_checker():
+        return ""
     logger.warning(f"[{uid}] All AI image engines failed/timed out for {kind}. Generating rich graphic fallback...")
     return create_placeholder_image(uid, kind, page_name)
+
+
+def generate_all_page_media(
+    uid: str,
+    page_name: str,
+    avatar_prompt: str = "",
+    cover_prompt: str = "",
+    post_prompt: str = "",
+    stop_checker=None,
+) -> tuple[str, str, str]:
+    """Sinh song song 3 ảnh AI (Avatar, Cover, Post) và validate fallback placeholder."""
+    if stop_checker and stop_checker():
+        return "", "", ""
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="media-ai") as pool:
+        f_avatar = pool.submit(generate_ai_page_media, uid, "avatar", page_name, avatar_prompt, stop_checker)
+        f_cover = pool.submit(generate_ai_page_media, uid, "cover", page_name, cover_prompt, stop_checker)
+        f_post = pool.submit(generate_ai_page_media, uid, "post", page_name, post_prompt, stop_checker)
+        avatar_path = f_avatar.result()
+        cover_path = f_cover.result()
+        post_path = f_post.result()
+
+    if stop_checker and stop_checker():
+        return "", "", ""
+
+    if not validate_image(avatar_path):
+        avatar_path = create_placeholder_image(uid, "avatar", page_name)
+    if not validate_image(cover_path):
+        cover_path = create_placeholder_image(uid, "cover", page_name)
+
+    return avatar_path, cover_path, post_path

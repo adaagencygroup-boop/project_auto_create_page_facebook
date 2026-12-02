@@ -1116,8 +1116,8 @@ export default function CreatorRunningView({
   const renderLogMessage = (log: LogMessage) => {
     const text = log.message;
 
-    // Highlight URLs
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    // Highlight URLs (loại trừ dấu ngoặc/dấu câu đóng bọc quanh URL)
+    const urlRegex = /(https?:\/\/[^\s)>"'\]}]+)/g;
     const parts = text.split(urlRegex);
 
     return (
@@ -1132,21 +1132,26 @@ export default function CreatorRunningView({
             : "text-gray-200"
         }
       >
-        {parts.map((part, i) =>
-          urlRegex.test(part) ? (
-            <a
-              key={i}
-              href={part}
-              target="_blank"
-              rel="noreferrer"
-              className="text-emerald-400 underline hover:text-emerald-300 mx-0.5 break-all"
-            >
-              {part}
-            </a>
-          ) : (
-            <span key={i}>{part}</span>
-          )
-        )}
+        {parts.map((part, i) => {
+          if (!/^https?:\/\//.test(part)) {
+            return <span key={i}>{part}</span>;
+          }
+          const cleanUrl = part.replace(/[.,;:!?]+$/, "");
+          const trailing = part.slice(cleanUrl.length);
+          return (
+            <React.Fragment key={i}>
+              <a
+                href={cleanUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-emerald-400 underline hover:text-emerald-300 mx-0.5 break-all"
+              >
+                {cleanUrl}
+              </a>
+              {trailing}
+            </React.Fragment>
+          );
+        })}
       </span>
     );
   };

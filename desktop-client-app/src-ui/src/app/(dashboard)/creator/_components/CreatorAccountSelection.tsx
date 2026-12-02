@@ -167,7 +167,8 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
               ) : (
                 creator.paginatedAccounts.map((acc, idx) => {
                   const globalIdx = (creator.accountCurrentPage - 1) * creator.accountPageSize + idx;
-                  const isChecked = creator.selectedUids.includes(acc.uid);
+                  const isSelectable = creator.isSelectableCreatorAccount(acc);
+                  const isChecked = isSelectable && creator.selectedUids.includes(acc.uid);
                   const avatar = getAvatarInfo(acc.profile_name, acc.uid);
                   const loginState = getLoginBadge(acc);
                   const accountState = getAccountBadge(acc);
@@ -176,29 +177,36 @@ export function CreatorAccountSelection({ creator }: { creator: CreatorState }) 
                   return (
                     <tr
                       key={acc.uid}
-                      onClick={() =>
+                      onClick={() => {
+                        if (!isSelectable) return;
                         creator.setSelectedUids((prev) =>
                           prev.includes(acc.uid)
                             ? prev.filter((id) => id !== acc.uid)
                             : [...prev, acc.uid]
-                        )
-                      }
-                      className={`h-[56px] cursor-pointer transition-colors ${
-                        isChecked ? "bg-[#17243A]/60 hover:bg-[#1f304d]/70" : "hover:bg-white/[0.02]"
+                        );
+                      }}
+                      className={`h-[56px] transition-colors ${
+                        !isSelectable
+                          ? "opacity-60 cursor-not-allowed"
+                          : isChecked
+                          ? "cursor-pointer bg-[#17243A]/60 hover:bg-[#1f304d]/70"
+                          : "cursor-pointer hover:bg-white/[0.02]"
                       }`}
                     >
                       <td className="px-[16px] py-[10px] text-center" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
+                          disabled={!isSelectable}
                           checked={isChecked}
-                          onChange={() =>
+                          onChange={() => {
+                            if (!isSelectable) return;
                             creator.setSelectedUids((prev) =>
                               prev.includes(acc.uid)
                                 ? prev.filter((id) => id !== acc.uid)
                                 : [...prev, acc.uid]
-                            )
-                          }
-                          className="w-4 h-4 rounded accent-[#4B8EFF] cursor-pointer"
+                            );
+                          }}
+                          className={`w-4 h-4 rounded accent-[#4B8EFF] ${isSelectable ? "cursor-pointer" : "cursor-not-allowed"}`}
                         />
                       </td>
                       <td className="px-[12px] py-[10px] text-center text-[#8B90A0] font-mono text-[12px] font-medium">
